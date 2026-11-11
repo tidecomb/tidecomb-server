@@ -1,0 +1,28 @@
+[
+  [
+    {
+      "size": 408339,
+      "path": "/media/music/high.m4a",
+      "modified_date": 1786603926,
+      "fingerprint": [],
+      "track_title": "Test Song",
+      "track_artist": "Test Artist",
+      "year": "",
+      "length": 25,
+      "genre": "Rock",
+      "bitrate": 128
+    },
+    {
+      "size": 206299,
+      "path": "/media/music/low.m4a",
+      "modified_date": 1786603926,
+      "fingerprint": [],
+      "track_title": "Test Song",
+      "track_artist": "Test Artist",
+      "year": "",
+      "length": 25,
+      "genre": "Rock",
+      "bitrate": 64
+    }
+  ]
+]

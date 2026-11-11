@@ -1,0 +1,704 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, chapterTime, MediaFile, preciseTime, SessionInfo, SubtitleTrack } from "./api";
+import { useVideoRecovery } from "./playback";
+import { defaultSubtitleTrack, subtitleLabel, useVolume, VolumeControl } from "./player";
+import { Timeline } from "./waveform";
+import { fileKind, Modal } from "./components";
+import { EditCue, parseSRT, ParseSRTError, renderSRT } from "./srt";
+
+// Seek increments match the other editors: ←/→ skip 20s, shift+←/→ jump
+// 1 min, `,`/`.` nudge 1s.
+const SKIP_SECONDS = 20;
+const MINUTE_SECONDS = 60;
+const FINE_SECONDS = 1;
+
+// A new cue's default length, when added at the playhead with no other
+// signal to size it from.
+const DEFAULT_CUE_LEN = 2;
+
+// The once-per-session gate on opening a foreign track (a subtitle track
+// this server did not write — a user's own data). sessionStorage, not
+// localStorage: the decision record calls this "a once-per-session gate
+// when the editor opens a foreign track, not a prompt on every save",
+// and a browser tab's session is exactly what sessionStorage tracks —
+// closing it is what should ask again, unlike volume/rate, which persist
+// forever in localStorage.
+const FOREIGN_ACK_KEY = "mm-subs-foreign-ack";
+
+// activeCueIndex is the cue the playhead currently sits inside, or -1
+// between cues — the cue-pane counterpart to player.tsx's
+// activeChapterIndex, needed because a cue (unlike a chapter mark) has
+// both a start and an end.
+function activeCueIndex(cues: EditCue[], t: number): number {
+  return cues.findIndex((c) => t >= c.start - 0.05 && t < c.end + 0.05);
+}
+
+// SubtitleEditor is a full-page subtitle authoring view: a video + shared-
+// width waveform + scrub bar on the left, a scrollable cue list (or a
+// raw-SRT text view) on the right, in a fixed two-column split (no
+// draggable dividers — real use found the video pane's default height
+// left most of the column's vertical space unused, and the fix is
+// letting the video pane fill it automatically rather than adding a
+// second control surface for sizing it by hand). Modelled most closely on
+// the video cutter (web/src/videocut.tsx) — the closest existing
+// precedent per the enhance-subtitles item's own stage-4 note — for the
+// video/waveform/scrub-bar column, and on the chapter editor for the
+// write-then-reload save shape.
+export function SubtitleEditor({
+  id,
+  libTypes,
+  libWritable,
+  libMounted,
+  session,
+  onBack,
+  backHref = `#/file/${id}`,
+  onSaved,
+}: {
+  id: string;
+  libTypes: Record<string, string>;
+  libWritable: Record<string, boolean>;
+  libMounted: Record<string, boolean>;
+  session: SessionInfo;
+  onBack: () => void;
+  backHref?: string;
+  onSaved?: (updated: MediaFile) => void;
+}) {
+  const [file, setFile] = useState<MediaFile>();
+  const [error, setError] = useState("");
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [paused, setPaused] = useState(true);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const vol = useVolume(videoRef);
+  const recovery = useVideoRecovery();
+
+  // Which track (SubtitleTrack.index — the file's own subtitle-stream
+  // ordinal, not a position in the filtered `subs` list below) is being
+  // edited. Filled in once the file loads; see the effect below.
+  const [selectedTrack, setSelectedTrack] = useState<number>();
+  const [cues, setCues] = useState<EditCue[]>([]);
+  // The cue list as last loaded or successfully saved — dirty compares
+  // live `cues` against it, the same pattern chapters.tsx's
+  // savedChapters uses.
+  const [savedCues, setSavedCues] = useState<EditCue[]>([]);
+  const [selectedCueIndex, setSelectedCueIndex] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Bumped after every save to force a re-fetch of the just-written
+  // track's text even when its ordinal (selectedTrack) didn't change —
+  // the common case of a file with only one track. Cues never live in
+  // `doc` (decision 10), so there is nothing in the refreshed MediaFile
+  // to resync from directly; re-reading is also how the editor picks up
+  // whatever the server's own normalization did (sort/renumber/min-span),
+  // rather than trusting its own pre-save copy.
+  const [reloadToken, setReloadToken] = useState(0);
+
+  const [rawMode, setRawMode] = useState(false);
+  const [rawText, setRawText] = useState("");
+  const [rawError, setRawError] = useState("");
+
+  const [foreignAcked, setForeignAcked] = useState(
+    () => sessionStorage.getItem(FOREIGN_ACK_KEY) === "1"
+  );
+
+  const [confirmDeleteTrack, setConfirmDeleteTrack] = useState(false);
+  const [deletingTrack, setDeletingTrack] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .file(id)
+      .then((f) => {
+        if (!live) return;
+        setFile(f);
+        setDuration(f.duration ?? 0);
+      })
+      .catch((e) => setError(String(e.message ?? e)));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+
+  // Bitmap tracks are excluded entirely — the player takes the same
+  // posture (finding 3/stage 1), and there is no text to edit on one.
+  const subs: SubtitleTrack[] = useMemo(() => (file?.subtitles ?? []).filter((t) => !t.bitmap), [file]);
+
+  // Pick the default track once a file with at least one editable track
+  // has loaded, the same preference the player and the server apply.
+  useEffect(() => {
+    if (file && selectedTrack === undefined && subs.length > 0) {
+      setSelectedTrack(defaultSubtitleTrack(subs));
+    }
+  }, [file, selectedTrack, subs]);
+
+  // Load the selected track's cues by fetching its SRT and parsing it
+  // client-side — no new read endpoint (the item's own decision): the
+  // existing GET .../subtitles?format=srt is reused, and the parser this
+  // needs is the same one the raw-SRT view needs anyway.
+  useEffect(() => {
+    if (selectedTrack === undefined) return;
+    let live = true;
+    api
+      .fetchSubtitleText(id, selectedTrack)
+      .then((text) => {
+        if (!live) return;
+        const parsed = parseSRT(text);
+        setCues(parsed);
+        setSavedCues(parsed);
+        setSelectedCueIndex(null);
+      })
+      .catch((e) => {
+        if (live) setError(String((e as Error).message ?? e));
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, selectedTrack, reloadToken]);
+
+  const seekTo = (t: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    recovery.seek(v, t);
+    setCurrentTime(Math.max(0, t));
+  };
+  const skip = (delta: number) => {
+    const v = videoRef.current;
+    if (v) seekTo(recovery.position(v) + delta);
+  };
+
+  // Live scrubbing — identical to the chapter editor's own, and this
+  // editor's video is always direct-play (no HLS/MSE fallback), so no
+  // mode check is needed before live-seeking. Shared by both the waveform
+  // and the scrub bar below.
+  const wasPlayingRef = useRef(false);
+  const handleScrubStart = () => {
+    const v = videoRef.current;
+    wasPlayingRef.current = !!v && !v.paused;
+    v?.pause();
+  };
+  const handleScrub = (t: number) => {
+    const v = videoRef.current;
+    if (v) v.currentTime = Math.max(0, t);
+  };
+  const handleScrubEnd = () => {
+    if (wasPlayingRef.current) void videoRef.current?.play();
+    wasPlayingRef.current = false;
+  };
+
+  const togglePlay = () => {
+    const v = videoRef.current;
+    if (v) v.paused ? void v.play() : v.pause();
+  };
+
+  // Editing is scoped to video, same as chapters/thumbnail/cut, even
+  // though the write path (subwrite.WriteTrack) also covers .m4a/.m4b —
+  // the item's own out-of-scope note defers the audio-only editor rather
+  // than wiring this route to it too. Computed defensively against a
+  // still-loading `file` so it's safe to use in needsForeignConfirm
+  // below, ahead of the early "not loaded yet" return.
+  const isVideo = !!file && fileKind(file, libTypes) === "video";
+
+  const track = subs.find((t) => t.index === selectedTrack);
+  // Foreign-track confirm only applies to a file this route can actually
+  // edit — an audio file with a foreign track has nothing to confirm,
+  // since the body never renders for it anyway (see isVideo below).
+  const isForeign = isVideo && !!track && !track.ours;
+  const needsForeignConfirm = isForeign && !foreignAcked;
+
+  // Keyboard shortcuts (ignored while typing in a field, or while the
+  // foreign-track confirm owns the keyboard):
+  //   space        play/pause
+  //   ←/→          seek ∓20s     shift+←/→  jump ∓1 min
+  //   ,/.          seek ∓1s
+  //   m            mute
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (needsForeignConfirm) return;
+      const el = e.target as HTMLElement | null;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
+      if (e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePlay();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        skip(e.shiftKey ? -MINUTE_SECONDS : -SKIP_SECONDS);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        skip(e.shiftKey ? MINUTE_SECONDS : SKIP_SECONDS);
+      } else if (e.key === ",") {
+        e.preventDefault();
+        skip(-FINE_SECONDS);
+      } else if (e.key === ".") {
+        e.preventDefault();
+        skip(FINE_SECONDS);
+      } else if (e.key === "m") {
+        e.preventDefault();
+        vol.toggleMute();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [needsForeignConfirm]);
+
+  // Cue mutation. All by index into `cues` — the raw view bypasses these
+  // entirely (it replaces the whole array on Apply).
+  const updateCueText = (i: number, text: string) =>
+    setCues((prev) => prev.map((c, idx) => (idx === i ? { ...c, text } : c)));
+  const updateCueRange = (i: number, range: [number, number]) =>
+    setCues((prev) => prev.map((c, idx) => (idx === i ? { ...c, start: range[0], end: range[1] } : c)));
+  const removeCue = (i: number) => {
+    setCues((prev) => prev.filter((_, idx) => idx !== i));
+    setSelectedCueIndex((sel) => (sel === null ? null : sel === i ? null : sel > i ? sel - 1 : sel));
+  };
+  const addCueAtPlayhead = () => {
+    const at = videoRef.current?.currentTime ?? currentTime;
+    const end = duration > 0 ? Math.min(duration, at + DEFAULT_CUE_LEN) : at + DEFAULT_CUE_LEN;
+    const newCue: EditCue = { start: at, end, text: "" };
+    setCues((prev) => {
+      const next = [...prev, newCue].sort((a, b) => a.start - b.start);
+      setSelectedCueIndex(next.indexOf(newCue));
+      return next;
+    });
+  };
+
+  const enterRawMode = () => {
+    setRawText(renderSRT(cues));
+    setRawError("");
+    setSelectedCueIndex(null);
+    setRawMode(true);
+  };
+  // Apply both validates and reformats: the index numbers in what you
+  // typed are never load-bearing (parseSRT skips past them without
+  // reading them — order comes from position in the text, not the
+  // printed digit), so deleting a cue and leaving gapped or wrong numbers
+  // behind is harmless to parsing. But leaving the textarea showing your
+  // own leftover numbers until the next time raw view is re-entered would
+  // read as "nothing happened" — immediately re-rendering the parsed
+  // result gives instant, visible proof that renumbering (and the same
+  // sort/min-span/blank-line cleanup the save itself applies) already
+  // happened, not just that the request was accepted.
+  const applyRaw = () => {
+    try {
+      const parsed = parseSRT(rawText);
+      setCues(parsed);
+      setRawText(renderSRT(parsed));
+      setRawError("");
+    } catch (e) {
+      setRawError(e instanceof ParseSRTError ? e.message : String((e as Error).message ?? e));
+    }
+  };
+
+  const dirty = JSON.stringify(cues) !== JSON.stringify(savedCues);
+
+  const switchTrack = (next: number) => {
+    if (dirty && !window.confirm("Discard unsaved changes to this track and switch?")) return;
+    setSelectedTrack(next);
+    setRawMode(false);
+  };
+
+  const save = async () => {
+    if (!file || selectedTrack === undefined) return;
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await api.updateSubtitles(id, {
+        track: selectedTrack,
+        cues: cues.map((c) => ({ start: c.start, end: c.end, text: c.text })),
+        replaceForeign: isForeign || undefined,
+      });
+      setFile(updated);
+      // The save just remuxed the file — new bytes, unchanged URL — so
+      // <video> never learns the file underneath it moved. .load() forces
+      // a real reload; recovery's own recoverOnLoadedMetadata restores
+      // the playhead once ready. Same trap chapters.tsx documents.
+      videoRef.current?.load();
+      setDuration(updated.duration ?? duration);
+      // A save that replaces one track among several does not preserve
+      // that track's position — subwrite always appends the written
+      // stream last among subtitle streams (see the tracker's stage-2
+      // close-out) — so the just-edited track is now the *last* one,
+      // never necessarily `selectedTrack` any more. Re-target there
+      // rather than assuming the ordinal held.
+      const newIndex = (updated.subtitles?.length ?? 1) - 1;
+      setSelectedTrack(newIndex);
+      setReloadToken((t) => t + 1);
+      onSaved?.(updated);
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // deleteTrack permanently removes the currently-selected track, behind
+  // the confirm modal below. Adjacent-by-position selection (not by raw
+  // ordinal — see the module comment on selectedTrack): the track that
+  // now sits at the deleted one's position in `subs` becomes selected,
+  // the same way closing a browser tab selects its neighbor. No tracks
+  // left navigates back to the file detail page, same as "Back to
+  // details".
+  const deleteTrack = async () => {
+    if (selectedTrack === undefined) return;
+    const deletedPos = subs.findIndex((t) => t.index === selectedTrack);
+    setDeletingTrack(true);
+    setError("");
+    try {
+      const updated = await api.deleteSubtitleTrack(id, selectedTrack);
+      setConfirmDeleteTrack(false);
+      setFile(updated);
+      const remaining = (updated.subtitles ?? []).filter((t) => !t.bitmap);
+      if (remaining.length === 0) {
+        onSaved?.(updated);
+        onBack();
+        return;
+      }
+      const nextPos = Math.min(Math.max(deletedPos, 0), remaining.length - 1);
+      setSelectedTrack(remaining[nextPos].index);
+      setRawMode(false);
+      setReloadToken((t) => t + 1);
+      onSaved?.(updated);
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setDeletingTrack(false);
+    }
+  };
+
+  // Scroll the cue currently under the playhead into view — the
+  // ChapterList precedent (player.tsx), block: "nearest" so the list
+  // scrolls rather than the page.
+  const rowRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const activeIdx = useMemo(() => activeCueIndex(cues, currentTime), [cues, currentTime]);
+  useEffect(() => {
+    if (activeIdx >= 0) rowRefs.current[activeIdx]?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx]);
+
+  if (error && !file) return <div className="empty">{error}</div>;
+  if (!file) return <div className="empty">Loading…</div>;
+
+  const canEdit = isVideo && (session.admin || session.roles?.[file.library] === "admin");
+  const writable = libWritable[file.library];
+  const mounted = libMounted[file.library] !== false;
+  const disabledReason = !canEdit
+    ? "Subtitle editing requires video library write access"
+    : !mounted
+      ? "Library is offline — the file is not available; reconnect the source to edit"
+      : !writable
+        ? "Library is not writable by the server"
+        : undefined;
+
+  const selectedCue = selectedCueIndex !== null ? cues[selectedCueIndex] : undefined;
+
+  return (
+    <div className="chapter-editor subtitle-editor">
+      <a className="back" href={backHref} onClick={onBack}>
+        ← Back to details
+      </a>
+      <div className="detail-head">
+        <h2>Edit Subtitles — {file.title ?? file.path.split("/").pop()}</h2>
+        <button
+          className="raw-btn primary"
+          onClick={save}
+          disabled={saving || !dirty || !canEdit || !writable || needsForeignConfirm}
+          title={disabledReason}
+        >
+          {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
+        </button>
+      </div>
+      {error && <div className="empty">{error}</div>}
+      {!isVideo && <div className="empty">Subtitles can only be edited for video files.</div>}
+      {!mounted && (
+        <div className="warning">
+          This library is <b>offline</b> — its source is not mounted. The video
+          can't be loaded and subtitles can't be saved. Reconnect the source to
+          edit them.
+        </div>
+      )}
+      {isVideo && subs.length === 0 && (
+        <div className="empty">This file has no editable (text) subtitle track.</div>
+      )}
+
+      {confirmDeleteTrack && track && (
+        <Modal title="Delete subtitle track" onClose={() => setConfirmDeleteTrack(false)}>
+          <div className="modal-body">
+            <p className="bulk-note danger">
+              This permanently removes{" "}
+              {subtitleLabel(track, subs.findIndex((t) => t.index === track.index))}
+              {track.ours ? "" : " (a track you supplied, not one this server wrote)"} from the
+              file by rewriting it. This cannot be undone.
+              {dirty && " Any unsaved changes to this track will be discarded."}
+            </p>
+            <div className="modal-footer">
+              <button
+                className="raw-btn"
+                onClick={() => setConfirmDeleteTrack(false)}
+                disabled={deletingTrack}
+              >
+                Cancel
+              </button>
+              <button className="danger" onClick={deleteTrack} disabled={deletingTrack}>
+                {deletingTrack ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {needsForeignConfirm ? (
+        <Modal title="Editing someone else's subtitles" onClose={onBack}>
+          <div className="modal-body">
+            <p>
+              This subtitle track wasn't written by this server — it's a
+              track a user supplied. Saving here replaces its text and
+              timing; the track keeps its existing language and stays
+              marked as theirs, so a later re-transcribe still refuses it
+              rather than silently overwriting a hand correction.
+            </p>
+            <div className="cutter-bracket-choices">
+              <button className="raw-btn" onClick={onBack}>
+                Cancel
+              </button>
+              <button
+                className="raw-btn primary"
+                onClick={() => {
+                  sessionStorage.setItem(FOREIGN_ACK_KEY, "1");
+                  setForeignAcked(true);
+                }}
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </Modal>
+      ) : (
+        isVideo &&
+        subs.length > 0 && (
+          <>
+            <div className="subtitle-body">
+              <div className="subtitle-left">
+                <div className="subtitle-video-pane">
+                  <video
+                    ref={videoRef}
+                    className="chapter-video"
+                    // No inline sizing here — .subtitle-video-pane's own
+                    // CSS (width:100%, height:auto, max-height:70vh) lets
+                    // the element size itself from its own intrinsic
+                    // aspect ratio at the column's width, so the box
+                    // tightly wraps the actual picture instead of
+                    // stretching to fill a taller pane and leaving
+                    // object-fit:contain to pad the difference with black
+                    // bars between the video and the waveform below it.
+                    src={api.streamURL(file.id)}
+                    poster={api.thumbURL(file.id, file.size)}
+                    preload="metadata"
+                    disablePictureInPicture
+                    onClick={togglePlay}
+                    onPlay={() => setPaused(false)}
+                    onPause={() => setPaused(true)}
+                    onTimeUpdate={(e) => {
+                      setCurrentTime(e.currentTarget.currentTime);
+                      recovery.noteTime(e.currentTarget.currentTime);
+                    }}
+                    onLoadStart={recovery.onLoadStart}
+                    onLoadedMetadata={(e) => {
+                      setDuration(e.currentTarget.duration || file.duration || 0);
+                      vol.apply();
+                      recovery.recoverOnLoadedMetadata(e.currentTarget);
+                    }}
+                  />
+                </div>
+                <div className="subtitle-wave-pane">
+                  {/* The shared waveform + scrub bar (waveform.tsx), the
+                      same pair dropped into the video cutter, zoomed as
+                      one — one column width for the video, the waveform
+                      and the scrub bar below it. On the bar, the selected
+                      cue's span is drawn by markRange (dims outside it)
+                      and made draggable by editHandles/onEditHandles
+                      pointed at the same pair — the retiming gesture,
+                      reusing ScrubBar's own pointer-capture arithmetic
+                      rather than a second mechanism. */}
+                  <Timeline
+                    id={file.id}
+                    duration={duration}
+                    currentTime={currentTime}
+                    laneClassName="subtitle-waveform"
+                    onSeek={seekTo}
+                    onScrubStart={handleScrubStart}
+                    onScrub={handleScrub}
+                    onScrubEnd={handleScrubEnd}
+                    scrub={{
+                      alwaysShowHandle: true,
+                      markRange: selectedCue ? [selectedCue.start, selectedCue.end] : undefined,
+                      editHandles: selectedCue ? [selectedCue.start, selectedCue.end] : undefined,
+                      onEditHandles:
+                        selectedCueIndex !== null ? (r) => updateCueRange(selectedCueIndex, r) : undefined,
+                    }}
+                  />
+                  <div className="player-controls">
+                    <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
+                      {paused ? "▶" : "⏸"}
+                    </button>
+                    <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
+                      ⟲ {SKIP_SECONDS}s
+                    </button>
+                    <button onClick={() => skip(-FINE_SECONDS)} title="Back 1s (,)">
+                      ⟲ {FINE_SECONDS}s
+                    </button>
+                    <button onClick={() => skip(FINE_SECONDS)} title="Forward 1s (.)">
+                      {FINE_SECONDS}s ⟳
+                    </button>
+                    <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
+                      {SKIP_SECONDS}s ⟳
+                    </button>
+                    <span className="player-time">
+                      <span className="pt-now">{preciseTime(currentTime)}</span>
+                      <span className="pt-sep">/</span>
+                      <span className="pt-total">{chapterTime(duration)}</span>
+                    </span>
+                    <VolumeControl {...vol} />
+                  </div>
+                  {/* Directly under the video's own transport, not below
+                      the cue list — the cue pane can run to hundreds of
+                      rows (reported with a 206-cue file), which pushed
+                      this far enough from the player to be useless. Lives
+                      in the left column now, so it wraps to two lines at
+                      the column's own width rather than staying full-page
+                      width — which is fine; staying next to the controls
+                      it describes is what matters here. */}
+                  <div className="chapter-edit-hint">
+                    <kbd>space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> seek ±
+                    {SKIP_SECONDS}s, <kbd>shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> ±1&nbsp;min,{" "}
+                    <kbd>,</kbd>/<kbd>.</kbd> ±{FINE_SECONDS}s, <kbd>m</kbd> mute. Click a
+                    cue to select it, then drag its handles on the bar above to
+                    retime it.
+                  </div>
+                </div>
+              </div>
+              <div className="subtitle-right">
+                <div className="subtitle-track-row">
+                  {subs.length > 1 ? (
+                    <label className="subtitle-track-picker">
+                      Track
+                      <select
+                        value={selectedTrack ?? ""}
+                        onChange={(e) => switchTrack(Number(e.target.value))}
+                      >
+                        {subs.map((t, i) => (
+                          <option key={t.index} value={t.index}>
+                            {subtitleLabel(t, i)}
+                            {t.ours ? "" : " (yours)"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    track && (
+                      <span className="subtitle-track-picker">
+                        {subtitleLabel(track, 0)}
+                        {track.ours ? "" : " (yours)"}
+                      </span>
+                    )
+                  )}
+                  <button
+                    className="raw-btn danger"
+                    onClick={() => setConfirmDeleteTrack(true)}
+                    disabled={!canEdit || !writable || deletingTrack || selectedTrack === undefined}
+                    title={disabledReason ?? "Delete this subtitle track"}
+                  >
+                    Delete track
+                  </button>
+                </div>
+                <div className="subtitle-right-head">
+                  <span className="muted">
+                    {cues.length} cue{cues.length === 1 ? "" : "s"}
+                  </span>
+                  <button className="raw-btn" onClick={addCueAtPlayhead} title="Add a cue at the playhead">
+                    + Add cue
+                  </button>
+                  <button className="raw-btn" onClick={rawMode ? () => setRawMode(false) : enterRawMode}>
+                    {rawMode ? "Rows view" : "Raw SRT view"}
+                  </button>
+                </div>
+                {rawMode ? (
+                  <div className="subtitle-raw-view">
+                    <textarea
+                      className="subtitle-raw"
+                      value={rawText}
+                      onChange={(e) => setRawText(e.target.value)}
+                      spellCheck={false}
+                    />
+                    {rawError && <div className="warning">{rawError}</div>}
+                    <button className="raw-btn primary" onClick={applyRaw}>
+                      Apply
+                    </button>
+                  </div>
+                ) : cues.length === 0 ? (
+                  <div className="empty">No cues yet — "+ Add cue" starts one at the playhead.</div>
+                ) : (
+                  <ol className="subtitle-rows">
+                    {cues.map((c, i) => (
+                      <li
+                        key={i}
+                        ref={(el) => {
+                          rowRefs.current[i] = el;
+                        }}
+                        className={
+                          (i === selectedCueIndex ? "selected " : "") + (i === activeIdx ? "active" : "")
+                        }
+                        onClick={() => {
+                          setSelectedCueIndex(i);
+                          seekTo(c.start);
+                        }}
+                      >
+                        <button
+                          className="ch-goto"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            seekTo(c.start);
+                          }}
+                          title="Jump to this cue's start"
+                        >
+                          {preciseTime(c.start)}
+                        </button>
+                        <span className="subtitle-row-sep">–</span>
+                        <button
+                          className="ch-goto"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            seekTo(c.end);
+                          }}
+                          title="Jump to this cue's end"
+                        >
+                          {preciseTime(c.end)}
+                        </button>
+                        <textarea
+                          className="subtitle-row-text"
+                          value={c.text}
+                          rows={1}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => updateCueText(i, e.target.value)}
+                        />
+                        <button
+                          className="ch-remove"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeCue(i);
+                          }}
+                          aria-label="Delete cue"
+                          title="Delete cue"
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </div>
+          </>
+        )
+      )}
+    </div>
+  );
+}

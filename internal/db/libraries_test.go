@@ -1,0 +1,338 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"github.com/tidecomb/tidecomb-server/internal/config"
+)
+
+func TestLibraryCRUD(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+
+	lib := config.Library{ID: "clips", Name: "Clips", Path: "/media/clips", Type: config.MediaTypeVideo,
+		Columns: []string{"rating", "title", "path"}, DefaultView: "grid",
+		DefaultSort: "rating", DefaultSortDir: "desc", ConvertQuality: "high",
+		HoverPreview: true, HoverPreviewFrames: 8, HoverPreviewWidth: 480, HoverPreviewIntervalMS: 2000}
+	if err := s.CreateLibrary(ctx, &lib); err != nil {
+		t.Fatal(err)
+	}
+
+	// Duplicate id is a unique violation.
+	if err := s.CreateLibrary(ctx, &config.Library{ID: "clips", Name: "Dup", Path: "/x", Type: config.MediaTypeVideo}); !IsUniqueViolation(err) {
+		t.Fatalf("duplicate id: got %v, want unique violation", err)
+	}
+
+	got, err := s.GetLibrary(ctx, "clips")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Clips" || got.Path != "/media/clips" || got.Type != config.MediaTypeVideo ||
+		len(got.Columns) != 3 || got.Columns[0] != "rating" || got.DefaultView != "grid" ||
+		got.DefaultSort != "rating" || got.DefaultSortDir != "desc" || got.ConvertQuality != "high" ||
+		!got.HoverPreview || got.HoverPreviewFrames != 8 || got.HoverPreviewWidth != 480 || got.HoverPreviewIntervalMS != 2000 {
+		t.Fatalf("GetLibrary: %+v", got)
+	}
+
+	// Update config; stats are managed separately.
+	got.Name = "Movie Clips"
+	got.Structure = "{genre}/{title}"
+	got.Columns = nil       // clearing columns falls back to the per-type default
+	got.DefaultView = ""    // clearing view falls back to the per-type default
+	got.DefaultSort = ""    // clearing the sort falls back to the server default order
+	got.DefaultSortDir = "" // and its direction
+	got.ConvertQuality = "" // clearing the preset falls back to medium
+	got.HoverPreview = false
+	got.HoverPreviewFrames, got.HoverPreviewWidth, got.HoverPreviewIntervalMS = 0, 0, 0 // back to the built-ins
+	if err := s.SaveLibrary(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateLibraryStats(ctx, Library{ID: "clips", FileCount: 7, TotalSize: 999}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _ = s.GetLibrary(ctx, "clips")
+	if got.Name != "Movie Clips" || got.Structure != "{genre}/{title}" || len(got.Columns) != 0 ||
+		got.DefaultView != "" || got.DefaultSort != "" || got.DefaultSortDir != "" || got.ConvertQuality != "" ||
+		got.HoverPreview || got.HoverPreviewFrames != 0 || got.HoverPreviewWidth != 0 || got.HoverPreviewIntervalMS != 0 {
+		t.Fatalf("after save: %+v", got)
+	}
+	stats, err := s.LibraryStats(ctx)
+	if err != nil || len(stats) != 1 || stats[0].FileCount != 7 || stats[0].TotalSize != 999 {
+		t.Fatalf("stats: %v %+v", err, stats)
+	}
+
+	libs, err := s.ListLibraries(ctx)
+	if err != nil || len(libs) != 1 || libs[0].ID != "clips" {
+		t.Fatalf("ListLibraries: %v %+v", err, libs)
+	}
+
+	if _, err := s.GetLibrary(ctx, "missing"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing library: got %v, want ErrNoRows", err)
+	}
+}
+
+func TestDeleteLibraryPurgesFiles(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	if err := s.CreateLibrary(ctx, &config.Library{ID: "clips", Name: "Clips", Path: "/m", Type: config.MediaTypeVideo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutFile(ctx, File{ID: NewID(), Library: "clips", Path: "a.mp4", Type: "video", Size: 1, Mtime: 1, LastSeen: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteLibrary(ctx, "clips"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetLibrary(ctx, "clips"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("library should be gone: %v", err)
+	}
+	n, err := s.CountFiles(ctx, "", nil)
+	if err != nil || n != 0 {
+		t.Fatalf("files should be purged: %d %v", n, err)
+	}
+}
+
+// TestLegacyLibrariesReconcile verifies that opening a database whose
+// libraries table predates the config columns (stats-only) recreates the
+// table with the new shape without disturbing users.
+func TestLegacyLibrariesReconcile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// Seed a user (control-plane state that must survive) and replace the
+	// libraries table with the old stats-only shape holding a row.
+	if err := s.CreateUser(ctx, &User{Username: "admin", PasswordHash: []byte("x"), Admin: true, CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().ExecContext(ctx, `
+		DROP TABLE libraries;
+		CREATE TABLE libraries (
+		  id TEXT PRIMARY KEY, name TEXT NOT NULL,
+		  file_count INTEGER NOT NULL DEFAULT 0,
+		  total_size INTEGER NOT NULL DEFAULT 0,
+		  last_scan INTEGER);
+		INSERT INTO libraries(id, name, file_count) VALUES('old','Old',5);`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	// Reopen: reconciliation should recreate libraries with the new shape.
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+
+	// The legacy stats row is gone (table was recreated) but a config
+	// insert now succeeds against the new shape.
+	if err := s2.CreateLibrary(ctx, &config.Library{ID: "new", Name: "New", Path: "/m", Type: config.MediaTypeVideo}); err != nil {
+		t.Fatalf("CreateLibrary after reconcile: %v", err)
+	}
+	// Users survived.
+	if _, err := s2.GetUserByUsername(ctx, "admin"); err != nil {
+		t.Fatalf("user should survive reconcile: %v", err)
+	}
+}
+
+// TestColumnsColumnAdded verifies that opening a database whose libraries
+// table has the config shape but predates the `columns` column adds the
+// column in place (ALTER TABLE) without dropping the existing rows.
+func TestColumnsColumnAdded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "precolumns.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// Replace libraries with the pre-columns config shape (has path, no
+	// columns) and seed a row.
+	if _, err := s.DB().ExecContext(ctx, `
+		DROP TABLE libraries;
+		CREATE TABLE libraries (
+		  id TEXT PRIMARY KEY, name TEXT NOT NULL,
+		  path TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '',
+		  structure TEXT NOT NULL DEFAULT '', removable INTEGER NOT NULL DEFAULT 0,
+		  file_count INTEGER NOT NULL DEFAULT 0, total_size INTEGER NOT NULL DEFAULT 0,
+		  last_scan INTEGER);
+		INSERT INTO libraries(id, name, path, type) VALUES('clips','Clips','/m','video');`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	// Reopen: reconciliation should ALTER the table to add `columns`,
+	// preserving the existing row.
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+
+	got, err := s2.GetLibrary(ctx, "clips")
+	if err != nil {
+		t.Fatalf("row should survive column migration: %v", err)
+	}
+	if got.Name != "Clips" || len(got.Columns) != 0 {
+		t.Fatalf("after migration: %+v", got)
+	}
+	// The added column is writable.
+	got.Columns = []string{"rating", "path"}
+	if err := s2.SaveLibrary(ctx, got); err != nil {
+		t.Fatalf("SaveLibrary after migration: %v", err)
+	}
+	got, _ = s2.GetLibrary(ctx, "clips")
+	if len(got.Columns) != 2 {
+		t.Fatalf("columns not persisted after migration: %+v", got)
+	}
+}
+
+// TestHoverPreviewColumnsAdded verifies that opening a database whose
+// libraries table predates the four hover-preview columns adds them in
+// place, and that hover_preview backfills to 1 (on) for the pre-existing
+// row — matching what a newly created library gets, per the decision that
+// an upgrade must not leave old and new libraries disagreeing about the
+// default. The other three backfill to 0 (built-in), same as thumb_time.
+func TestHoverPreviewColumnsAdded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prehover.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// Replace libraries with the pre-hover-preview config shape (has
+	// thumb_time/embed_default_thumbnail, no hover_preview*) and seed a row.
+	if _, err := s.DB().ExecContext(ctx, `
+		DROP TABLE libraries;
+		CREATE TABLE libraries (
+		  id TEXT PRIMARY KEY, name TEXT NOT NULL,
+		  path TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '',
+		  structure TEXT NOT NULL DEFAULT '', columns TEXT NOT NULL DEFAULT '',
+		  thumb_time REAL NOT NULL DEFAULT 0,
+		  embed_default_thumbnail INTEGER NOT NULL DEFAULT 0,
+		  file_count INTEGER NOT NULL DEFAULT 0, total_size INTEGER NOT NULL DEFAULT 0,
+		  last_scan INTEGER);
+		INSERT INTO libraries(id, name, path, type) VALUES('clips','Clips','/m','video');`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	// Reopen: reconciliation should ALTER the table to add the four
+	// columns, preserving the existing row.
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+
+	got, err := s2.GetLibrary(ctx, "clips")
+	if err != nil {
+		t.Fatalf("row should survive column migration: %v", err)
+	}
+	if !got.HoverPreview {
+		t.Errorf("pre-existing library should backfill hover_preview to on, got %+v", got)
+	}
+	if got.HoverPreviewFrames != 0 || got.HoverPreviewWidth != 0 || got.HoverPreviewIntervalMS != 0 {
+		t.Errorf("pre-existing library should backfill the other three to 0 (built-in), got %+v", got)
+	}
+	if !got.HoverPreviewEnabled() {
+		t.Errorf("resolver should report enabled for a video library after migration: %+v", got)
+	}
+}
+
+// TestLibraryColumnMigrations verifies both directions of the guarded
+// libraries ALTERs against one legacy table: convert_quality is added, and
+// the retired convert_mov is dropped. It matters because `libraries` is
+// control-plane state — unlike the derived index it is never rebuilt from a
+// version bump, so an existing deployment only ever changes shape this way,
+// and getting it wrong means every scan fails on an unknown column.
+func TestLibraryColumnMigrations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prequality.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// The shape shipped before convert_quality: has convert_mov, not the
+	// preset. Opting the row in to the retired sweep exercises the drop.
+	if _, err := s.DB().ExecContext(ctx, `
+		DROP TABLE libraries;
+		CREATE TABLE libraries (
+		  id TEXT PRIMARY KEY, name TEXT NOT NULL,
+		  path TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT '',
+		  structure TEXT NOT NULL DEFAULT '', columns TEXT NOT NULL DEFAULT '',
+		  default_view TEXT NOT NULL DEFAULT '', convert_mov INTEGER NOT NULL DEFAULT 0,
+		  file_count INTEGER NOT NULL DEFAULT 0, total_size INTEGER NOT NULL DEFAULT 0,
+		  last_scan INTEGER);
+		INSERT INTO libraries(id, name, path, type, convert_mov)
+		  VALUES('clips','Clips','/m','video',1);`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+
+	got, err := s2.GetLibrary(ctx, "clips")
+	if err != nil {
+		t.Fatalf("row should survive the column migration: %v", err)
+	}
+	// The retired option's column is gone rather than left behind holding a
+	// stale 1, which would read as a library still opted in to a behavior
+	// that no longer exists.
+	if hasColumn(t, s2, "libraries", "convert_mov") {
+		t.Error("convert_mov should have been dropped by the migration")
+	}
+	// The new column defaults empty, which means "use the default preset"
+	// rather than an invalid value.
+	if got.ConvertQuality != "" {
+		t.Errorf("convert_quality = %q, want empty on an upgraded row", got.ConvertQuality)
+	}
+	got.ConvertQuality = "high"
+	if err := s2.SaveLibrary(ctx, got); err != nil {
+		t.Fatalf("SaveLibrary after migration: %v", err)
+	}
+	if got, _ = s2.GetLibrary(ctx, "clips"); got.ConvertQuality != "high" {
+		t.Fatalf("convert_quality not persisted: %+v", got)
+	}
+}
+
+// hasColumn reports whether a table currently has a column of that name.
+func hasColumn(t *testing.T, s *Store, table, column string) bool {
+	t.Helper()
+	rows, err := s.DB().QueryContext(context.Background(), "PRAGMA table_info("+table+")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			cid, name, ctype string
+			notNull, pk      int
+			dflt             any
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+			t.Fatal(err)
+		}
+		if name == column {
+			return true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return false
+}

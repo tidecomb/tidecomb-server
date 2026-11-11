@@ -1,0 +1,128 @@
+# Authentication & access
+
+How to log in and call the API.
+
+## The model in one paragraph
+
+There are two kinds of credentials. **User accounts** (username +
+password, stored bcrypt-hashed in the database) are for people: each account
+is either a global **admin** or holds a per-library role — **admin** or
+**read-only (viewer)** — and sees only the libraries it has a role for.
+The **API token** (a static string, same as before) is for
+scripts/automation: it acts as a global admin and is sent as a bearer
+header. Browser logins get a **server-side session**: the cookie holds
+only a random session id, so individual sessions can be revoked
+(logout, password reset, user deletion).
+
+## Roles
+
+- **Global admin** (`admin` flag on the account): full access to every
+  library, plus the Admin page — create/delete users, set passwords,
+  toggle admin, and assign per-library roles.
+- **Library admin** (`roles: {<library>: "admin"}`): may update
+  metadata and add/remove content *within that library* (enforcement
+  hook `identity.canWrite`; there are no write endpoints on media yet).
+- **Read-only / viewer** (`roles: {<library>: "viewer"}`): browse,
+  search, and stream that library.
+- **No role on a library** = the library is invisible: it is absent
+  from `/api/libraries`, excluded from search, its tree returns 403,
+  and its files return 404.
+
+Scope note: the Admin (Users) page manages users, credentials, and
+user-to-library role mappings only. Library definitions (paths, types,
+`structure`) are managed on the separate Settings > Libraries page —
+admin-only for add/edit/remove/scan — and stored in the database. The
+database *path* itself is the one thing that cannot live in the database
+(`--db-path` / `$TIDECOMB_DB_PATH`).
+
+## Configuring credentials
+
+- **API token**: `--token` flag on `tidecomb serve` or `$TIDECOMB_TOKEN` (as
+  before).
+- **Bootstrap admin**: when the `users` table is **empty**, `tidecomb serve`
+  seeds one admin account from `$TIDECOMB_ADMIN_USER` / `$TIDECOMB_ADMIN_PASSWORD`
+  (the compose file sets these — change them). Once any user exists the
+  variables are ignored, so a stale env var can never overwrite a changed
+  password. Locked out with no admin left? Delete the rows in the `users`
+  table and restart with the env vars set.
+
+Auth is **required whenever a token is configured or any user account
+exists**. With neither, auth is disabled — and that is only allowed on
+loopback (`tidecomb serve` refuses to start non-loopback without
+credentials). The `task run` host-dev flow therefore stays login-free
+until you create a user in that database. Creating the first account is the
+moment that ends: the dashboard signs out and shows the sign-in page with the new
+username filled in, because the open session it was running in no longer works.
+
+## Logging in (browser)
+
+1. Open the dashboard; you get the login screen.
+2. Sign in with username + password (or "Sign in with an API token"
+   for the legacy token flow).
+3. The server creates a session document and sets an `tidecomb_session`
+   cookie (`HttpOnly`, `SameSite=Strict`, 30 days). The cookie is what
+   lets `<video>`/`<img>` element requests authenticate. It contains a
+   random id only — never the password or token.
+
+Sign out from the account menu (top right); it deletes the session
+server-side. The menu also has self-service **change password**, which
+revokes the user's *other* sessions.
+
+## Calling the API directly (CLI / scripts)
+
+```sh
+curl -H "Authorization: Bearer $TIDECOMB_TOKEN" http://host:8080/api/libraries
+```
+
+The token is compared in constant time and acts as a global admin.
+`GET /api/session` reports who you are:
+`{"ok":true,"username":"mike","admin":false,"roles":{"clips":"viewer"}}`.
+
+## Admin API
+
+All under `/api/users`, global-admin only (the SPA's Admin page uses
+these):
+
+| Route | Action |
+|-------|--------|
+| `GET /api/users` | list accounts (never includes password hashes) |
+| `POST /api/users` | create: `{username, password, admin, roles}` |
+| `PATCH /api/users/{id}` | update `password` / `admin` / `roles` (each optional); password reset revokes the user's sessions |
+| `DELETE /api/users/{id}` | delete account + its sessions |
+| `POST /api/users/me/password` | self-service: `{current, new}` — any signed-in account |
+| `POST /api/users/{id}/impersonate` | act as that user ("View as" in the UI) |
+| `POST /api/impersonate/stop` | revert to the real identity |
+
+Guards: usernames are lowercase `[a-z0-9._-]`, max 32; passwords ≥ 8
+chars; the last remaining admin cannot be demoted or deleted; roles
+must reference configured libraries.
+
+### Impersonation
+
+A global admin can **impersonate** any other account to see the
+dashboard exactly as that user does ("View as" on the Admin page). The
+flag lives on the admin's *server-side session* (`impersonate` field),
+so the cookie never changes and stopping is always possible; it is
+honored only while the session's real identity is an admin. While
+impersonating, the caller *is* the target for authorization purposes —
+including losing admin rights, so the Admin page disappears until
+"Stop" (`POST /api/impersonate/stop`). The topbar shows a "Viewing as"
+banner. Bearer-token callers get a session created on the fly.
+
+## What is NOT protected
+
+- `GET /healthz` — always open, used by the container `HEALTHCHECK`.
+
+## Security caveats (current state)
+
+- **TLS is still a reverse-proxy concern**: credentials travel in
+  cleartext over plain HTTP, and the session cookie is not marked
+  `Secure`. Terminate TLS in front of the container for any remote
+  access.
+- `/api/login` is **rate limited** in-memory (10 failures / 15 min per
+  client IP) — behind a reverse proxy all clients share the proxy's IP
+  unless you pass the real source address through at the TCP level.
+- The API token remains one shared secret; rotate it by changing
+  `$TIDECOMB_TOKEN` and restarting. Sessions opened *with the token* survive
+  rotation until they expire or their rows are deleted from the
+  `sessions` table.

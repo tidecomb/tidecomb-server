@@ -1,0 +1,360 @@
+# Setup and usage
+
+The command is `tidecomb`. `mm` works as a short alias for it on Linux and macOS (the
+container image has it, and `task build` creates it next to the binary); the Windows
+package ships `tidecomb.exe` only.
+
+## Libraries
+
+There is **no config file**. Library definitions live in the SQLite
+database and are managed with the `tidecomb library` subcommands or the
+dashboard's Settings > Libraries page. A library has:
+
+| field | notes |
+|-------|-------|
+| `id` | stable key referenced by the database and CLI; lowercase `[a-z0-9_-]`, starts with a letter/digit, ≤ 40 chars |
+| `name` | display name (defaults to id) |
+| `path` | absolute base path; must exist when the library is *added* (an *edit* may repoint it to a not-yet-mounted path) |
+| `type` | `video`, `photo`, or `audio` (`photos`/`music` accepted as aliases) |
+| `structure` | optional destination-path template used by the organize action and future add/upload (e.g. `{genre}/{rating}/{artist} - {title}`, or `{year}/{month"/"}{filename}` for a date tree that keeps camera filenames) |
+| `columns` | optional list-view column selection (dashboard-managed; falls back to a per-type default) |
+
+Add / edit / remove from the CLI:
+
+```sh
+tidecomb library add --id clips --name Clips --path /path/to/media/clips --type video
+tidecomb library edit clips --path /new/path        # only the flags you pass change
+tidecomb library remove clips                       # drops the library and its index rows (files on disk untouched)
+tidecomb library list                               # id, name, type, mounted/missing (status), path
+```
+
+(If `--id` is omitted on `add`, it is derived from `--name`.) The
+dashboard offers the same, plus a per-library **Scan** button and a
+per-library **detail page** (`#/libraries/{id}`) with status and list-column
+configuration, for admin users.
+
+All records store paths *relative* to the library base path, so a
+library can be moved (new drive, container volume mount) by only editing
+its `path` — the database does not change. The path may be edited even
+while the library is offline.
+
+**Offline libraries**: when a library's base path is missing at scan
+time, the scan is skipped and its records are always kept — the library
+is *offline* but stays fully searchable/browsable read-only from the
+index (there is no separate "removable" flag; this is the unconditional
+behavior, and a purge never runs against a missing path). Playback,
+download, and metadata/chapter editing need the actual files and are
+unavailable while offline. When *adding* a library the path must exist,
+but it may later be repointed to a not-yet-mounted location.
+
+## Database
+
+The database is an **embedded SQLite file** — there is no database
+service to run. Its location comes from `--db-path` or
+`$TIDECOMB_DB_PATH`; the default is `index.db` in the config
+directory (`~/.config/tidecomb/` on Linux). The file (and its
+parent directory) and the schema are created automatically on first use.
+
+The **files index** is derived — the media files are the source of
+truth — so it can be rebuilt with `tidecomb scan` at any time. Note the same
+database file also holds authoritative state that is *not* derived
+(library definitions, user accounts, sessions), so deleting the whole
+file discards those too; a schema-version bump only rebuilds the derived
+index and preserves the control-plane tables. The dashboard's thumbnail
+cache lives separately under `--data-dir` / `$TIDECOMB_DATA_DIR`
+(default user cache dir).
+
+## Scanning
+
+```sh
+tidecomb scan              # all libraries
+tidecomb scan clips        # one library
+```
+
+Each scan: walks the base path, upserts every video file (by extension:
+mp4, m4v, mkv, mov, avi, webm, mpg, mpeg, wmv, flv, ts), detects
+changes by size+mtime, purges records whose files are gone, updates
+library stats, then extracts metadata for new/changed files only.
+
+- Dot-directories are skipped: `.Trash-1000` and friends on removable
+  drives, and the library's own `.mm-trash/` (see "Deleting files").
+- Metadata phase flags: `--jobs N` (default 8 parallel workers),
+  `--refresh-all` (re-extract everything), `--skip-metadata`.
+- `--verify` additionally re-reads each file's head+tail content
+  signature and re-extracts on a mismatch. Use it after some *other*
+  tool has edited tags in a way that preserved both the modification
+  time and the file size — a plain scan cannot see that. It reads
+  ~128 KiB per file, far less than `--refresh-all`, but because it
+  samples only the first and last 64 KiB it is a strong check rather
+  than a proof.
+
+All three tiers are also reachable from the dashboard, so routine
+re-indexing needs no shell: **Settings → Libraries**, then the **Scan**
+button (the default tier) or the **⋯** menu beside it for *Check files
+for damage* (`--verify`) and *Rebuild all metadata* (`--refresh-all`).
+Dashboard scans run in the background — the row shows live progress, and
+closing the tab does not stop the scan. For what each kind of scan checks
+and where its findings appear, see [scanning.md](scanning.md).
+- Descriptive tags are read natively from MP4 `ilst` atoms — including
+  the `rate` (star rating) atom and freeform tags like CATALOGNUMBER,
+  which ffprobe/ffmpeg do not expose. Technical fields come from
+  `ffprobe`.
+
+### Rating semantics
+
+Two on-disk rating scales are normalized to 0–5 stars:
+
+- percent scale (Kid3 default): `stars × 20` → 20/40/60/80/100
+- ID3 POPM scale: 1, 64, 128, 196, 255 → 1–5
+
+A file without a `rate` atom is unrated. Find untagged files with
+`tidecomb search --missing rating` and add ratings in bulk from the dashboard
+(multi-select → bulk edit).
+
+### Dates
+
+The `date` field stores the tag text as-is (`2022` or `2022-05-01`),
+preserving whatever granularity the tag has. Beware: some players
+(e.g. VLC) truncate full dates to the year when they save metadata.
+
+## Photo libraries (type: photo)
+
+`type: photo` (alias `photos`) libraries index images instead of
+videos: jpg, jpeg, png, heic, heif. Metadata is extracted with
+**exiftool** (required on PATH for photo scans) from EXIF and XMP —
+one pipeline for JPEG and HEIC alike.
+
+Field mapping:
+
+| DB field | Source |
+|----------|--------|
+| `date` | EXIF `DateTimeOriginal`, normalized to `YYYY-MM-DD HH:MM:SS` |
+| `rating` | **XMP `Rating` (0–5)** — the cross-tool star standard written by Lightroom, digiKam, Windows Explorer, XnView. Set it from the dashboard (click the stars under a photo, or press `0`–`5`), or externally with e.g. `exiftool -Rating=4 photo.heic`. A photo without an XMP `Rating` is unrated |
+| `album` | the file's **parent directory name** (there is no in-file album standard) — e.g. `2026/07 - California/IMG_x.heic` → album `07 - California` |
+| `title`, `comment` | XMP/IPTC Title and ImageDescription/Description |
+| `width`, `height` | image dimensions |
+| `camera`, `gps_lat`, `gps_lon` | EXIF camera model and GPS coordinates (photo-specific table) |
+
+Like video ratings, everything lives in the files themselves — the
+database is just an index, and any XMP-aware tool sees the same data.
+Dashboard edits write back into the file (exiftool), so a rescan
+reproduces exactly what you see. Editable photo fields are `title`,
+`comment` (the EXIF/XMP description), `date` and `rating` — the ones the
+scanner reads back; `album` is derived from the directory, so it is
+changed by moving the file, not by editing a tag.
+
+In the dashboard, photo libraries browse as a thumbnail grid; the
+detail page shows a converted JPEG (browsers other than Safari cannot
+display HEIC), the camera, and a map link for GPS. ffmpeg handles the
+conversions including Apple's tiled HEICs and EXIF auto-rotation
+(ffmpeg ≥ 7 recommended; verified on 8).
+
+## Audio libraries (type: audio)
+
+`type: audio` (alias `music`) libraries index m4a, m4b, mp3, flac,
+ogg, opus, aac, wav, and wma, expecting the Plex-style
+`ARTIST/ALBUM/track` layout.
+
+- **m4a is an MP4 container**, so tags are read by the same native
+  parser as video — including the **`rate` star-rating atom**, written
+  identically by Kid3 (`kid3-cli -c 'set rating 80'` = 4 stars on the
+  0–100 scale). Kid3 also writes a freeform iTunes RATING tag
+  alongside, so ratings survive across tools.
+- Other formats (mp3/flac/ogg/...) get their tags via ffprobe
+  (ID3/Vorbis: title, artist, album, genre, comment, date, track).
+  Their rating frames (e.g. ID3 POPM) are not read yet — use m4a if
+  ratings matter.
+- Missing tags fall back to the directory layout: artist ← first path
+  segment, album ← parent directory, title ← filename.
+- Technical metadata per file: duration, codec, bitrate, sample rate,
+  channels, and track number (audio-specific table).
+
+In the dashboard, audio files play in an inline audio player with
+embedded cover art shown when present.
+
+## Searching
+
+```sh
+tidecomb search --genre Drama --min-rating 4    # criteria filters (AND-combined)
+tidecomb search "road trip"                     # full-text (whole words, "phrases", -negation)
+tidecomb search --artist smith -o json          # machine-readable output
+tidecomb search --missing genre,rating          # files lacking key tags
+tidecomb search --library clips --path Vacation --limit 20 --offset 20
+```
+
+- Criteria: `--library`, `--path` (substring), `--genre` / `--album` /
+  `--album-artist` (exact, case-insensitive), `--artist` / `--comment`
+  (substring), `--min-rating`, `--limit`, `--offset` (pagination).
+- The positional full-text query (SQLite FTS5) searches title, artist,
+  album, album artist, genre, comment, date, catalog number, and the
+  relative path — so untagged files are still findable by filename. It
+  matches **whole words** (with quoted phrases, `-negation`, and in-word
+  prefix `wat*`).
+- `--missing` accepts any metadata field (`title`, `artist`, `album`,
+  `album_artist`, `genre`, `comment`, `date`, `catalog_number`,
+  `rating`); `--missing rating` finds files with no rating tag.
+- `-o tabular` (default) prints a table with the result count on
+  stderr; `-o json` / `-o yaml` emit full records (all metadata and
+  technical fields) with nulls omitted, safe to pipe.
+
+## Finding duplicates
+
+Two tools, because there are two different problems.
+
+**Exact duplicates** — byte-identical copies — are found from the index alone,
+with no file reads, by grouping on each file's stored content signature. In
+the dashboard this is **Tools › Find duplicates › Identical**, with an
+Images · Videos · Audio switch at the top of the page. It is instant and
+always up to date.
+
+**Similar media** — the same photo re-exported at another size, a video
+re-encoded at a lower bitrate, one song ripped twice — shares no bytes and no
+file size, so no signature can relate the copies. Finding those means decoding
+and perceptually hashing the files, which takes minutes to hours, so the
+dashboard keeps the result of the last scan: **Tools › Find duplicates ›
+Similar**.
+
+- **Anyone signed in can view the last report**, showing only files in
+  libraries they can read. Cleanup works as in Identical: select copies (by
+  hand or with a path pattern), then move, organize or delete them. Each
+  action still needs write access to the file's library.
+- **Only a global admin can run a scan** (Scan, then Rescan). The scan runs as
+  a job, so it appears on the Jobs screen and can be cancelled from there.
+  The previous report stays on screen and usable until the new scan succeeds.
+  A failed or cancelled scan leaves the old report as it was.
+- **Tolerance** (images and videos) sets how different two files may be and
+  still match. Images show a per-file *difference*, where 0 means visually the
+  same; videos and audio carry no per-file score.
+- **The report is not rewritten as you clean up.** A deleted file drops out
+  of its group, a group left with one file disappears, and the header counts
+  how many files from the report have since been removed. That count is a
+  hint to rescan. A file moved or organized within its library stays, at its
+  new path.
+- **Scans are never scheduled.** A scan reads every file of that kind in
+  every library, so it runs only when an admin presses the button.
+- If the server lacks the helper tool, the button is disabled and
+  Settings › Server shows what is missing.
+
+The same scan is available from the command line as `tidecomb similar`. It prints
+its results rather than saving them as the dashboard's report:
+
+```sh
+tidecomb similar photo                    # every library that holds photos
+tidecomb similar video clips archive      # just these two libraries
+tidecomb similar audio -o json            # machine-readable
+tidecomb similar photo --max-difference 15    # match more loosely (0-40, default 5)
+```
+
+- **One run spans libraries.** The same file held in two libraries is the
+  usual finding, so all eligible libraries are compared together unless you
+  name some. Mixed libraries are included for every kind. Offline libraries
+  are skipped, and the run continues.
+- **It reads file contents**, so on a large library this is tens of minutes to
+  hours, not seconds. Hashes are cached under the data directory, so a second
+  run skips the hashing it already did.
+- **Progress is shown when you run it in a terminal** — czkawka draws its own
+  bar, naming the phase (`Scanning files` → `Hashed n/N images` → `Compared
+  image hashes of n/N`) with counts. Redirect the output and that bar disables
+  itself, so an elapsed-time line is printed every 30s instead.
+- **Results are grouped**, and within a group the first file is the one the
+  others were compared against. `DIFF` is the perceptual distance from it —
+  photos only; czkawka reports no per-file score for video or audio.
+- **Nothing is deleted or modified.** The `ID` column is the record id, which
+  is what the dashboard's bulk actions operate on.
+- Files on disk but **not yet in the index** cannot be shown (they have no
+  record id); they are counted and reported so a group is never quietly
+  missing a copy. Run `tidecomb scan` first for complete results.
+- Requires `czkawka_cli` on `PATH` (it is optional and installed separately). Without it the command says so and does nothing;
+  the exact-duplicate tool is unaffected.
+
+### Tuning a slow or memory-hungry run
+
+`--max-difference` (photos) and `--tolerance` (video) control how loosely
+things match; `--ignore-same-size` hides matches the exact-duplicate tool
+already covers. If a run on a big photo library is taking hours or eating
+memory, the progress bar tells you which phase to attack:
+
+- **Stuck in `Hashed n/N images`** — it is decoding every photo. This is the
+  part the cache eliminates on the next run. `--min-size` (bytes) skips
+  thumbnails and sprites, which are usually a large share of the file count
+  and never what you are looking for.
+- **Stuck in `Compared image hashes`** — this is the quadratic-ish part and
+  the usual cause of a long tail. `--hash-size 8` (the default is 16) shrinks
+  the comparison space substantially; a lower `--max-difference` also narrows
+  it. Both trade some recall for a much faster run.
+- **Using every core** — `--threads N` caps it, which matters if the server is
+  doing anything else.
+
+A first run over a large library is expected to be expensive; it is the
+per-file decode that costs, and it only happens once per file version.
+
+## Deleting files
+
+There is no `tidecomb delete` — deleting is a dashboard action. Select files in
+the browse view, then **Actions → Delete…**.
+
+Deleted files are **moved into the library's own trash**,
+`<library>/.mm-trash/`, keeping their folder structure so you can see where
+each came from. Their index records and collection membership are removed,
+but the bytes are still there:
+
+- **A delete does not free disk space** until you empty the trash. The trash
+  sits on the library's own volume, so `du` will not drop before then.
+- **Manage it from the library's settings page** (Settings → Libraries →
+  the library). Its properties list reports what the trash is holding, and
+  the **Trash** section below lists the files, lets you select some to
+  delete, or empties the whole thing.
+- **There is no restore.** Deleting from the trash — or emptying it — is
+  permanent. To put a file back, move it out of `.mm-trash/` by hand and
+  rescan the library.
+- Managing the trash needs **admin rights on that library**, and the library
+  must be online; an unreachable trash is not reported as an empty one.
+- A scan never looks inside `.mm-trash`, so trashed files stay out of the
+  index and out of search results even before you empty it.
+- A file whose name is already taken in the trash gets a numeric suffix
+  (`beach (2).mp4`); a delete never overwrites what is already there.
+- An offline or read-only library refuses deletes, and the action is not
+  offered for one.
+
+`tidecomb convert` retires converted originals into the same directory.
+
+## Repairing files
+
+A file with a known structural problem (stray data after the media, a
+file cut short by an interrupted copy, or an edit list that plays its
+video twice) is reported by Validate and by library scans, and fixed
+without re-encoding by **Repair file…** on the file's page. See
+[repair.md](repair.md) for what it fixes and how, and
+[scanning.md](scanning.md) for everything the checks look for.
+
+## Screen sleep during playback
+
+In the **iPhone, iPad and Mac app**, the screen stays on in fullscreen while
+you are watching. On the file's page (not fullscreen), your device's normal
+sleep settings apply.
+
+| What's showing | On the file's page | In fullscreen |
+|---|---|---|
+| A video playing, or pausing to buffer | normal (the device usually stays on while it plays) | **stays on** |
+| A paused or finished video | may sleep | may sleep |
+| A video sent to a TV with AirPlay | may sleep; the TV keeps playing | may sleep; the TV keeps playing |
+| Music or other audio | may sleep; audio keeps playing | may sleep; audio keeps playing |
+| A single photo | may sleep | may sleep |
+| A slideshow (auto-advance on) | may sleep | **stays on** until the last photo |
+
+- Zooming into a photo pauses the slideshow, so the screen may sleep while
+  you look around the photo.
+- Low battery doesn't change any of this. Use your device's own Low Power
+  Mode or sleep settings if you want to save power.
+- **Web dashboard:** not yet. Your browser keeps the screen on while a video
+  is playing, but not while it pauses to buffer or during a slideshow. When
+  the dashboard gains this, it will only work when opened over `https://`
+  (for example behind a reverse proxy or Tailscale), because browsers only
+  allow it there.
+
+## Library status
+
+```sh
+tidecomb library list           # id, name, type, mounted/missing (status), path
+tidecomb library list -o json
+```

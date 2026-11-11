@@ -1,0 +1,60 @@
+# built binary
+/tidecomb
+/mm
+*.swp
+
+# macOS packaging output (staged .app / .dmg)
+/dist/
+
+# Windows packaging: bundled tool binaries staged by `task windows:deps`
+# (ffmpeg.exe, exiftool.exe, kid3-cli.exe, etc.) — downloaded per-machine,
+# not committed, same reasoning as /dist/.
+/packaging/windows/tools/
+
+# frontend build artifacts
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Task runner fingerprint cache
+.task/
+
+# copied from the *.example.yml templates and edited with local media
+# mount paths — unique to each machine, so only the examples are committed
+/docker-compose.yml
+/docker-compose.embedded.yml
+
+# local test libraries — real/unscrubbed media, do NOT commit (yet)
+/libraries-test/
+
+# repo-local instance state: the local SQLite DB and the thumbnail cache.
+# Dot-prefixed so Go tooling and the Docker build context skip it.
+.data/
+
+
+# macOS Finder metadata
+.DS_Store
+
+# macOS AppleDouble sidecars. macOS writes one of these per file whenever it
+# copies onto a filesystem that cannot hold a resource fork — an SMB share,
+# a FAT volume, a tar unpacked with macOS tools. They never appear on the Mac
+# itself, so they only ever show up on a machine the tree was *copied* to,
+# where they bury real changes under hundreds of untracked entries.
+#
+# Ignored rather than merely deleted because the deletion is not the fix: the
+# next copy recreates them. Note the scanner already skips them for the same
+# family of reasons it skips every dotfile (internal/scan/scan.go), so they
+# have never been able to reach a library index.
+._*
+
+# Local build caches. Used by packaging/macos/build-dmg.sh for the pinned
+# czkawka_cli download (.cache/czkawka/<version>/); the custom ffmpeg/libheif
+# source builds that first used it were dropped 2026-08-21 in favor of stock
+# Homebrew binaries — see packaging/macos/README.md.
+/.cache/
+
+# Claude Code per-machine settings (the shared ones live in .claude/settings.json)
+/.claude/settings.local.json
+# Per-machine compose overrides (docker compose substitutes from this
+# automatically). Machine-specific by definition, so never committed.
+.env

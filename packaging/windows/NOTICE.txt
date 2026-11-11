@@ -1,0 +1,42 @@
+Tidecomb for Windows - third-party components
+=====================================================
+
+This build bundles the tools below in the bin\ folder. Each is an
+independent executable invoked at runtime by tidecomb.exe and is never linked
+into the application itself (mere aggregation) - see the licensing
+discussion in TC-0003 for the full
+argument, which applies unchanged here.
+
+That does not waive the source-availability duty attached to distributing
+the GPL/LGPL binaries themselves. Fill in the table below with the exact
+versions actually staged by `task windows:deps` before distributing a build,
+and link to (or attach) their corresponding source - the same way
+`task macos:sources` does for the DMG. TODO: wire up an equivalent
+`windows:sources` task once real tool versions are pinned.
+
+  Tool         License        Source
+  -----------  -------------  ----------------------------------------
+  ffmpeg,      GPL-3          github.com/GyanD/codexffmpeg (builder),
+  ffprobe                     ffmpeg.org (upstream)
+  exiftool     Artistic or    exiftool.org
+               GPL-1+
+  kid3-cli,    GPL-2.0+       kid3.kde.org
+  TagLib
+  libvips      LGPL-2.1+      libvips.org,
+                               github.com/libvips/build-win64-mxe (builder)
+  libheif      LGPL-3         github.com/strukturag/libheif
+               (+ GPL if x265 encoding is enabled - confirm which variant
+               the staged vips-dev-w64-all build actually links)
+  czkawka_cli  MIT            github.com/qarmin/czkawka
+  LibRaw /     LGPL-2.1 or    libraw.org
+  dcraw_emu    CDDL-1.0
+               (dual-licensed - confirm which terms apply to the exact
+               binary staged)
+
+  [ VERSION column intentionally left blank - fill in when tools are
+    staged into packaging/windows/tools/ for a real build. ]
+
+This project's own source code has not yet had a license chosen. Access to
+the repository does not grant any right to redistribute this build or its
+contents beyond what's stated here. See the main README.md for the current
+status of that decision.

@@ -1,0 +1,554 @@
+# Task runner for tidecomb (https://taskfile.dev).
+# Wraps the build/run/test flow (formerly the Makefile) and adds a
+# `security` task tree. Run `task` with no args to list everything.
+#
+# The security scanners run through Docker (Trivy, Checkov) or the Go
+# toolchain (govulncheck), so nothing beyond Docker + Go is required.
+version: '3'
+
+vars:
+  BINARY: tidecomb
+  # 8080 is the image default (the Dockerfile's CMD); docker-compose.yml
+  # overrides it to serve the LAN on 5831. The host `run` binary uses 8081
+  # so it never collides with either.
+  ADDR: '{{.ADDR | default "127.0.0.1:8081"}}'
+  IMAGE: tidecomb
+  # Published image name. The local `IMAGE` above stays unqualified so the
+  # dev/compose flow never accidentally pushes or pulls from a registry.
+  GHCR_IMAGE: ghcr.io/tidecomb/tidecomb-server
+  # Repo-local SQLite database for the host-side run/scan:local flow.
+  LOCAL_DB: .data/mm-local.db
+  # Its thumbnail cache and log live beside it, not in the per-user cache dir that an
+  # installed app uses (and that the old-name guard watches).
+  LOCAL_DATA: .data/cache
+  # Scrape credential for the host `run` flow. /metrics is off unless a token
+  # is set, and the local dev database has a seeded user — so open loopback
+  # mode does not apply and dev would otherwise get a 404. A fixed, obviously
+  # non-secret value: this only ever reaches 127.0.0.1:8081.
+  DEV_METRICS_TOKEN: dev
+  # Scanner images / modules, pinned loosely — bump as desired.
+  TRIVY_IMAGE: aquasec/trivy:latest
+  CHECKOV_IMAGE: bridgecrew/checkov:latest
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@latest
+  # Directories the filesystem/IaC scanners should ignore.
+  SKIP_DIRS: .git,.claude,web/node_modules,web/dist
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+    silent: true
+
+  # ---------------------------------------------------------------- build
+  build:
+    desc: Full build — frontend + binary with embedded dashboard
+    cmds:
+      - task: build:web
+      - task: build:go
+
+  build:web:
+    desc: Build the dashboard frontend into web/dist
+    dir: web
+    cmds:
+      - npm install
+      - npm run build
+    sources:
+      - src/**/*
+      - package.json
+      - package-lock.json
+      - vite.config.*
+    generates:
+      - dist/**/*
+
+  build:go:
+    desc: Build the tidecomb binary (embeds web/dist if present)
+    cmds:
+      - go build -o {{.BINARY}} ./cmd/tidecomb
+      - ln -sf {{.BINARY}} mm
+    sources:
+      - '**/*.go'
+      - go.mod
+      - go.sum
+      - web/dist/**/*
+    generates:
+      - '{{.BINARY}}'
+
+  test:
+    desc: Run go vet and the Go test suite
+    cmds:
+      - go vet ./...
+      - go test ./...
+
+  # ----------------------------------------------------------- macOS app
+  # Packages the server as a menu-bar app in a DMG. Full rationale and the
+  # signing phases: packaging/macos/README.md.
+  macos:dmg:
+    desc: 'Build Tidecomb.app + DMG (arm64; ARCH=amd64, VERSION=x.y.z, DEVELOPER_ID=... to override)'
+    platforms: [darwin]
+    deps: [build:web]
+    cmds:
+      - ./packaging/macos/build-dmg.sh
+      - task: macos:verify
+    generates:
+      - dist/macos/*.dmg
+
+  macos:verify:
+    desc: Check a built Tidecomb.app is self-contained (no Homebrew dependency)
+    platforms: [darwin]
+    cmds:
+      - ./packaging/macos/verify-bundle.sh {{.APP | default "dist/macos/Tidecomb.app"}}
+
+  # Fast host test loop: rebuild the app (no DMG — skips notarization/source
+  # collection), swap it into /Applications, relaunch. The library config and
+  # index live in ~/Library/Application Support/tidecomb/index.db, OUTSIDE
+  # the bundle, so replacing the app never touches them — this is exactly how an
+  # upgrade preserves your data. Change code, run this, reload the browser.
+  macos:reinstall:
+    desc: 'Rebuild the app (no DMG) and swap it into /Applications, then relaunch — data is preserved'
+    platforms: [darwin]
+    deps: [build:web]
+    cmds:
+      - SKIP_DMG=1 ./packaging/macos/build-dmg.sh
+      - ./packaging/macos/verify-bundle.sh dist/macos/Tidecomb.app
+      - |
+        # Graceful quit first so the wrapper stops its tidecomb child and releases the
+        # DB; then force-clear any stragglers before overwriting the bundle.
+        osascript -e 'quit app "Tidecomb"' 2>/dev/null || true
+        pkill -x Tidecomb 2>/dev/null || true
+        pkill -f '/Applications/Tidecomb.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
+        rm -rf /Applications/Tidecomb.app
+        cp -R dist/macos/Tidecomb.app /Applications/Tidecomb.app
+        open /Applications/Tidecomb.app
+      - 'echo "Reinstalled and relaunched — open http://127.0.0.1:8080/ (or reload it). Your library config + index are untouched at ~/Library/Application Support/tidecomb/index.db."'
+
+  macos:sources:
+    desc: Assemble the GPL/LGPL corresponding-source link manifest to publish with the DMG (a few KB)
+    platforms: [darwin]
+    cmds:
+      - ./packaging/macos/collect-sources.sh
+    generates:
+      - dist/macos/sources/**/*
+
+  macos:deps:
+    desc: Install the Homebrew tools the macOS DMG build needs
+    platforms: [darwin]
+    cmds:
+      # kid3 is a GUI cask on macOS, not a formula — `brew install kid3` fails.
+      # Xcode proper (not just the CLI tools) is also required, for swiftc.
+      - brew install go node ffmpeg exiftool libheif dylibbundler
+      - brew install --cask kid3
+      - 'echo "Xcode must be installed separately (swiftc builds the menu-bar wrapper)"'
+
+  macos:clean:
+    desc: Remove the built macOS app bundle and DMG
+    platforms: [darwin]
+    cmds:
+      - rm -rf dist/macos
+
+  # --------------------------------------------------------- windows build
+  # Portable tidecomb.exe + bundled-tools zip, built and tested ON a real Windows
+  # machine (unlike the macOS tasks above, this isn't a cross-compile-only
+  # step — Windows resolves DLLs from the exe's own directory, so there's no
+  # separate "stage on any OS, finish on the real OS" split worth having).
+  # Full rationale, tool provenance, and the verification checklist:
+  # packaging/windows/README.md.
+  windows:deps:
+    desc: 'Install the Go/Task/Git/Node toolchain + ffmpeg via winget (idempotent), stage ffmpeg into packaging/windows/tools/ffmpeg, then print manual-download steps for the rest'
+    platforms: [windows]
+    cmds:
+      - powershell -ExecutionPolicy Bypass -File packaging/windows/deps.ps1
+
+  windows:zip:
+    desc: 'Build the portable tidecomb.exe + bundled-tools zip for Windows (VERSION=x.y.z, ARCH=amd64|arm64 to override)'
+    platforms: [windows]
+    deps: [build:web]
+    cmds:
+      # -Version must be quoted: unquoted, an unset VERSION renders as nothing
+      # and PowerShell reads the next token (-Arch) as -Version's value
+      # instead, erroring "Missing an argument for parameter 'Version'".
+      # Quoted, VERSION unset becomes an explicit "" that build-zip.ps1's own
+      # `if (-not $Version)` fallback (git describe, then 0.0.0-dev) handles.
+      - powershell -ExecutionPolicy Bypass -File packaging/windows/build-zip.ps1 -Version "{{.VERSION}}" -Arch {{.ARCH | default "amd64"}}
+    generates:
+      - dist/windows/*.zip
+
+  windows:verify:
+    desc: 'Sanity-check the bundled tools in the newest built zip actually run (not a correctness check — see README)'
+    platforms: [windows]
+    cmds:
+      - powershell -ExecutionPolicy Bypass -File packaging/windows/verify-bundle.ps1
+
+  windows:clean:
+    desc: Remove the built Windows zip and staged tools
+    platforms: [windows]
+    cmds:
+      - powershell -Command "Remove-Item -Recurse -Force dist\windows -ErrorAction SilentlyContinue"
+
+  # ---------------------------------------------------------------- release
+  # Publishing to GitHub Releases, driven by hand from a maintainer's machine
+  # rather than CI.
+  #
+  # Release assets are the right home for build output: they cost nothing,
+  # don't count against LFS quota, and never enter git history. Committing a
+  # ~50 MB DMG would make every clone pay for it forever, which is why dist/
+  # stays gitignored.
+  #
+  # Note the repo is private, so a plain `curl` of an asset URL 404s. Testers
+  # download from the Releases page while signed in to GitHub; anyone
+  # scripting it wants `gh release download`.
+  release:notes:
+    internal: true
+    desc: 'Write the Downloads section (DMG/zip/GHCR pointer) for the v{{.VERSION}} release notes'
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required'
+    cmds:
+      - mkdir -p dist
+      - |
+        cat > dist/release-notes.md <<'NOTES'
+        ## Downloads
+        - **macOS** — `Tidecomb-{{.VERSION}}-<arch>.dmg` (+ `corresponding-source-{{.VERSION}}.tar.gz`, a GPL/LGPL license obligation named in the DMG's own notice — not optional)
+        - **Windows** — `mm-{{.VERSION}}-windows-<arch>.zip`
+        - **Linux** — no binary asset here; pull the container image instead:
+          ```
+          docker pull {{.GHCR_IMAGE}}:{{.VERSION}}
+          ```
+          While this repo is private, that's a private package too: `docker login ghcr.io` with a PAT carrying `read:packages`, and ask to be granted package access separately from repo access.
+        NOTES
+
+  # Both platform tasks funnel through here so either can run first — same
+  # fix release:windows already had (gh release create hard-fails on a tag
+  # that exists), generalized so release:macos gets it too rather than
+  # assuming it always goes first.
+  release:ensure:
+    internal: true
+    desc: 'Create the v{{.VERSION}} GitHub release if it does not exist yet, with the standard notes'
+    deps: [release:notes]
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required'
+      - sh: 'command -v gh >/dev/null'
+        msg: 'gh is not installed'
+    cmds:
+      # --prerelease while builds are only ad-hoc signed: they trip Gatekeeper
+      # on every Mac but the one that built them, so they are not a general
+      # release yet. Drop it (SIGNED=1) once notarized builds ship.
+      - >-
+        gh release view v{{.VERSION}} >/dev/null 2>&1 ||
+        gh release create v{{.VERSION}}
+        --title "v{{.VERSION}}"
+        --notes-file dist/release-notes.md
+        --generate-notes
+        {{if not .SIGNED}}--prerelease{{end}}
+
+  release:macos:
+    desc: 'Build and publish the macOS DMG to GitHub Releases (VERSION=x.y.z required)'
+    platforms: [darwin]
+    preconditions:
+      # build-dmg.sh falls back to bundle version 0.0.0 when git describes no
+      # tag (Apple requires period-separated integers, and the repo carries no
+      # tags). That fallback is fine for a local build and wrong for a
+      # release: it would ship an app whose version string names nothing.
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:macos'
+      - sh: 'command -v gh >/dev/null'
+        msg: 'gh is not installed — brew install gh && gh auth login'
+    cmds:
+      - VERSION={{.VERSION}} ./packaging/macos/build-dmg.sh
+      - task: macos:verify
+      - task: macos:sources
+      # The DMG asserts, in the license notice build-dmg.sh writes into the
+      # bundle, that corresponding source for the GPL/LGPL tools it carries is
+      # "available as a release asset". Attaching this is therefore a license
+      # obligation, not a convenience — a release without it makes the shipped
+      # notice false. It is a few KB of Homebrew recipes, not a source dump.
+      - tar -czf dist/macos/corresponding-source-{{.VERSION}}.tar.gz -C dist/macos sources
+      - task: release:ensure
+      - >-
+        gh release upload v{{.VERSION}}
+        dist/macos/Tidecomb-{{.VERSION}}-{{.ARCH | default "arm64"}}.dmg
+        dist/macos/corresponding-source-{{.VERSION}}.tar.gz
+        --clobber
+
+  release:image:
+    desc: 'Build and push the container image to GHCR (VERSION=x.y.z required)'
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:image'
+    cmds:
+      - docker build -t {{.GHCR_IMAGE}}:{{.VERSION}} -t {{.GHCR_IMAGE}}:latest .
+      - docker push {{.GHCR_IMAGE}}:{{.VERSION}}
+      - docker push {{.GHCR_IMAGE}}:latest
+      # Package visibility follows the repo: private here, so pulling needs
+      # `docker login ghcr.io` with a PAT carrying read:packages. Collaborators
+      # with repo read access do NOT get package access automatically — grant
+      # it on the package's own settings page.
+      - 'echo "Pushed {{.GHCR_IMAGE}}:{{.VERSION}} — collaborators need read:packages to pull"'
+
+  release:windows:
+    desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; run on the Windows machine)'
+    platforms: [windows]
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:windows'
+      - sh: 'command -v gh >/dev/null'
+        msg: 'gh is not installed — winget install GitHub.cli && gh auth login'
+    cmds:
+      - task: windows:zip
+      - task: windows:verify
+      - task: release:ensure
+      - >-
+        gh release upload v{{.VERSION}}
+        dist/windows/mm-{{.VERSION}}-windows-{{.ARCH | default "amd64"}}.zip
+        --clobber
+
+  # ------------------------------------------------------------ disk hygiene
+  # `clean` deliberately stops at this repo's own build output. The caches
+  # that actually grow without bound live outside it (Go, npm, Homebrew,
+  # Docker), so they are separate, explicitly-named tasks — see `task disk`
+  # for what each is currently costing.
+  clean:
+    desc: Remove this repo's build artifacts (binary, frontend, macOS app/DMG)
+    cmds:
+      - rm -f {{.BINARY}} mm
+      - rm -rf web/dist web/node_modules
+      - rm -rf dist
+
+  clean:data:
+    desc: Remove the repo-local test DB and thumbnail cache (.data/ — regenerated by scan:local)
+    cmds:
+      - rm -rf .data
+
+  clean:cache:
+    desc: Reclaim toolchain caches outside the repo (Go build/module, npm, Homebrew)
+    cmds:
+      # The Go module cache is read-only; `go clean` handles the chmod.
+      - go clean -cache -modcache -testcache
+      - npm cache clean --force
+      - brew cleanup --prune=all
+      - 'echo "note: the next build re-downloads Go modules and re-compiles from scratch"'
+
+  clean:all:
+    desc: clean + clean:data + clean:cache (everything reclaimable)
+    cmds:
+      - task: clean
+      - task: clean:data
+      - task: clean:cache
+      - task: disk
+
+  disk:
+    desc: Report what this dev setup is consuming, in and out of the repo
+    silent: true
+    cmds:
+      - |
+        printf '%-30s %8s  %s\n' "WHAT" "SIZE" "RECLAIM WITH"
+        row() { [ -e "$2" ] && printf '%-30s %8s  %s\n' "$1" "$(du -sh "$2" 2>/dev/null | cut -f1)" "$3"; }
+        row "repo: dist/ (app, DMG, sources)" dist                   "task clean"
+        row "repo: web/node_modules"    web/node_modules            "task clean"
+        row "repo: .data/ (db + cache)" .data                       "task clean:data"
+        row "Go build cache"            ~/Library/Caches/go-build   "task clean:cache"
+        row "Go module cache"           ~/go/pkg/mod                "task clean:cache"
+        row "npm cache"                 ~/.npm                      "task clean:cache"
+        row "Homebrew downloads"        ~/Library/Caches/Homebrew   "task clean:cache"
+        row "Homebrew installed"        /opt/homebrew               "brew uninstall <formula>"
+        echo
+        if docker info >/dev/null 2>&1; then
+          echo "Docker:"; docker system df 2>/dev/null | sed 's/^/  /'
+          echo "  reclaim with: task docker:prune"
+        else
+          echo "Docker: daemon not running (nothing consumed)"
+        fi
+        echo
+        df -h . | tail -1 | awk '{print "Free on volume: "$4" of "$2}'
+
+  # ----------------------------------------------------- serve (container)
+  # This is the primary way to serve tidecomb: `task up` builds the image and
+  # starts the self-contained container (SQLite embedded — no database
+  # service) via docker compose. The address comes from the compose file
+  # (which also sets TIDECOMB_TOKEN) — it used to be echoed as a literal
+  # http://127.0.0.1:8080 here, which silently lied as soon as anyone
+  # changed the published port.
+  up:
+    desc: Build and serve tidecomb (self-contained, SQLite) via docker compose
+    deps: [compose]
+    cmds:
+      - docker compose up -d --build
+      - |
+        # Bridge networking: docker knows the published mapping.
+        addr=$(docker compose port tidecomb 8080 2>/dev/null | head -1)
+        # Host networking publishes no mapping, so take the port from the
+        # resolved compose config instead. Print the host's own name rather
+        # than the 0.0.0.0 the server binds to, which is not an address
+        # anyone can open.
+        # Flattened first: `compose config` renders the command as a YAML
+        # list, so --addr and the address land on separate lines.
+        port=$(docker compose config 2>/dev/null | tr '\n' ' ' |
+          sed -n 's/.*--addr[^0-9]*[0-9.]*:\([0-9][0-9]*\).*/\1/p')
+        if [ -n "$addr" ]; then
+          echo "dashboard: http://$addr"
+        elif [ -n "$port" ]; then
+          echo "dashboard: http://$(hostname):$port (host networking)"
+        else
+          echo "dashboard: see the address published in docker-compose.yml"
+        fi
+      - 'echo "add your libraries on the dashboard Settings > Libraries page (or via: docker compose exec tidecomb tidecomb library add ...), then Scan"'
+
+  logs:
+    desc: Follow the tidecomb container logs
+    cmds:
+      - docker compose logs -f tidecomb
+
+  scan:
+    desc: Scan the real libraries in the container (all, or one with LIBRARY=<id>)
+    cmds:
+      - docker compose exec -T tidecomb tidecomb scan {{.LIBRARY | default ""}}
+
+  scan:refresh:
+    desc: Re-extract metadata in the container — all libraries, or one with LIBRARY=<id> (backfills csig)
+    cmds:
+      - docker compose exec -T tidecomb tidecomb scan {{.LIBRARY | default ""}} --refresh-all
+
+  cache:prune:
+    desc: Prune the container's thumbnail cache (orphaned/stale/cold renders)
+    cmds:
+      - docker compose exec -T tidecomb tidecomb cache prune
+
+  down:
+    desc: Stop and remove the docker compose stack
+    cmds:
+      - docker compose down
+
+  compose:
+    desc: Create docker-compose.yml from the example if it is missing (machine-local, gitignored)
+    cmds:
+      - cp docker-compose.example.yml docker-compose.yml
+      - 'echo "created docker-compose.yml — edit its host media mount paths, then re-run"'
+    status:
+      - test -f docker-compose.yml
+
+  docker:build:
+    desc: Build the tidecomb image (self-contained; tidecomb + media tooling + SQLite)
+    cmds:
+      - docker build -t {{.IMAGE}}:latest .
+
+  docker:prune:
+    desc: Reclaim Docker space — dangling images + build cache (safe; run periodically)
+    # Each `task up --build` orphans the previous image's layers and grows
+    # the BuildKit cache. This drops both. It does NOT touch tagged images
+    # (tidecomb), running/stopped containers, or the ./.data/
+    # instance tree (which now holds the SQLite DB + thumbnail cache
+    # under .data/mm-data, bind-mounted rather than in a named volume).
+    cmds:
+      - docker image prune -f
+      - docker builder prune -f
+      - 'echo "--- Docker disk usage after prune ---"'
+      - docker system df
+
+  # --------------------------------------------------------- serve (host)
+  # Secondary: run the host-built binary against a repo-local SQLite file
+  # and the repo-local TEST config (small committed media under testdata/).
+  # Prefer `task up` for real use.
+  run:
+    desc: Build and serve tidecomb on the host against the test libraries (local SQLite)
+    deps: [build, libs:test]
+    env:
+      TIDECOMB_DB_PATH: '{{.LOCAL_DB}}'
+      TIDECOMB_DATA_DIR: '{{.LOCAL_DATA}}'
+      TIDECOMB_METRICS_TOKEN: '{{.DEV_METRICS_TOKEN}}'
+    cmds:
+      - ./{{.BINARY}} serve --addr {{.ADDR}}
+
+  metrics:
+    desc: Scrape the running `task run` server's /metrics (filter with NAME=tidecomb_http)
+    cmds:
+      - |
+        curl -fsS -H "Authorization: Bearer {{.DEV_METRICS_TOKEN}}" \
+          "http://{{.ADDR}}/metrics" | grep -E '^{{.NAME | default "tidecomb_"}}' || {
+            echo "no metrics matched — is 'task run' up?" >&2; exit 1; }
+
+  scan:local:
+    desc: Scan the test libraries into the local SQLite DB (all, or one with LIBRARY=<id>)
+    deps: [build, libs:test]
+    env:
+      TIDECOMB_DB_PATH: '{{.LOCAL_DB}}'
+      TIDECOMB_DATA_DIR: '{{.LOCAL_DATA}}'
+    cmds:
+      - ./{{.BINARY}} scan {{.LIBRARY | default ""}}
+
+  scan:local:refresh:
+    desc: Re-extract test-library metadata locally — all, or one with LIBRARY=<id> (backfills csig)
+    deps: [build, libs:test]
+    env:
+      TIDECOMB_DB_PATH: '{{.LOCAL_DB}}'
+      TIDECOMB_DATA_DIR: '{{.LOCAL_DATA}}'
+    cmds:
+      - ./{{.BINARY}} scan {{.LIBRARY | default ""}} --refresh-all
+
+  libs:test:
+    desc: Register the repo-local test libraries in the local SQLite DB (idempotent)
+    deps: [build]
+    env:
+      TIDECOMB_DB_PATH: '{{.LOCAL_DB}}'
+      TIDECOMB_DATA_DIR: '{{.LOCAL_DATA}}'
+    cmds:
+      # Libraries now live in the DB (no config file). `library add`
+      # requires the paths to exist and errors on a duplicate id, so we
+      # create the dirs and tolerate re-runs.
+      - mkdir -p libraries-test/photos libraries-test/videos libraries-test/audio
+      - ./{{.BINARY}} library add --id photos --name Photos --path {{.ROOT_DIR}}/libraries-test/photos --type photo || true
+      - ./{{.BINARY}} library add --id videos --name Videos --path {{.ROOT_DIR}}/libraries-test/videos --type video || true
+      - ./{{.BINARY}} library add --id audio  --name Audio  --path {{.ROOT_DIR}}/libraries-test/audio  --type audio || true
+
+  libs:seed:
+    desc: Fill the test libraries with a small synthesized, richly-tagged fixture set, then scan
+    deps: [build, libs:test]
+    env:
+      TIDECOMB_DB_PATH: '{{.LOCAL_DB}}'
+      TIDECOMB_DATA_DIR: '{{.LOCAL_DATA}}'
+    cmds:
+      # Media + DB stay gitignored (libraries-test/, .data/); only the
+      # generator script is committed. Idempotent — safe to re-run.
+      - ./scripts/seed-test-libs.sh
+      - ./{{.BINARY}} scan --refresh-all
+
+  # ------------------------------------------------------------- security
+  # `task security` runs every scanner. Each is also runnable on its own.
+  # Scanners exit non-zero on findings, so an aggregate run stops at the
+  # first tool that reports something — run sub-tasks individually to see
+  # all results.
+  security:
+    desc: Run all security scans (Go vulns, deps/secrets, IaC misconfig)
+    cmds:
+      - task: security:go
+      - task: security:deps
+      - task: security:config
+
+  security:go:
+    desc: Scan Go code + dependencies for known vulnerabilities (govulncheck)
+    cmds:
+      - go run {{.GOVULNCHECK}} ./...
+
+  security:deps:
+    desc: Scan dependencies and secrets across the tree (Trivy, via Docker)
+    cmds:
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/src" {{.TRIVY_IMAGE}}
+        fs --scanners vuln,secret --exit-code 1
+        --skip-dirs {{.SKIP_DIRS}} /src
+
+  security:config:
+    desc: Scan Dockerfiles / compose / IaC for misconfiguration (Checkov, via Docker)
+    cmds:
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/src" {{.CHECKOV_IMAGE}}
+        -d /src --quiet --compact
+        --skip-path .git --skip-path .claude --skip-path web/node_modules
+
+  security:image:
+    desc: Scan the built app image for OS/library CVEs (Trivy, via Docker)
+    deps: [docker:build]
+    cmds:
+      - >-
+        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+        {{.TRIVY_IMAGE}} image --exit-code 1 {{.IMAGE}}:latest

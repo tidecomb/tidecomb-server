@@ -1,0 +1,40 @@
+[
+  [
+    {
+      "path": "/media/pictures/trashed.jpg",
+      "size": 44845,
+      "width": 800,
+      "height": 600,
+      "modified_date": 1786603900,
+      "hashes": [],
+      "difference": 0
+    },
+    {
+      "path": "/media/pictures/orig.jpg",
+      "size": 44845,
+      "width": 800,
+      "height": 600,
+      "modified_date": 1786603893,
+      "hashes": [],
+      "difference": 0
+    },
+    {
+      "path": "/media/pictures/converted.png",
+      "size": 113760,
+      "width": 800,
+      "height": 600,
+      "modified_date": 1786603893,
+      "hashes": [],
+      "difference": 2
+    },
+    {
+      "path": "/media/pictures/recompressed.jpg",
+      "size": 14133,
+      "width": 800,
+      "height": 600,
+      "modified_date": 1786603893,
+      "hashes": [],
+      "difference": 3
+    }
+  ]
+]

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Entitlements for the hardened runtime used in the DISTRIBUTION build
+  (Developer ID + notarization, Phase 3). This app is NOT sandboxed — it is
+  distributed by direct download, not via the Mac App Store, so it may scan
+  arbitrary media paths and exec bundled helper tools. See
+  TC-0003.
+
+  disable-library-validation lets the app load/run the bundled third-party
+  media tools (ffmpeg/exiftool/kid3/libheif) and their Homebrew dylibs, which
+  are re-signed with our Developer ID but not originally built by us.
+  Local ad-hoc test builds (Phase 2) don't need these entitlements at all.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>

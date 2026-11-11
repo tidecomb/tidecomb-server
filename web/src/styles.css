@@ -1,0 +1,2748 @@
+:root {
+  --bg: #14161a;
+  --bg-panel: #1b1e24;
+  --bg-hover: #232730;
+  --border: #2c313c;
+  --text: #d7dbe2;
+  --text-dim: #8b93a1;
+  --accent: #4f9cf9;
+  --star: #f5c542;
+  /* The red already used for errors and offline libraries, named so a chart
+     can wear it without hardcoding a colour of its own. */
+  --chart-warn: #c96f6f;
+  --map-bg: #0d1017;
+  --map-grid: rgba(255, 255, 255, 0.05);
+  --map-dot: rgba(90, 170, 255, 0.6);
+  --map-coast: rgba(150, 170, 200, 0.55);
+  --map-state: rgba(130, 150, 180, 0.28);
+  font-size: 14px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#root { height: 100vh; display: flex; flex-direction: column; }
+
+a { color: var(--accent); text-decoration: none; }
+button {
+  background: var(--bg-hover);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: inherit;
+}
+button:hover { border-color: var(--accent); }
+/* Without this a disabled button is indistinguishable from an enabled one,
+   so a click that does nothing reads as a broken control. */
+button:disabled { opacity: 0.45; cursor: default; }
+button:disabled:hover { border-color: var(--border); }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+input, select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: inherit;
+}
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+/* Layout */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+/* Home button: sized like .hamburger (below) so the two busiest topbar
+   controls share one comfortable tap target without growing the bar. */
+.home-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text);
+  flex-shrink: 0;
+}
+.home-btn:hover { color: var(--accent); border-color: var(--border); }
+/* Not a link — see the comment at its call site in App.tsx. */
+.brand { font-size: 15px; color: var(--text-dim); white-space: nowrap; }
+/* "Media Server" gives way to the bare name on narrow screens so the top bar keeps its controls. */
+@media (max-width: 720px) { .brand-sub { display: none; } }
+/* Pin the account controls to the far right. */
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+/* Dismissible informational bar (currently just the open-mode notice) —
+   amber like .star rather than the red used for actual errors, since
+   nothing is broken here. */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--star);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.notice-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.notice-actions button { font-size: 13px; padding: 3px 10px; }
+.quick-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.quick-clear:hover { color: var(--text); border-color: transparent; }
+
+.main { flex: 1; display: flex; min-height: 0; }
+
+.sidebar {
+  width: 260px;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  padding: 8px 0;
+  flex-shrink: 0;
+}
+.content { flex: 1; overflow-y: auto; min-width: 0; }
+
+/* Sidebar tree */
+.lib { padding: 4px 10px; font-weight: 600; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+.lib .meta { color: var(--text-dim); font-weight: 400; font-size: 12px; }
+/* The cross-library scope row. Highlighted when selected for the same
+   reason a folder is: it is a real scope you can be in, not a button. */
+.lib.active { background: var(--bg-hover); }
+.lib:hover { background: var(--bg-hover); }
+.lib-all-icon { color: var(--text-dim); }
+/* Saved searches in the collections list, and their surfaces. */
+.coll-badge { font-size: 11px; }
+.saved-dirty { color: var(--text-dim); font-weight: 400; }
+.saved-update { margin-left: 8px; }
+.saved-criteria { color: var(--text-dim); font-size: 13px; word-break: break-word; }
+.lib-picker > div { display: flex; flex-direction: column; gap: 2px; }
+
+/* Map search (rendered in the Location filter modal) */
+.map-search { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.map-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 0 10px; }
+.map-head .map-count { color: var(--text-dim); font-size: 13px; }
+.map-head .map-actions { margin-left: auto; display: flex; gap: 8px; }
+.map-canvas-wrap { position: relative; flex: 1; min-height: 320px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--map-bg); }
+.map-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-dim); pointer-events: none; }
+.map-zoom { position: absolute; top: 10px; left: 10px; display: flex; flex-direction: column; gap: 1px; }
+.map-zoom button {
+  width: 32px; height: 32px; font-size: 20px; line-height: 1; padding: 0;
+  background: var(--bg-panel); color: var(--text); border: 1px solid var(--border); cursor: pointer;
+}
+.map-zoom button:first-child { border-radius: 6px 6px 0 0; }
+.map-zoom button:last-child { border-radius: 0 0 6px 6px; }
+.map-zoom button:hover { background: var(--bg-hover); }
+.map-hint { margin: 8px 2px 0; }
+.lib.unmounted .meta { color: #c96f6f; }
+.tree { margin: 0; padding: 0; list-style: none; }
+.tree li { line-height: 1.7; }
+.tree .dir {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  padding: 0 10px;
+  color: var(--text-dim);
+}
+.tree .dir:hover, .tree .dir.active { background: var(--bg-hover); color: var(--text); }
+.tree .dir .count { font-size: 11px; margin-left: 5px; }
+.tree .caret { display: inline-block; width: 14px; color: var(--text-dim); }
+
+/* Browse bar: the breadcrumb trail plus the view/play controls on one
+   row — and, while rows are selected, the bulk actions in place of the
+   view controls. The crumbs rarely reach half the width, so a separate
+   strip for two small controls was layout spent every day for nothing.
+   When the crumbs do need the width the row wraps, which is the stacked
+   layout this replaced — the narrow case degrades to the old one, not
+   worse. Sticky because the bulk actions have to stay reachable 200 rows
+   down a list, which is what the old floating selection bar bought at the
+   cost of shifting the list the moment anything was selected. */
+.browse-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+/* Selection is a mode, and the row says so without moving anything. */
+.browse-bar.selecting { background: var(--bg-hover); }
+.browse-bar-controls {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Both states of the row have to measure the same, or selecting the
+     first file still nudges the list under a pointer that is mid-drag.
+     The segmented toggle is the tallest control (a 28px button inside a
+     1px border); the selection cluster is 2px shorter, so the floor is
+     set on the container rather than left to whichever cluster happens
+     to be rendered. */
+  min-height: 30px;
+}
+
+/* Breadcrumbs */
+.breadcrumbs {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow-x: auto;
+}
+.breadcrumbs .crumb { cursor: pointer; }
+.breadcrumbs .crumb:hover { color: var(--text); text-decoration: underline; }
+.breadcrumbs .crumb.current { color: var(--text); cursor: default; font-weight: 600; }
+.breadcrumbs .crumb.current:hover { text-decoration: none; }
+.breadcrumbs .crumb-sep { margin: 0 6px; color: var(--text-dim); }
+
+/* Filters */
+.filters {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-panel);
+}
+/* Each row wraps independently: primary controls, then active-filter
+   chips, then the advanced panel. */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.filter-row .quick-wrap { flex: 1 1 260px; min-width: 180px; max-width: 460px; position: relative; }
+.filter-row .quick { width: 100%; padding-right: 28px; }
+.filter-row.chips { gap: 6px; }
+.filter-row.advanced {
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+.date-range { gap: 4px; }
+.date-range input[type="date"] { font-size: 12px; }
+.duration-filter { gap: 4px; }
+.duration-filter input[type="number"] { width: 3.5em; font-size: 12px; }
+.date-sep { color: var(--text-dim); }
+.adv-sep { color: var(--text-dim); font-size: 12px; margin-left: 6px; }
+.link-btn {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 14px;
+}
+.link-btn:hover { color: var(--text); }
+th.sortable { cursor: pointer; }
+.filters label { color: var(--text-dim); font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.chip {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.chip.on { border-color: var(--accent); color: var(--accent); }
+.result-count { color: var(--text-dim); font-size: 12px; margin-left: auto; }
+
+/* Selection + bulk actions. In browse these live inside .browse-bar; the
+   duplicates page keeps a bar of its own because there the row is always
+   rendered (it carries the group/file count when nothing is selected), so
+   it never shifts the list under a gesture the way browse's did. */
+.browse-bar .sel-count,
+.selection-bar .sel-count { font-size: 13px; }
+.selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  background: var(--bg-hover);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.select-all-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--text-dim);
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+table.files th.sel,
+table.files td.sel {
+  text-align: center;
+  padding: 5px 4px;
+  overflow: visible;
+}
+/* The gutter is the drag handle for range selection: touch-action keeps a
+   sweep there from scrolling the page instead. */
+table.files td.sel { touch-action: none; }
+table.files tr.selected { background: rgba(79, 156, 249, 0.12); }
+/* Nothing may start a text selection while a sweep is in flight. The
+   pointerdown preventDefault already covers the common path; this covers
+   the rest. */
+.range-dragging, .range-dragging * { user-select: none; }
+.bulk-note {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+/* Warns that the fields being edited will not reach part of the selection
+   (photos cannot store genre/artist/album). Stated before Save, not after. */
+.bulk-note.warn {
+  color: var(--text);
+  border-left: 3px solid #c9a36f;
+  padding: 4px 0 4px 8px;
+}
+/* States what a delete will and will not do — notably that the trash sits
+   inside the library, so nothing is freed until it is emptied. */
+.bulk-note.danger {
+  color: var(--text);
+  border-left: 3px solid #c96f6f;
+  padding: 4px 0 4px 8px;
+}
+/* The explicit acknowledgement a "select all matching" delete requires:
+   those files were never listed on screen, so the count alone is not
+   informed consent. */
+.ack {
+  display: block;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+button.danger {
+  border-color: #7a4a4a;
+  color: #e0a0a0;
+}
+button.danger:hover:not(:disabled) {
+  background: rgba(201, 111, 111, 0.15);
+}
+.batch-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  max-height: 220px;
+  overflow: auto;
+}
+.batch-list li { margin: 2px 0; }
+.batch-list li.muted { color: var(--text-dim); }
+em.muted { color: var(--text-dim); font-style: normal; font-size: 12px; }
+
+/* File table */
+table.files { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.files th, table.files td {
+  text-align: left;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+table.files th {
+  position: sticky;
+  top: var(--browse-bar-h, 0px);
+  background: var(--bg-panel);
+  cursor: pointer;
+  user-select: none;
+  z-index: 1;
+}
+table.files th.sorted { color: var(--accent); }
+table.files td.num, table.files th.num { text-align: right; }
+table.files tbody tr { cursor: pointer; }
+table.files tbody tr:hover { background: var(--bg-hover); }
+.path-dim { color: var(--text-dim); }
+
+/* Column resize handles */
+table.files th .resizer {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+}
+table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
+
+.stars { color: var(--star); letter-spacing: 1px; }
+.stars .off { color: var(--border); }
+
+/* The media view (#/file/{id}, with or without a play session) */
+/* Wide enough that the player is worth watching on a large monitor. The
+   information moved below the media into tabs, so the whole width now
+   goes to the media itself rather than being shared with a key/value
+   column that had no use for it. */
+.detail { padding: 18px 22px; max-width: 1500px; }
+.detail .back { margin-bottom: 12px; display: inline-block; }
+.detail h2 { margin: 0 0 4px; }
+.detail .sub { color: var(--text-dim); margin-bottom: 16px; }
+.detail video, .detail img.thumb { width: 100%; border-radius: 6px; background: #000; }
+/* img.thumb is audio cover art now — photos moved to .photo-viewport when
+   they gained zoom. Same height cap the video gets: tall artwork at full
+   width would otherwise push the tabs off-screen. */
+.detail img.thumb { max-height: 70vh; object-fit: contain; }
+.player-controls { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+.player-controls .hint { color: var(--text-dim); font-size: 12px; margin-left: auto; }
+.codec-warning {
+  background: #3a2d18;
+  border: 1px solid #7a5b28;
+  color: #e8c380;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+/* The media frame wraps *only* the media, never the control row below
+   it, so prev/next stay centred on the picture and land in the same
+   place for every kind.
+   It is also the fullscreen target, and it is rendered by the view
+   rather than by the player — the player is keyed by file id, so a
+   target inside it would leave the document on every queue step, and the
+   browser exits fullscreen when its element is removed. Being outside
+   the keyed subtree is what lets fullscreen survive auto-advance, and it
+   puts the arrows inside the fullscreen element for free. */
+.media-frame { position: relative; }
+.media-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 44px;
+  height: 72px;
+  padding: 0;
+  font-size: 26px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  /* Fades out until the frame is hovered: a slideshow should show the
+     photo, not the furniture. Focus keeps it visible for the keyboard. */
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.media-frame:hover .media-nav,
+.media-nav:focus-visible { opacity: 1; }
+.media-nav:hover:not(:disabled) { background: rgba(0, 0, 0, 0.7); }
+.media-nav:disabled { opacity: 0; cursor: default; }
+.media-frame:hover .media-nav:disabled { opacity: 0.25; }
+.media-nav.prev { left: 10px; }
+.media-nav.next { right: 10px; }
+
+/* Audio lays the arrows out *beside* the player instead of over it.
+   The overlay above is centred on the frame, which for a picture is
+   hundreds of px tall — but an audio frame is only the ~54px native
+   control bar plus the transport row (plus cover art, when the track
+   has any), so `top: 50%` landed the arrow across the audio element
+   and `left: 10px` put it exactly where the browser draws its play
+   button. Clicking Play triggered Previous, and only for tracks with
+   no embedded art, and only once the frame was hovered — which is why
+   it read as intermittent.
+   A row cannot overlap at any width, so this is a layout fix rather
+   than a nudged offset. Audio has no fullscreen, so nothing is lost by
+   leaving the absolute layer. */
+.media-frame.audio { display: flex; align-items: center; gap: 8px; }
+.media-frame.audio .audio-stack { flex: 1 1 auto; min-width: 0; }
+.media-frame.audio .media-nav {
+  position: static;
+  transform: none;
+  flex: 0 0 auto;
+  height: 44px;
+  /* Always visible: the hover-fade exists so a slideshow shows the
+     photo rather than the furniture, and there is no photo here. */
+  opacity: 1;
+}
+/* Dimmed rather than hidden, unlike the overlay: in a row a hidden
+   button still occupies its track, so fading one out would leave a
+   44px hole and shift the player as you cross the ends of the queue. */
+.media-frame.audio .media-nav:disabled,
+.media-frame.audio:hover .media-nav:disabled { opacity: 0.25; }
+
+/* Session controls lead the player's own control row, so playback and
+   queue actions read as one strip rather than two. */
+.session-bar { display: inline-flex; align-items: center; gap: 12px; margin-right: 8px; }
+.session-pos { font-variant-numeric: tabular-nums; }
+.session-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.session-toggle input { cursor: pointer; }
+
+/* Information tabs below the media. The chapter list is one of them, so
+   it is reachable without being in the way — the chapter *bar* is what
+   stays permanently visible, inside the stage where fullscreen keeps it. */
+.media-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 18px 0 0;
+  border-bottom: 1px solid var(--border);
+}
+.media-tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--text-dim);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.media-tabs button:hover:not(.active) { color: var(--text); background: var(--bg-hover); }
+.media-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+.media-panel { padding-top: 14px; }
+.raw-panel { position: relative; }
+.raw-copy { position: absolute; top: 0; right: 0; }
+.raw-panel pre {
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  font-size: 12px;
+}
+
+/* The stage holds the video and the HUD (scrub bar + transport). The
+   video carries no native controls, so the HUD *is* the controls, and it
+   must sit inside the fullscreen element — which is .media-frame, one
+   level up. */
+.player-stage { position: relative; }
+.player-stage video {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  background: #000;
+  /* A wide player makes tall content (4:3, portrait phone video) taller
+     than the window and pushes the controls off-screen. Letterbox it
+     instead — the element background is already black. */
+  max-height: 70vh;
+  object-fit: contain;
+}
+.media-frame:fullscreen {
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.media-frame:fullscreen .player-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+/* The 70vh cap is a windowed-layout concern; in fullscreen it would
+   fight flex and shrink the picture away from the screen it just took. */
+.media-frame:fullscreen .player-stage video {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  border-radius: 0;
+}
+/* No native control strip to clear any more — the old 76px bottom margin
+   existed only to sit above it, and would now be dead space. */
+.media-frame:fullscreen .player-hud { flex: 0 0 auto; margin: 0 32px 24px; }
+.media-frame:fullscreen img.thumb {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  border-radius: 0;
+}
+/* Same reason as the video: the windowed 70vh cap would fight flex and
+   shrink the picture away from the screen it just took. */
+.media-frame:fullscreen .photo-viewport {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  border-radius: 0;
+}
+
+/* Fullscreen is for watching, so the chrome fades once the pointer stops
+   moving. Windowed, none of this applies. */
+.media-frame.fullscreen.idle { cursor: none; }
+.media-frame.fullscreen.idle .player-hud,
+.media-frame.fullscreen.idle .media-nav,
+.media-frame.fullscreen.idle .photo-fullscreen,
+.media-frame.fullscreen.idle .photo-inspect,
+.media-frame.fullscreen.idle .photo-zoom,
+.media-frame.fullscreen.idle .photo-minimap,
+.media-frame.fullscreen.idle .media-session-overlay {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+/* Playhead readout, in the transport row beside the buttons. */
+.player-time {
+  display: inline-flex;
+  gap: 5px;
+  margin-left: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.player-time .pt-now { color: var(--text); }
+.media-frame:fullscreen .player-time { font-size: 13px; }
+
+/* The transport: everything the native controls used to provide, plus
+   the chapter buttons they never did. */
+.player-transport {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.player-transport .transport-gap { flex: 1 1 auto; }
+.player-transport button { padding: 3px 8px; font-size: 13px; }
+.rate-select { padding: 2px 4px; font-size: 12px; }
+.volume { display: inline-flex; align-items: center; gap: 4px; }
+.volume input[type="range"] { width: 84px; cursor: pointer; }
+/* The photo surface has no transport, so its one fullscreen control is a
+   corner button that follows the same hover/idle rules as the arrows. */
+.photo-fullscreen {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.media-frame:hover .photo-fullscreen,
+.photo-fullscreen:focus-visible { opacity: 1; }
+
+/* The photo viewport is a fixed box the picture is transformed *inside*,
+   so zooming and panning are one composited transform and never relayout
+   the page. It replaces the plain <img> the detail page used to show;
+   img.thumb still styles audio cover art, which is why that rule stays.
+   The 70vh cap is the same one the video gets, for the same reason: a
+   portrait photo at full width would otherwise push the tabs off-screen. */
+.photo-viewport {
+  position: relative;
+  width: 100%;
+  height: 70vh;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+  user-select: none;
+}
+.photo-viewport.zoomed { cursor: grab; }
+.photo-viewport.zoomed:active { cursor: grabbing; }
+.photo-layers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.photo-layers img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+/* The Inspect layer is sized to the base layer's box and fades in over it,
+   so swapping in sharper pixels cannot move the picture. from-image is
+   explicit because this one may be the file's original bytes, where EXIF
+   orientation is the browser's job rather than the server's. */
+.photo-full {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  image-orientation: from-image;
+}
+.photo-failed,
+.photo-inspecting {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 6px;
+}
+.photo-failed { top: 50%; }
+.photo-inspecting { bottom: 12px; }
+
+/* Zoom cluster bottom-left, mirroring the map's. Top-right belongs to
+   fullscreen and Inspect, bottom-right to the minimap, and the frame's
+   mid-edges to the prev/next arrows. */
+.photo-zoom {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.photo-zoom button {
+  width: 30px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+/* Sits beside the fullscreen button; the offset is that button's width
+   plus a gap, so both carry a min-width to keep it exact. */
+.photo-fullscreen,
+.photo-inspect { min-width: 34px; }
+.photo-inspect {
+  position: absolute;
+  top: 10px;
+  right: 52px;
+  z-index: 2;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.media-frame:hover .photo-zoom,
+.media-frame:hover .photo-inspect,
+.photo-zoom button:focus-visible,
+.photo-inspect:focus-visible { opacity: 1; }
+
+/* The navigator. It is not hover-gated like the other controls: it only
+   exists while zoomed, and while zoomed it is the thing telling you where
+   you are, so hiding it until the pointer moves would defeat it. */
+.photo-minimap {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 3px;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+.photo-minimap img { display: block; width: 100%; height: 100%; }
+.photo-minimap-rect {
+  position: absolute;
+  border: 1px solid #fff;
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* The session row lives below the frame, so fullscreen would otherwise
+   drop the position readout and the shuffle/auto-advance toggles — the
+   controls a fullscreen slideshow most needs. This is a second rendering
+   of the same element, inside the frame and only while fullscreen. */
+.media-session-overlay {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 8px 16px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  transition: opacity 0.12s ease;
+}
+
+/* Buffering spinner — the native one went with the native controls, and
+   playback.ts exists precisely because stalls happen. */
+.player-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: mm-spin 0.8s linear infinite;
+  pointer-events: none;
+}
+@keyframes mm-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Chapters */
+/* The one scrub bar. touch-action: none so a drag scrubs instead of
+   scrolling the page on a touch screen. */
+.chapter-bar {
+  position: relative;
+  height: 10px;
+  margin-top: 8px;
+  background: var(--bg-hover);
+  border-radius: 5px;
+  cursor: pointer;
+  touch-action: none;
+}
+.player-offer {
+  /* The offer sits in the same amber block as the codec warning, because
+     it is the same kind of message — something about this file needs the
+     viewer to know. It differs in carrying actions, so it lays out as a
+     row that wraps rather than a paragraph. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.player-offer-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.player-offer-actions button {
+  white-space: nowrap;
+}
+
+.chapter-bar-buffered {
+  /* What has been downloaded. Sits between the track and the played
+     fill, and is deliberately dim: it is context, not a control, and the
+     playhead has to stay the thing the eye finds. */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--text-dim);
+  opacity: 0.28;
+  border-radius: 5px;
+  pointer-events: none;
+}
+.chapter-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+  opacity: 0.45;
+  border-radius: 5px;
+}
+/* The video cutter's trimmed-out zones (ScrubBar's markRange) — darkens
+   what a save would *discard*, on either side of the kept range, rather
+   than tinting the kept portion itself (which read as no different from
+   the bar's own background — reported after real use). High contrast
+   regardless of where the range sits, and draws nothing at all while the
+   range still covers the whole bar (nothing cut yet). */
+.chapter-bar-trimmed {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.chapter-tick {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 14px;
+  background: var(--text);
+  transform: translateX(-1px);
+  border-radius: 1px;
+}
+.chapter-tick:hover,
+.chapter-tick.active {
+  width: 3px;
+  background: var(--accent);
+}
+/* The grab point. Hidden until the bar is hovered or being dragged, so a
+   bar at rest still reads as a chapter timeline rather than a widget. */
+.scrub-handle {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  margin-top: -6px;
+  background: var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.chapter-bar:hover .scrub-handle,
+.chapter-bar.dragging .scrub-handle,
+/* The three editing surfaces (chapters, thumbnail picker, video cutter)
+   opt into this via ScrubBar's alwaysShowHandle — knowing exactly where
+   the playhead sits is the point of an editing surface, unlike the main
+   player's passive-viewing bar, which keeps the hover-only reveal. */
+.chapter-bar.always-show-handle .scrub-handle { opacity: 1; }
+.chapter-bar.dragging { cursor: grabbing; }
+/* The subtitle editor's retiming handles (ScrubBar's editHandles prop) —
+   always visible, unlike .scrub-handle, since they exist only while a
+   cue is selected and the whole point is grabbing an edge. Taller than
+   the playhead handle and flat-sided so they read as a span's endpoints,
+   not a second playhead. */
+.chapter-bar-handle {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 6px;
+  margin-left: -3px;
+  background: var(--accent);
+  border: 1px solid var(--bg);
+  border-radius: 2px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.chapter-bar-handle:hover { filter: brightness(1.2); }
+.chapters-head { color: var(--text-dim); font-size: 13px; margin-bottom: 4px; }
+.chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.chapters li {
+  display: flex;
+  gap: 12px;
+  padding: 4px 10px;
+  cursor: pointer;
+  border-left: 3px solid transparent;
+}
+.chapters li:hover { background: var(--bg-hover); }
+.chapters li.active {
+  background: var(--bg-hover);
+  border-left-color: var(--accent);
+}
+.chapters .time {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 3.5em;
+}
+.chapters .ch-title { overflow-wrap: anywhere; }
+
+/* Chapter editor (full-page authoring view) */
+/* Matches .detail: placing a chapter mark is watching the video closely,
+   so this is the last surface that should have the small player. */
+.chapter-editor { padding: 18px 22px; max-width: 1500px; }
+.chapter-editor .back { margin-bottom: 12px; display: inline-block; }
+.chapter-editor h2 { margin: 0 0 4px; font-size: 16px; }
+/* The same 70vh cap the other two players carry. Without it a portrait
+   video renders taller than the viewport and pushes the chapter list —
+   the thing being edited — off the bottom of the page. */
+.chapter-video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #000;
+}
+.chapter-edit-hint { color: var(--text-dim); font-size: 12px; margin: 10px 0 14px; }
+/* The video cutter's on-demand shortcuts/keyframe explanation — collapsed
+   by default, so it reads once rather than as permanent chrome on every
+   open. `.chapter-edit-hint` inside it keeps the same text styling this
+   summary's sibling editors show unconditionally. */
+.cutter-help { margin: 6px 0 10px; }
+.cutter-help > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.cutter-help .chapter-edit-hint { margin: 6px 0 0; }
+/* One section per concept (real-use follow-up: a single run-on paragraph
+   was hard to scan on a phone) — reuses the same small-caps label idiom
+   `.nav-section-head`/`.trash-list th` already use, rather than inventing
+   a new heading style. */
+.cutter-help-section { margin: 10px 0 0; }
+.cutter-help-section:first-child { margin-top: 6px; }
+.cutter-help-heading {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.cutter-help .cutter-help-section .chapter-edit-hint { margin: 0; }
+.chapter-edit-hint kbd {
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 5px;
+  font-family: inherit;
+  font-size: 11px;
+}
+/* Video cutter (full-page editing view, reuses .chapter-editor/.chapter-video —
+   see the item's finding 17). */
+/* The waveform (WaveformCanvas, web/src/waveform.tsx) — one component
+   shared by the cutter's lane below and the subtitle editor's own,
+   larger one (see .subtitle-waveform). touch-action: none so a drag
+   scrubs instead of scrolling the page on a touch screen, matching
+   .chapter-bar. The canvas fills its wrapper exactly — sizing lives on
+   the wrapper (per-embedding, below), never on the component itself. */
+.waveform-lane {
+  position: relative;
+  cursor: pointer;
+  touch-action: none;
+  overflow: hidden;
+  border-radius: 4px;
+  /* Visible even with no data drawn yet — the design deliberately shows
+     no spinner while a render is pending (an empty lane fills in once
+     it's ready), but "empty" still has to read as "a lane exists here",
+     not as "nothing rendered at all". Without this the cutter's 22px-tall
+     lane in particular, with only a background fill and a 1px flat
+     center line while pending, was reported as invisible. */
+  border: 1px solid var(--border);
+}
+.waveform-lane canvas { display: block; width: 100%; height: 100%; }
+/* The zoomed timeline (waveform.tsx: Timeline) — the zoom row, then the
+   waveform lane and the scrub bar stacked in one column, with a page
+   arrow either side of that column only while zoomed. At 1× there are no
+   gutters at all, so the bars stay exactly as wide as the video above
+   them; zoomed, alignment with the video means nothing and the arrows
+   take a narrow gutter each. */
+.timeline { display: grid; grid-template-columns: minmax(0, 1fr); }
+.timeline.zoomed { grid-template-columns: 22px minmax(0, 1fr) 22px; column-gap: 4px; }
+.timeline .waveform-zoom { grid-column: 1 / -1; }
+.timeline-lanes { min-width: 0; }
+/* Tall and narrow: stretched to the second grid row, which is the lane
+   plus the bar, so one arrow spans both. */
+.timeline-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  padding: 0;
+  color: var(--text-dim);
+  background: transparent;
+}
+.timeline-page:hover:not(:disabled) { color: var(--text); }
+/* The timeline zoom row (waveform.tsx) sits directly above the lane:
+   window-edge timestamps either end, a magnifier button either side of
+   the slider between them. Compact and muted — it is a control for the
+   lane, not a second transport. The edge timestamps keep their width
+   while hidden at 1× (visibility, not display) so zooming in and out
+   never reflows the lane. */
+.waveform-zoom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.waveform-zoom-edge {
+  min-width: 7ch;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.waveform-zoom-edge:last-child { text-align: right; }
+.waveform-zoom-edge.is-hidden { visibility: hidden; }
+.waveform-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  color: var(--text-dim);
+  background: transparent;
+  border-color: transparent;
+}
+.waveform-zoom-btn:hover:not(:disabled) { color: var(--text); border-color: var(--border); }
+.waveform-zoom-slider { flex: 0 1 160px; min-width: 60px; cursor: pointer; }
+/* Reserved for the waveform (decision 4) — same column width as the video
+   and the scrub bar above/below it. */
+.cutter-waveform-lane { height: 22px; margin-top: 6px; }
+/* The transport row is a 3-cell grid, not a flex row: a flex row with
+   justify-content:center stops being visually centered the moment one
+   side carries content and the other doesn't (real-use feedback — the
+   volume control used to trail off the right of the button cluster and
+   pull the whole row off-center). The outer cells are equal (1fr) so the
+   middle one — the actual button cluster — sits on the row's true
+   center regardless of what's in cell 3; cell 1 is an empty spacer that
+   exists only to balance cell 3's width. */
+.cutter-transport-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cutter-transport {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+/* Volume is the row's least-used control, so it rides the same row as
+   the transport (leaving the time row below for just the one number
+   people actually watch) but stays out of the way, pinned to the far
+   right rather than beside the buttons. */
+.cutter-transport-volume { justify-self: end; }
+/* The play/pause button is the row's visual anchor (LosslessCut's own
+   big centred circle is the reference) — bigger, rounder, and outlined
+   in the accent colour so it reads as "the" button rather than one of
+   seven equal-weight ones. */
+.cutter-play-btn {
+  font-size: 18px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  border-color: var(--accent);
+}
+.cutter-play-btn:hover { background: var(--accent); color: #fff; }
+/* Just the playhead, centred under play/pause — no duration here any
+   more (dropped: redundant with the out-point's own default, the marks
+   row's own "Out" value). */
+/* 3-column grid, not a centered flex pair — a flex row centers the time
+   and the live keyframe badge as one group, which visibly shifts the
+   time itself off-center the moment the badge appears/disappears. The
+   empty first column balances the badge's own column so the time stays
+   exactly centered regardless of whether the badge is showing anything. */
+.cutter-time-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-top: 6px;
+}
+.cutter-time-row .player-time { font-size: 15px; margin-left: 0; }
+/* Same 8px this row's siblings use between a time and the badge beside
+   it (.cutter-mark's own gap) — the grid's auto/1fr columns sit flush
+   against each other with nothing between by default, which read as the
+   badge running straight into the time with no space at all. */
+.cutter-time-row-status { justify-self: start; padding-left: 8px; }
+/* In pinned to the left edge, Out to the right — the two ends of a trim
+   visually pinned to the two ends of the row, matching the LosslessCut
+   reference. */
+.cutter-marks {
+  display: flex;
+  justify-content: space-between;
+  gap: 22px;
+  margin: 10px 0;
+  flex-wrap: wrap;
+  /* Lighter than the transport row's action buttons on purpose — these
+     are the *current values*, not commands, and the LosslessCut
+     reference keeps its own in/out readout visibly smaller and dimmer
+     than its transport. */
+  font-size: 12px;
+}
+.cutter-mark { display: flex; align-items: center; gap: 8px; }
+.cutter-mark-label { color: var(--text-dim); font-size: 12px; min-width: 2.5em; }
+.cutter-mark button {
+  font-size: 12px;
+  padding: 2px 8px;
+  color: var(--text-dim);
+  background: transparent;
+}
+.cutter-mark button:hover { color: var(--text); border-color: var(--accent); }
+/* Fixed width regardless of which text it holds ("on keyframe" is much
+   shorter than "keyframe not required") — without this, toggling a mark
+   on/off a keyframe changed the badge's own width and, since each mark
+   is pinned to an edge of a space-between row, dragged the label and
+   time button beside it sideways on every toggle. */
+.cutter-kf-badge { font-size: 12px; min-width: 170px; }
+.cutter-kf-badge.ok { color: var(--accent); }
+.cutter-kf-badge.warn { color: var(--chart-warn); }
+.cutter-kf-badge.info { color: var(--text-dim); }
+/* The live playhead indicator sits beside the current-time readout, not
+   stacked under a fixed-time label like the per-mark badges below it —
+   the 170px min-width those use to keep a mark's time from jumping has
+   no such value here and just pushes the row off-center. */
+.cutter-time-row .cutter-kf-badge { min-width: 0; white-space: nowrap; }
+.cutter-kf-hint { color: var(--text-dim); font-size: 12px; margin: 6px 0 0; text-align: center; }
+.cutter-bracket-choices { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Deliberately quiet relative to the marks row above it and the two Save
+   buttons at the top — stage 7 is an opt-in secondary path, not the
+   headline verb (video cutter item decision 3), so this reads as a small
+   settings strip rather than another action row. */
+.cutter-smart-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 4px 0 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.cutter-smart-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.cutter-smart-hint { font-style: italic; }
+.cutter-saved-as-new {
+  border: 1px solid var(--border);
+  background: var(--bg-hover);
+  border-radius: 8px;
+  padding: 8px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.chapter-edit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.chapter-edit-list li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 10px;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+}
+.chapter-edit-list li:last-child { border-bottom: none; }
+.chapter-edit-list li.active { background: var(--bg-hover); border-left-color: var(--accent); }
+.chapter-edit-list .ch-goto {
+  font-variant-numeric: tabular-nums;
+  min-width: 4em;
+  color: var(--accent);
+}
+.chapter-edit-list .ch-title-input { flex: 1; }
+.chapter-edit-list .ch-remove {
+  color: var(--text-dim);
+  padding: 2px 8px;
+  line-height: 1;
+}
+.chapter-edit-list .ch-remove:hover { color: #c96f6f; border-color: #c96f6f; }
+
+/* Subtitle editor (enhance-subtitles item, stage 4). Reuses .chapter-editor
+   for the page shell, same as the video cutter — but this is the one full-
+   page editor with a genuine two-pane layout (video/waveform/scrub bar on
+   the left, cues on the right), since a raw-SRT view and a scrollable cue
+   list both need real width the other two editors never asked for. */
+/* .chapter-editor's own 1500px cap makes sense for a single centered
+   column (chapters, the cutter) but is exactly what was boxing this page
+   in on a wide screen, real-use feedback found — this is the one editor
+   meant to use the full window width, not a fixed reading measure, so it
+   opts out. Same specificity as .chapter-editor's rule (one class each);
+   winning on source order, since this rule comes later in the file, is
+   the deliberate mechanism, not an accident to "fix" later. */
+.subtitle-editor { max-width: none; }
+.subtitle-track-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.subtitle-body {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  margin-top: 10px;
+  /* A real, bounded height — not just a floor — is load-bearing here,
+     not cosmetic, for .subtitle-right/.subtitle-rows: .content (the
+     app's own scroll container, styles.css: "flex: 1; overflow-y: auto")
+     is what actually scrolls, and without a definite height here the cue
+     list never gets one to clip against either — it just grows to fit
+     every row instead, invisible with a handful of cues but not with 206
+     of them. scrollIntoView's own "nearest scrollable ancestor" search
+     then walks straight past a .subtitle-rows that never actually became
+     a scroll container and scrolls .content instead — the whole page,
+     video and all, chasing the playhead. The left column (video) does
+     NOT stretch to fill this — see .subtitle-video-pane below — so this
+     number only really governs how much room the cue list gets; taller
+     than the other editors' 70vh video cap on real-use feedback, since
+     that's no longer in tension with the video's own sizing here. */
+  height: 82vh;
+  min-height: 420px;
+}
+.subtitle-left {
+  display: flex;
+  flex-direction: column;
+  /* flex:1 here is horizontal only (.subtitle-body is a row) — this
+     column claims whatever width .subtitle-right's fixed 640px doesn't,
+     which is what makes a wider window grow the video. .subtitle-body's
+     own align-items:stretch (its default) still stretches this column's
+     outer box to its 82vh, but nothing inside is told to fill that any
+     more — the video pane is sized to the picture's own aspect ratio and
+     the wave-pane keeps its natural height, so any leftover space simply
+     sits blank below them, inside this column but below its content,
+     rather than the earlier bug of a flex:1 video pane padding the gap
+     with black bars *above* the waveform — see .subtitle-video-pane. */
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* NOT flex:1 — that was the actual cause of the video/waveform gap
+   reported after the first pass at this: stretching the pane to fill the
+   whole column's height regardless of what the video itself needed left
+   object-fit:contain to pad the leftover space with black bars between
+   the picture and the waveform. Sized to content instead — see the
+   <video> rule below — so the pane tightly wraps the actual picture. */
+.subtitle-video-pane { flex: 0 0 auto; }
+.subtitle-video-pane .chapter-video {
+  /* No object-fit:contain letterboxing needed: width:100% + height:auto
+     lets the element compute its own height from its intrinsic aspect
+     ratio at the column's width — exactly the "responsive image" sizing
+     pattern — so the box already matches the picture's real proportions.
+     max-height is still a backstop for an unusually tall/portrait file:
+     past that point the browser shrinks width to match, preserving
+     aspect ratio rather than cropping or overflowing the column. */
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+}
+.subtitle-wave-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  margin-top: 10px;
+}
+/* Taller than the cutter's own lane (.cutter-waveform-lane, 22px) — this
+   is the primary editing surface here, not a reserved strip beside a
+   scrub bar the cutter mostly drives from buttons. */
+.subtitle-waveform { height: 64px; }
+.subtitle-right {
+  /* Fixed, not flex:1 — real-use feedback singled this pane's width out
+     as already right; the video pane (flex:1 above) is what should grow
+     into whatever space a wider window offers, not this one. */
+  flex: 0 0 640px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.subtitle-track-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.subtitle-right-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.subtitle-right-head .muted { color: var(--text-dim); font-size: 12px; margin-right: auto; }
+.subtitle-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.subtitle-rows li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.subtitle-rows li:last-child { border-bottom: none; }
+.subtitle-rows li.active { background: var(--bg-hover); }
+.subtitle-rows li.selected { border-left-color: var(--accent); }
+.subtitle-row-sep { color: var(--text-dim); }
+.subtitle-row-text {
+  flex: 1;
+  resize: vertical;
+  min-height: 1.6em;
+  font-family: inherit;
+  font-size: inherit;
+}
+.subtitle-raw-view { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
+.subtitle-raw {
+  flex: 1;
+  min-height: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+}
+
+/* Thumbnail picker (chapter-editor's sibling): a crop box lives directly
+   on the main <video>, and a confirm-and-save panel renders the server's
+   own frame before anything is written — see thumbnailpicker.tsx's own
+   doc comment for why (no separate still preview to scroll to, but a
+   real render still gates every save). */
+.thumb-fullframe-toggle {
+  display: flex;
+  align-items: center;
+  align-self: center; /* .detail-head aligns its row on baseline; a checkbox has none worth using */
+  gap: 6px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+}
+.thumb-video-wrap { position: relative; }
+/* The zoom +/- pair, in the header row beside "Use full frame" — not an
+   overlay on the video like the photo viewer's .photo-zoom, which would
+   fight the crop box (usually covering most of the frame) for visibility.
+   Always visible, no hover-gating: this is a deliberate editing surface,
+   not a passive viewer. */
+.thumb-zoom { display: flex; gap: 6px; }
+/* Sized in pixels (via React state, from videoContentRect) to the
+   video's own displayed picture, not its bare element box — object-fit:
+   contain can letterbox/pillarbox whenever the element's rendered box
+   doesn't exactly match the video's aspect ratio. pointer-events:none so
+   a click outside the crop box reaches nothing (there is no
+   click-to-play on the video any more — the box needs the click
+   surface, and play/pause already has a button and space); the box
+   itself re-enables pointer events. overflow:hidden clips the crop
+   box's shading trick to the real picture, not the element's box.
+   */
+.thumb-video-content {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+}
+.thumb-crop-box {
+  position: absolute;
+  pointer-events: auto;
+  border: 2px solid var(--accent);
+  cursor: grab;
+  touch-action: none;
+  /* The oversized-shadow crop-tool trick: clipped by the content rect's
+     overflow:hidden, this shades everything outside the box without a
+     separate set of overlay divs for each excluded edge. */
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+}
+.thumb-crop-box:active { cursor: grabbing; }
+/* Zoomed in far enough that the crop's native-pixel long edge would fall
+   under the server's 640px embed target — a warning, not a block, since
+   the server upscales rather than reject. Reuses the red already meaning
+   "something is wrong" everywhere else in this app. */
+.thumb-crop-box.thumb-crop-box-warn { border-color: var(--chart-warn); }
+/* The Apple client's tile is square, not 4:3 (see the item's finding 4):
+   a 4:3 box is always wider than tall, so the inscribed square's side is
+   the box's own height — a fixed 75%-of-width, full-height, centred
+   inset, true for every source aspect since the box itself is always
+   4:3 by construction. */
+.thumb-safe-square {
+  position: absolute;
+  inset: 0 12.5%;
+  border: 1px dashed rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+}
+.thumb-preview-hint { color: var(--text-dim); font-size: 12px; margin: 8px 0 0; }
+.thumb-zoom-warning { color: var(--chart-warn); font-size: 12px; margin: 4px 0 0; }
+/* The confirm-and-save panel: a normal .modal (see components' shared
+   modal styles) holding the server's own render of the exact time+crop
+   about to be saved. */
+.thumb-preview-modal { max-width: 700px; }
+.thumb-preview-panel {
+  display: flex;
+  justify-content: center;
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.thumb-preview-panel img { display: block; max-width: 100%; height: auto; }
+
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+dl.kv dt { color: var(--text-dim); }
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+.detail-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+
+/* Modal (raw metadata) */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 24px;
+}
+.modal {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-width: min(760px, 92vw);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+/* modal-wide gives content that needs room (the map) a bigger box than
+   the default text-oriented dialog. */
+.modal-wide { max-width: min(1100px, 94vw); width: 100%; height: 82vh; max-height: 82vh; }
+.modal-title { font-weight: 600; }
+.modal-actions { display: flex; gap: 8px; }
+.modal-close { padding: 2px 8px; }
+.modal pre {
+  margin: 0;
+  padding: 14px;
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* Edit metadata form */
+.edit-form {
+  padding: 14px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.edit-field > span {
+  font-size: 12px;
+  color: var(--muted, #9aa4b2);
+}
+.edit-field input,
+.edit-field textarea {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  resize: vertical;
+}
+.edit-field textarea:focus { outline: none; border-color: var(--accent); }
+/* Validation message under a field. Shares the colour with the inline-rating
+   rule below rather than restating it, so the two cannot drift. */
+.edit-field .edit-error { color: #c96f6f; font-size: 12px; }
+/* Keyword add/replace toggle: keep the radios inline and auto-width rather
+   than inheriting the full-width text-input sizing above. */
+.bulk-keyword-mode {
+  display: flex;
+  gap: 16px;
+  font-size: 13px;
+}
+.bulk-keyword-mode label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bulk-keyword-mode input {
+  width: auto;
+}
+.star-picker { display: flex; align-items: center; gap: 4px; }
+.star-picker button {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--border);
+}
+.star-picker button:hover { border-color: transparent; }
+.star-picker button.on { color: var(--star); }
+.star-picker .star-clear {
+  font-size: 12px;
+  color: var(--muted, #9aa4b2);
+  margin-left: 6px;
+}
+/* The rating shown under a file's title, made directly settable. It sits
+   inline in .detail .sub, so the picker must not force its own line. */
+.inline-rating { display: inline-flex; align-items: center; gap: 8px; }
+.inline-rating .star-picker { display: inline-flex; }
+.inline-rating .hint { color: var(--text-dim); font-size: 12px; }
+.inline-rating[aria-busy="true"] { opacity: 0.6; }
+.inline-rating .edit-error { color: #c96f6f; font-size: 12px; }
+
+/* Photo grid */
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile, 200px), 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+.photo-grid.sz-s { --tile: 120px; }
+.photo-grid.sz-m { --tile: 200px; }
+.photo-grid.sz-l { --tile: 300px; }
+.photo-grid figure {
+  margin: 0;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+.photo-grid figure:hover { border-color: var(--accent); }
+.photo-grid figure.selected { border-color: var(--accent); background: var(--bg-hover); }
+.photo-grid img {
+  width: 100%;
+  aspect-ratio: 4/3;
+  object-fit: cover;
+  display: block;
+  background: #000;
+}
+.photo-grid figcaption { padding: 6px 8px; font-size: 12px; }
+/* Tile wraps the thumbnail so the kind badge can overlay it: in a mixed
+   library the grid holds stills and videos together, and the badge is
+   what tells them apart at a glance. */
+.photo-grid .tile { position: relative; display: block; }
+/* The grid hover-preview slideshow (video hover preview item, stage 4):
+   layered over the poster GridThumb, same sizing via the ".photo-grid img"
+   rule above. pointer-events: none so it never steals the tile-select
+   checkbox or the video badge sitting on top of it in DOM order. */
+.photo-grid .tile-hover {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Belt and braces for the black first frame: the element is already
+     gated on frame 0 having decoded (useHoverPreview), but the "#000" it
+     would otherwise inherit from ".photo-grid img" above is what made an
+     undecoded overlay paint an opaque black rectangle over the poster
+     rather than nothing at all. Transparent here means the poster shows
+     through even if that gate is ever lost. */
+  background: transparent;
+}
+.photo-grid .tile-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #fff;
+  background: rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+/* Tile checkbox: the grid's equivalent of the table's selection column.
+   Kept faint until hover/selection so it does not clutter a browse of
+   hundreds of thumbnails, but always hit-testable. */
+.photo-grid .tile-select {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 6px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.photo-grid figure:hover .tile-select,
+.photo-grid figure.selected .tile-select,
+.photo-grid .tile-select:focus-within { opacity: 1; }
+.photo-grid .tile-select { touch-action: none; }
+/* A sweep across the grid has to be visible, and the tile checkbox is
+   hover-only — without this the rows you pass over show no mark. */
+.photo-grid.range-dragging .tile-select { opacity: 1; }
+.photo-grid .tile-select input {
+  display: block;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.8));
+}
+/* Grid has no header row, so the select-all control gets its own strip. */
+.grid-select-bar {
+  display: flex;
+  align-items: center;
+  padding: 6px 14px 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.grid-select-bar label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.photo-grid .noimg {
+  width: 100%;
+  aspect-ratio: 4/3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font-size: 12px;
+  background: var(--bg);
+}
+.photo-grid .name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.photo-grid .line2 {
+  color: var(--text-dim);
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
+.seg-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.seg-toggle button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.seg-toggle button:first-child { border-left: none; }
+.seg-toggle button:hover { color: var(--text); }
+.seg-toggle button.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Media-kind filter row (mixed libraries) */
+.kind-filter {
+  padding: 8px 14px 0;
+}
+
+/* Small inline thumbnail for FileTable's optional `thumb` column (table
+   view) — no longer a per-type default, but still offered in the column
+   picker. */
+.cell-thumb { width: 56px; }
+.cell-thumb img,
+.cell-thumb .noimg {
+  width: 48px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 3px;
+  display: block;
+  background: #000;
+}
+.cell-thumb .noimg {
+  font-size: 9px;
+  color: var(--text-dim);
+  align-items: center;
+  justify-content: center;
+  display: flex;
+  background: var(--bg);
+}
+
+/* MediaList — the `list` view: a fixed row layout (thumb + name +
+   subtitle + stars/duration/size) that never reflects the columns config.
+   Mirrors Apple's MediaRow, including its 44pt thumbnail. */
+.media-list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.media-list-row:hover { background: var(--bg-hover); }
+.media-list-row.selected { background: rgba(79, 156, 249, 0.12); }
+/* Same drag-suppression rule table.files/.photo-grid apply while a sweep
+   is in flight. */
+.media-list.range-dragging, .media-list.range-dragging * { user-select: none; }
+.media-list-select {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+.media-list-select input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.media-list-thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+  background: #000;
+}
+.media-list-thumb.noimg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  color: var(--text-dim);
+  background: var(--bg);
+}
+.media-list-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.media-list-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-list-subtitle {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-list-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+/* Topbar nav + account menu */
+.topbar .nav { color: var(--text-dim); white-space: nowrap; }
+.topbar .nav:hover, .topbar .nav.active { color: var(--accent); }
+.impersonation {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+  border: 1px solid var(--star);
+  color: var(--star);
+  border-radius: 12px;
+  padding: 2px 4px 2px 12px;
+  font-size: 12px;
+}
+.impersonation b { font-weight: 600; }
+.impersonation button { padding: 1px 8px; font-size: 12px; }
+.account { position: relative; }
+.hamburger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.hamburger:hover { color: var(--text); border-color: var(--border); }
+/* Dropdown panel, shared by the account menu and the per-library ⋯ menu.
+   Anchored to the nearest positioned ancestor (.account / .menu-wrap). */
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+  z-index: 10;
+}
+.account .menu a { cursor: pointer; white-space: nowrap; }
+
+/* ⋯ trigger + its dropdown. The wrapper is the positioning context.
+   The panel is right-anchored by default, which suits the library table's
+   right-aligned actions column. In a left-aligned action bar (the library
+   detail page) right-anchoring runs the panel off the left edge of the
+   page, so those open rightward instead. */
+.menu-wrap { position: relative; display: inline-flex; }
+.library-detail .actions .menu { right: auto; left: 0; }
+.menu-trigger {
+  padding: 4px 8px;
+  line-height: 1;
+  color: var(--text-dim);
+  background: none;
+  border: 1px solid transparent;
+}
+.menu-trigger:hover { color: var(--text); border-color: var(--border); }
+/* The play control is the same dropdown wearing a ▶. Accent-coloured
+   because it starts something, unlike the neutral toggles beside it. */
+.play-trigger, .play-trigger:hover { color: var(--accent); }
+.play-trigger { font-size: 13px; }
+
+/* Play and shuffle read as one control: shuffle is the mode the ▶ will
+   start in, not a separate action, so they sit together with no gap
+   between them and the rest of the header. */
+.play-controls { display: inline-flex; align-items: center; gap: 6px; }
+.shuffle-toggle {
+  font-size: 13px;
+  padding: 3px 8px;
+  color: var(--text-dim);
+}
+/* Pressed state carries the mode. It has to be legible at a glance —
+   the whole reason shuffle stopped being a menu entry is that a menu
+   cannot show you what the next press will do. */
+.shuffle-toggle.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+/* Menu items are buttons but read as list rows: full width, left aligned,
+   no button chrome until hovered. */
+.menu .menu-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+  background: none;
+  border: 1px solid transparent;
+  padding: 6px 8px;
+}
+.menu .menu-item:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border); }
+.menu .menu-item.danger .menu-item-label { color: #c96f6f; }
+/* The description is the whole point of this menu: it explains the
+   difference between the scan tiers without needing a hover. */
+.menu-item-desc {
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.35;
+  max-width: 260px;
+}
+.menu-sep { border-top: 1px solid var(--border); margin: 2px 0; }
+.account .menu-user {
+  color: var(--text-dim);
+  font-size: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  word-break: break-all;
+}
+.account .menu-real { font-size: 11px; margin-top: 2px; }
+.pw-form { display: flex; flex-direction: column; gap: 6px; max-width: 320px; }
+
+/* Settings screen */
+.settings { display: flex; gap: 16px; align-items: flex-start; padding: 18px 22px; }
+.settings-nav { display: flex; flex-direction: column; gap: 8px; min-width: 150px; }
+.settings-nav a {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.settings-nav a:hover { color: var(--text); }
+.settings-nav a.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--bg-panel);
+}
+.settings-content { flex: 1; min-width: 0; }
+.settings-content .admin { padding: 0; }
+
+/* Admin page */
+.admin { padding: 18px 22px; max-width: 860px; }
+.admin h2 { margin: 0 0 4px; }
+.admin .hint, .user-form .hint, .account .hint { color: var(--text-dim); font-size: 13px; }
+.admin .error, .user-form .error { color: #c96f6f; font-size: 13px; margin: 8px 0; }
+.admin table.users { margin: 14px 0; table-layout: auto; }
+.admin table.users tbody tr { cursor: default; }
+.admin table.users tbody tr:hover { background: none; }
+.badge {
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 10px;
+  font-size: 11px;
+  padding: 1px 8px;
+  margin-left: 8px;
+}
+.badge.you { border-color: var(--text-dim); color: var(--text-dim); }
+.row-actions { text-align: right; }
+/* table.files clips every cell and ellipsizes the overflow, which on the
+   fixed-layout libraries table hid the action buttons behind a "…" that
+   looked like a menu control. The actions cell must neither clip nor
+   ellipsize — it also hosts the ⋯ dropdown, which would be invisible
+   inside an overflow:hidden cell. */
+/* Must out-specify `table.files th, table.files td` (0,1,1), which sets
+   overflow: hidden — a bare `.row-actions` (0,1,0) loses to it and the
+   dropdown stays clipped inside the cell. */
+table.files td.row-actions { overflow: visible; text-overflow: clip; }
+.lib-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  position: relative;
+}
+/* Fixed layout gives all seven columns equal width, which is what squeezed
+   the actions cell. Size to content instead, as the users table does. */
+.admin table.libraries { table-layout: auto; }
+/* A settings section under the library table. The rule sets it apart from
+   the table's own actions without needing a heading weight of its own. */
+/* The server log tail: monospace, scrollable, and bounded so it cannot push
+   the rest of the page off screen. */
+.log-tail {
+  margin: 10px 0 0;
+  padding: 10px;
+  max-height: 380px;
+  overflow: auto;
+  background: var(--panel, #1b1b1b);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+}
+/* A finished job's saved output, which can sit inside a Recent table cell.
+   A <pre>'s long lines (vidqc's notes run to 200+ characters) would widen
+   an auto-layout table past the page; width 0 takes it out of the
+   column's min-content sum, and min-width 100% fills whatever the column
+   gets, so it scrolls sideways inside its own box instead. */
+.log-tail.saved-output {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+}
+/* The event's kind, under a file path that is already the headline. */
+.event-kind { color: var(--text-dim); font-size: 12px; margin-top: 1px; }
+.setting-block { margin-top: 26px; border-top: 1px solid var(--border); padding-top: 14px; }
+.setting-block h3 { margin: 0 0 4px; font-size: 14px; }
+.setting-block .hint { margin: 6px 0 0; max-width: 62ch; }
+/* The label changes to a progress percentage while a scan runs; reserve
+   the width so the row does not jitter on every poll. */
+.scan-btn { min-width: 7.5em; }
+.user-form {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  padding: 16px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.user-form h3 { margin: 0; }
+.user-form .fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.user-form label { display: flex; gap: 6px; align-items: center; color: var(--text-dim); font-size: 13px; }
+.user-form label.check { color: var(--text); }
+.user-form .role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px 16px;
+}
+.user-form .role-grid .hint { grid-column: 1 / -1; }
+.user-form .actions { display: flex; gap: 8px; }
+
+/* Login */
+.login {
+  margin: 18vh auto;
+  width: 320px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.login h1 { margin: 0; font-size: 18px; }
+.login .error { color: #c96f6f; font-size: 13px; }
+.login .notice {
+  font-size: 13px; line-height: 1.4; color: var(--text);
+  border-left: 3px solid var(--accent); padding: 4px 0 4px 10px;
+}
+.login .alt-login { font-size: 12px; cursor: pointer; text-align: center; }
+
+.empty { padding: 40px; color: var(--text-dim); text-align: center; }
+.empty.placeholder { padding: 80px 40px; font-size: 15px; }
+
+.load-more { padding: 14px; text-align: center; }
+
+/* Offline / warning banner (library detail, file detail, chapter editor) */
+.warning {
+  border: 1px solid #a86a2e;
+  background: rgba(168, 106, 46, 0.12);
+  color: #e0b783;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Sidebar offline badge */
+.lib .offline-badge {
+  color: #c96f6f;
+  font-weight: 400;
+  font-size: 11px;
+  border: 1px solid #c96f6f;
+  border-radius: 10px;
+  padding: 0 6px;
+}
+
+/* Offline status text (library list + detail) */
+.lib-offline { color: #c96f6f; }
+
+/* Placeholder shown in place of the player/image for an offline file */
+.offline-media {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-dim);
+}
+.offline-media p { margin: 4px 0; }
+.offline-media p:first-child { color: #c96f6f; font-weight: 600; }
+
+/* Library detail page (shared with the collection detail page — both are
+   the same "properties + admin actions" drill-in shape). */
+.library-detail .lib-props,
+.collection-detail .lib-props {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 14px 0;
+  font-size: 13px;
+}
+.library-detail .lib-props dt, .collection-detail .lib-props dt { color: var(--text-dim); }
+.library-detail .lib-props dd, .collection-detail .lib-props dd { margin: 0; }
+.library-detail .actions, .collection-detail .actions { display: flex; gap: 8px; margin: 12px 0; }
+
+/* List-column configuration */
+.columns-config {
+  border-top: 1px solid var(--border);
+  margin-top: 18px;
+  padding-top: 14px;
+}
+.columns-config h3 { margin: 0 0 4px; }
+.column-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  max-width: 360px;
+}
+.column-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  padding: 4px 6px 4px 10px;
+  margin-bottom: 6px;
+}
+.column-list .col-actions { display: flex; gap: 4px; }
+.column-list .col-actions button {
+  padding: 0 6px;
+  line-height: 1.6;
+}
+.column-add { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+
+/* ---- Library diagnostics (recorded scan problems) ---- */
+/* A button that reads as a link, for inline actions inside a sentence. */
+.linklike {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+.events {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0 12px;
+  font-size: 13px;
+  /* Error text from a tool is arbitrary and can be long; let it wrap
+     rather than push the settings page sideways. */
+  table-layout: fixed;
+}
+.events td {
+  border-top: 1px solid var(--border);
+  padding: 6px 8px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.events .event-when {
+  color: var(--text-dim);
+  white-space: nowrap;
+  /* A real width, deliberately not the `width: 1%` shrink-to-fit idiom.
+     That idiom means "as narrow as the content allows" only under
+     table-layout: auto; this table is `fixed` (above), where a declared
+     width is honoured literally. The column really became 1% — about 8px —
+     and because the timestamp cannot wrap it overflowed the cell and
+     painted on top of the event beside it. Sized for the longest en-US
+     date-time ("12/31/2026, 12:16:05 AM") with headroom for wordier
+     locales. */
+  width: 12rem;
+}
+.events .event-title { font-weight: 500; }
+.events .event-detail { color: var(--text-dim); margin-top: 2px; }
+.events .event-error .event-title::before { content: "✗ "; color: #e5534b; }
+.events .event-warn  .event-title::before { content: "! "; color: var(--star); }
+
+/* ---- Library trash listing ----
+   Borrows the diagnostics table (fixed layout, wrapping cells, dim nowrap
+   right-hand columns) and adds the selection column. It is not table.files:
+   trashed files have no record, so there is nothing to sort, resize or
+   open — only a path to recognise and a checkbox. */
+.trash-lib-filter {
+  display: block;
+  margin: 8px 0;
+}
+.trash-list th {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+.trash-list th.sel, .trash-list td.sel {
+  width: 28px;
+  padding-right: 0;
+  text-align: center;
+}
+/* The same wash table.files uses, so a selected row reads the same
+   everywhere in the product. */
+.trash-list tr.selected { background: rgba(79, 156, 249, 0.12); }
+
+/* ---- Collections: sidebar sections ---- */
+.nav-section { border-bottom: 1px solid var(--border); padding: 4px 0 8px; }
+.nav-section:last-child { border-bottom: none; }
+.nav-section-head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 10px; cursor: pointer;
+  font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-dim); font-weight: 600;
+}
+.nav-section-head:hover { color: var(--text); }
+.nav-section-title { flex: 1; }
+.nav-section-action { display: flex; }
+.nav-add {
+  padding: 0 6px; line-height: 1.5; border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text-dim); cursor: pointer; background: transparent;
+}
+.nav-add:hover { color: var(--text); border-color: var(--accent); }
+.nav-gear { text-decoration: none; }
+.nav-empty { padding: 2px 14px 6px; color: var(--text-dim); font-size: 12px; }
+
+/* ---- Collection view ---- */
+.collection-view { padding: 18px 22px; max-width: 1100px; }
+.collection-view .back { margin-bottom: 12px; display: inline-block; }
+.coll-badges { display: inline-flex; align-items: center; gap: 8px; margin-left: 4px; }
+.coll-desc { color: var(--text-dim); margin: 4px 0 12px; }
+/* .reorder/.coll-item-remove are CollectionView's own per-row affordances,
+   layered onto MediaList (see its onMove/onRemove props) rather than a
+   plain-list rendering of its own — a collection's items are otherwise the
+   same MediaList/FileTable/MediaGrid the library browse view uses. */
+.reorder { display: inline-flex; flex-direction: column; line-height: 0.7; }
+.reorder button {
+  padding: 0 4px; font-size: 10px; border: none; background: transparent;
+  color: var(--text-dim); cursor: pointer;
+}
+.reorder button:disabled { opacity: 0.3; cursor: default; }
+.coll-item-remove { padding: 0 6px; background: transparent; border: none; color: var(--text-dim); cursor: pointer; }
+.coll-item-remove:hover { color: #c96f6f; }
+.raw-btn.danger { color: #c96f6f; }
+.raw-btn.danger:hover { border-color: #c96f6f; }
+
+/* ---- Collection modals ---- */
+.modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+/* The map fills the dialog rather than sizing to its content. */
+.map-modal-body { flex: 1; min-height: 0; }
+.modal-body .field { display: flex; flex-direction: column; gap: 4px; }
+.modal-body .field.checkbox { flex-direction: row; align-items: center; gap: 8px; }
+.modal-body .field > span { font-size: 12px; color: var(--text-dim); }
+.modal-body .hint { color: var(--text-dim); font-size: 12px; margin: 0; }
+.modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.form-error { color: #c96f6f; font-size: 13px; }
+.form-ok { color: #6fbf7f; font-size: 13px; }
+.muted { color: var(--text-dim); font-size: 13px; }
+.share-row, .share-add { display: flex; align-items: center; gap: 8px; }
+.share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pick { width: 100%; text-align: left; padding: 6px 10px; cursor: pointer; }
+.pick:hover { border-color: var(--accent); }
+.create-inline { display: flex; flex-direction: column; gap: 10px; }
+
+/* ---- Collection import report (ImportCollectionModal) ---- */
+.import-report {
+  list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: 6px;
+}
+.import-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 10px; font-size: 13px;
+}
+.import-row label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.import-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-row.missing .import-name { color: var(--text-dim); }
+.import-row.weak { background: rgba(217, 164, 6, 0.1); }
+.import-row.ambiguous { background: rgba(217, 164, 6, 0.06); }
+
+/* ---- Move destination picker ---- */
+/* The dialog takes a fixed height so the folder pane has something to fill;
+   .modal is a flex column with overflow hidden, so an auto-height box would
+   let the tree grow past the viewport instead of scrolling. */
+.move-modal { height: 78vh; max-height: 78vh; width: min(680px, 92vw); }
+.move-form { flex: 1; min-height: 0; }
+/* The scrollable folder pane. Same flex:1/min-height:0 pairing as
+   .map-modal-body — without min-height a flex child refuses to shrink
+   below its content and the scrollbar never appears. */
+.move-picker {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 0;
+  background: var(--bg-panel);
+}
+/* The library root, rendered by hand: TreeDir has no node for "" (the tree
+   is derived from indexed file paths, so the root is not a child of
+   anything), and the sidebar's library header is a different element. */
+.move-picker > .dir {
+  cursor: pointer;
+  padding: 0 10px;
+  line-height: 1.7;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.move-picker > .dir:hover { background: var(--bg-hover); color: var(--text); }
+/* The chosen folder must not read as hover: .tree .dir.active reuses
+   --bg-hover, which is right for the sidebar (where "active" tracks the
+   cursor) and wrong here, where it is a committed choice sitting under the
+   pointer. */
+.move-picker .dir.active,
+.move-picker > .dir.picked {
+  background: var(--bg-hover);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* ---- duplicate finder (Tools) ---- */
+.duplicates { padding: 4px 0; }
+.dup-title { margin: 6px 0 2px; font-size: 18px; }
+.dup-subtitle { color: var(--text-dim); font-size: 13px; margin-bottom: 10px; }
+.dup-kind { margin-bottom: 12px; }
+/* Similar's report header: when it ran, what changed since, and Rescan. */
+.dup-report {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.dup-report-note { color: var(--text-dim); font-size: 12px; }
+.dup-report-error { color: #c96f6f; font-size: 12px; }
+.dup-rescan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dup-tolerance { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); }
+.dup-tolerance input { width: 56px; }
+.dup-score { color: var(--text); }
+.dup-group {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+.dup-group-head {
+  padding: 6px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.dup-files { list-style: none; margin: 0; padding: 0; }
+.dup-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dup-file:last-child { border-bottom: none; }
+.dup-thumb {
+  flex: 0 0 auto;
+  width: 80px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: 4px;
+}
+.dup-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.dup-thumb .noimg {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-align: center;
+}
+.dup-file-main { min-width: 0; flex: 1; }
+.dup-file-path {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  text-decoration: none;
+}
+.dup-file-path:hover { text-decoration: underline; }
+.dup-file-meta {
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.dup-lib { color: var(--accent); }
+.dup-regex-hint { font-size: 12px; color: var(--text-dim); margin: 2px 0 8px; }
+.dup-regex-hint code {
+  background: var(--bg);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 11px;
+}
+.dup-regex-guard {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.dup-regex-guard input { margin-top: 2px; }
+.dup-regex-preview { font-size: 12px; color: var(--text-dim); margin-top: 6px; }
+
+/* ---- Library activity (daily rollup graphs) ---- */
+.activity-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+.activity-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+.activity-tile {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  padding: 8px 12px;
+  min-width: 128px;
+}
+.activity-tile .tile-label,
+.activity-tile .tile-note {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+/* Proportional figures on purpose: tabular-nums gives every digit the width
+   of a zero, which reads loose at this size. It belongs in the columns
+   below, not on a standalone value. */
+.activity-tile .tile-value {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  margin: 2px 0;
+}
+.activity-tile .tile-value.warn { color: var(--chart-warn); }
+
+.chart {
+  position: relative; /* the tooltip anchors to this */
+  margin: 16px 0 20px;
+}
+.chart h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.chart .chart-sub,
+.chart .chart-legend {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.chart .chart-legend { display: flex; gap: 14px; align-items: center; }
+.chart .chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend-key { overflow: visible; }
+.chart svg { display: block; width: 100%; touch-action: none; }
+.chart svg:focus { outline: none; }
+.chart svg:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Hairline and solid: a dashed grid competes with the data for attention. */
+.chart .grid,
+.chart .axis-line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart .axis-text {
+  fill: var(--text-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.chart .end-label {
+  fill: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chart .bar { fill: var(--accent); }
+.chart .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart .line-dim { stroke: var(--text-dim); }
+/* The 2px ring is the surface separating the dot from whatever it crosses. */
+.chart .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.chart .dot-dim { fill: var(--text-dim); }
+.chart .crosshair { stroke: var(--text-dim); stroke-width: 1; }
+.chart .hit { fill: transparent; }
+.chart-tip {
+  position: absolute;
+  bottom: 26px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+  z-index: 2;
+}
+.chart-tip .tip-row { display: flex; align-items: center; gap: 6px; }
+/* Value leads, label follows: the reader already has the series and wants
+   the number. */
+.chart-tip .tip-value { color: var(--text); font-weight: 600; }
+.chart-tip .tip-name,
+.chart-tip .tip-day { color: var(--text-dim); }
+.chart-tip .tip-day { margin-top: 3px; }
+/* Held at reduced opacity while a new range loads: no skeleton, no jump. */
+.chart-loading { opacity: 0.55; }
+
+.activity-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.activity-table th,
+.activity-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.activity-table th { color: var(--text-dim); font-weight: 500; }
+.activity-table .num { text-align: right; }
+.activity-table .dim { color: var(--text-dim); }
+
+/* The upload drop zone. It doubles as the file picker's button — a person
+   who does not think to drag still has somewhere obvious to click, and a
+   separate "Choose files" control beside a drop target reads as two ways
+   to do different things. */
+.upload-drop {
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 18px;
+  text-align: center;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 13px;
+}
+.upload-drop:hover,
+.upload-drop.dragging {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+
+/* The pop-up audio player: present while something is playing, absent
+   otherwise. Deliberately a small floating bar rather than a full-width
+   dock — a permanent bar spends layout on something you are not always
+   doing, which is the same objection that killed a bottom dock for
+   diagnostics. */
+.popup-player {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(620px, calc(100vw - 32px));
+  padding: 8px 10px;
+  background: var(--bg-panel, #1b1b1b);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+.popup-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.popup-name, .popup-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.popup-name { font-size: 13px; }
+.popup-sub { font-size: 11.5px; color: var(--text-dim); }
+.popup-pos { font-size: 12px; font-variant-numeric: tabular-nums; }
+/* The shared <audio> lands here when the detail page is not showing it.
+   It has to be allowed to shrink, or the native controls hold the bar
+   wider than the viewport on a phone. */
+.popup-player .audio-slot { flex: 1 1 auto; min-width: 0; }
+.popup-player .audio-slot audio { width: 100%; display: block; }
+.popup-nav, .popup-close { padding: 2px 8px; font-size: 15px; line-height: 1; }
+.popup-nav:disabled { opacity: 0.3; cursor: default; }
+
+/* On the detail page the slot is just where the element sits — the frame
+   above already lays prev/player/next out as a row. */
+.audio-slot { display: block; }
+.audio-slot audio { width: 100%; display: block; margin-top: 8px; }
+
+/* Settings > Setup. The progress bar is local to this page rather than a
+   shared component: it is the only determinate progress in the product —
+   scans and conversions report counts, not a fraction of a known total,
+   because they discover their own totals as they go. A download knows its
+   size before the first byte arrives, which is what makes a bar honest
+   here and misleading there. */
+.setup-progress { margin-top: 4px; }
+.setup-progress-track {
+  height: 4px;
+  width: 100%;
+  max-width: 180px;
+  background: var(--bg-hover);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.setup-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s linear;
+}
+.setup-progress-label,
+.admin .setup-progress-label {
+  color: var(--text-dim);
+  font-size: 12px;
+  margin-top: 2px;
+}
+/* Actions stay on one line so a row's height does not jump when a second
+   button appears on install. */
+.setup-actions { white-space: nowrap; }
+.setup-actions button + button { margin-left: 6px; }
+
+/* One free-text column that is allowed to wrap.
+   table.libraries sets table-layout: auto (so action buttons are not hidden
+   behind an ellipsis) and table.files sets white-space: nowrap; together
+   those let a single long cell drag the whole table past the viewport,
+   clipping the sidebar and pushing the row's own buttons off screen. Both
+   the Setup components table and Settings > Server's Media tools panel
+   carry a sentence in one column, so that column — and only that column —
+   wraps. Everything else keeps the nowrap that holds buttons on one line. */
+.admin table.files td.cell-wrap {
+  white-space: normal;
+  min-width: 24ch;
+  max-width: 52ch;
+}
+
+/* A table row that expands on click (the Job Queue's Recent list). */
+tr.clickable {
+  cursor: pointer;
+}
+
+/* Scan all (Settings › Libraries): the button and, while a run is going,
+   its progress line and Stop, on one wrapping row above the table. */
+.scan-all-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.scan-all-tiers,
+.scan-all-libs {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 0 0 12px;
+  padding: 4px 12px 10px;
+}
+.scan-all-tiers legend,
+.scan-all-libs legend { padding: 0 4px; font-weight: 600; }
+.scan-all-libs legend button { margin-left: 8px; font-weight: normal; }
+/* A long library list scrolls inside the dialog rather than pushing
+   Start off the bottom of the screen. */
+.scan-all-libs { max-height: 40vh; overflow-y: auto; }
+.scan-all-summary ul { margin: 4px 0 0; padding-left: 20px; }
+
+/* Password box with a show/hide eye (PasswordField). The wrapper is the flex
+   item, so the input keeps whatever width its form gives a plain input. */
+.pw-field { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+.pw-field input { flex: 1; min-width: 0; padding-right: 30px; }
+.pw-toggle {
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0;
+  background: transparent; border: 0; border-radius: 4px;
+  color: var(--text-dim); cursor: pointer;
+}
+.pw-toggle:hover { color: var(--text); border: 0; }
+.pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

@@ -1,0 +1,15 @@
+.git
+tidecomb
+mm
+web/node_modules
+web/dist
+*.md
+docs/
+# Repo-local instance state (config + local SQLite DB) — lives in the
+# repo dir but must never be in the build context.
+.data/
+# Local test libraries (real/unscrubbed media) — never ship in the image.
+libraries-test/
+# Local build caches (build-dmg.sh's czkawka_cli download) — macOS-only.
+.cache/
+.env

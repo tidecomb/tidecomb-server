@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Bundle metadata for Tidecomb.app. LSUIElement makes it a menu-bar
+  ("accessory") app with no Dock icon; CFBundleExecutable is the Swift
+  wrapper (packaging/macos/TidecombApp), which supervises the bundled
+  `tidecomb serve`. build-dmg.sh substitutes the __*_VERSION__ placeholders.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Tidecomb</string>
+	<key>CFBundleDisplayName</key>
+	<string>Tidecomb</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.tidecomb.server</string>
+	<key>CFBundleExecutable</key>
+	<string>Tidecomb</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__SHORT_VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUNDLE_VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!--
+	  Local network access. macOS 15+ requires consent before an app may
+	  advertise over Bonjour or accept connections from other devices, and it
+	  attributes the request to this bundle — the `tidecomb serve` child process
+	  inherits that attribution rather than prompting separately.
+	  NSBonjourServices must list every service type we register, or the
+	  registration is silently dropped.
+	-->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Tidecomb uses your local network so the Tidecomb apps on your phone and tablet can find this server and stream from it.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tidecomb._tcp</string>
+	</array>
+	<key>NSHumanReadableCopyright</key>
+	<string>Tidecomb. Bundles ffmpeg, exiftool, kid3, and libheif under their respective licenses — see Contents/Resources/licenses.</string>
+</dict>
+</plist>

@@ -1,0 +1,142 @@
+# Example deployment: a single self-contained tidecomb container. The database
+# is an embedded SQLite file (on the mm-data volume) — there is no
+# separate database service to run, back up, or upgrade.
+#
+# This is the committed template. Copy it to docker-compose.yml (see the
+# `compose` Task, which `task up` runs for you) and edit the host media
+# mount paths at the bottom to point at your libraries. The real
+# docker-compose.yml is gitignored — it is unique to your machine.
+#
+# Libraries are defined in the database (on the mm-data volume), not a
+# config file: after the stack is up, add them on the dashboard's
+# Settings > Libraries page (or `docker compose exec tidecomb tidecomb
+# library add ...`). The in-container path you give each library must
+# match its mount target below.
+services:
+  tidecomb:
+    build:
+      context: .
+      # To enable metadata editing (writing tags back into files), set
+      # these to the uid/gid that owns your host media, so the container
+      # user can write in the library directories, then mount the
+      # libraries read-write (:rw) below. Find them with `id -u` / `id -g`.
+      # Leave unset (defaults 10001) for a read-only deployment.
+      args:
+        PUID: "10001"
+        PGID: "10001"
+        # Speech-to-text GPU backend (internal/whisper). Off by default;
+        # ~6 MB, and it only pays off when a GPU is actually reachable from
+        # inside the container, which needs the device passed through
+        # (/dev/dri for Intel and AMD; the NVIDIA container runtime for
+        # NVIDIA). There is no CUDA backend in the Ubuntu archive at all,
+        # so NVIDIA acceleration here means Vulkan.
+        #
+        # Set it per machine in a .env file beside this one — compose
+        # substitutes from there automatically — rather than editing this:
+        #
+        #     echo WHISPER_VULKAN=1 > .env && task up
+        #
+        # ⚠️ `tidecomb whisper-check` reports the backends that actually loaded,
+        # and a backend that is not installed cannot load. With this at 0
+        # the check reports CPU-only on every machine, including one with a
+        # perfectly good GPU. Turn it on before concluding a card is
+        # unusable.
+        WHISPER_VULKAN: "${WHISPER_VULKAN:-0}"
+        # BLAS compute backend. Also off by default — see the Dockerfile:
+        # Ubuntu's default libblas.so.3 provider is single-threaded
+        # reference BLAS, which ggml will use and which measured far
+        # slower than ggml's own AVX2 CPU kernels. Turning this on also
+        # pulls in libopenblas0-pthread so the alternative resolves to a
+        # threaded implementation.
+        WHISPER_BLAS: "${WHISPER_BLAS:-0}"
+    # ⚠️ WHISPER_VULKAN=1 installs the driver, but the container also needs
+    # the device. Uncomment to pass the host GPU in — this is what makes a
+    # Vulkan device visible at all, and without it the backend installs and
+    # never loads:
+    #
+    # devices:
+    #   - /dev/dri:/dev/dri
+    #
+    # Covers Intel and AMD (Mesa). NVIDIA needs its own ICD, which is not in
+    # the Ubuntu archive: the proprietary driver plus the NVIDIA container
+    # runtime. Nouveau's NVK officially supports only Turing (RTX 20xx) and
+    # newer, so older cards are not candidates.
+    # image: tidecomb:latest
+    # Come back up after a host reboot (or daemon restart / crash), but
+    # stay down if you deliberately `docker compose stop` it. Needs the
+    # Docker daemon enabled on boot: `sudo systemctl enable --now docker`.
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"   # put a TLS reverse proxy in front for remote access
+    # mDNS discovery does NOT work through this
+    # bridge network: multicast does not cross the bridge, and the port above is
+    # published to loopback only. The Dockerfile therefore passes --announce=false;
+    # native clients must be given the reverse proxy's address by hand.
+    #
+    # To serve a trusted LAN directly and let clients discover this server,
+    # delete the `ports:` block above (host networking ignores it) and use:
+    #
+    #   network_mode: host
+    #   command: ["serve", "--addr", "0.0.0.0:5831"]
+    #   healthcheck:
+    #     test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5831/healthz"]
+    #     interval: 30s
+    #     timeout: 5s
+    #     start_period: 10s
+    #     retries: 3
+    #
+    # Three things about that are easy to miss:
+    #   - `command:` replaces the Dockerfile's CMD wholesale, which drops its
+    #     --announce=false. That is what re-enables the mDNS advertisement, so
+    #     do not add the flag back unless you want discovery off.
+    #   - the Dockerfile's own HEALTHCHECK probes :8080, so it has to be
+    #     overridden here whenever --addr moves. Without the override the
+    #     container reports unhealthy while serving perfectly well.
+    #   - it removes the loopback-only guard a reverse proxy relies on. Only
+    #     do this on a network you trust.
+    environment:
+      TIDECOMB_TOKEN: change-me        # static API token for scripts/automation
+      # Seeds the first admin account when no users exist yet; manage
+      # further users (and change this password) in the dashboard's
+      # Admin page afterwards.
+      TIDECOMB_ADMIN_USER: admin
+      TIDECOMB_ADMIN_PASSWORD: change-me-too
+      # Video transcoding for clients that cannot play a file directly.
+      # Direct play is never affected by any of these — it stays a plain
+      # byte-range read and is the path every working client takes.
+      #
+      # TIDECOMB_TRANSCODE_FALLBACK: full (default) | copy | off. "copy" serves only
+      # the files needing no video re-encode (a wrong container, or an audio
+      # track the client cannot decode), which costs a remux and suits a
+      # low-powered box; "full" adds the real video re-encode, roughly one busy
+      # core per viewer watching such a file. These are ceilings — Settings >
+      # Server can narrow them at runtime but can never widen them, so this
+      # file still describes the most the server will ever spend.
+      #TIDECOMB_TRANSCODE_FALLBACK: full
+      # Concurrent video re-encodes. Independent viewers, not workers within
+      # one job. Remux-only sessions are far cheaper and are allowed well past
+      # this number.
+      #TIDECOMB_TRANSCODE_SESSIONS: 3
+      # Tallest picture a re-encode produces: 1080, 720 or 480. Never upscales.
+      # The one lever that decides whether the encoder keeps ahead of the
+      # viewer on slow hardware — 4K at full resolution is slower than playback
+      # even on fast hardware, which is why a ceiling exists at all.
+      #TIDECOMB_TRANSCODE_MAX_HEIGHT: 1080
+    volumes:
+      # SQLite database (index.db) + thumbnail cache. A bind mount under
+      # the repo-local .data/ dir, so instance state lives beside the
+      # code rather than in an opaque named volume under
+      # /var/lib/docker/volumes. Create it first and give it to the
+      # container user: `mkdir -p .data/mm-data && sudo chown -R
+      # 1000:1000 .data/mm-data` (match PUID/PGID above). The container
+      # drops to that uid/gid before the entrypoint and does no runtime
+      # chown, so tidecomb cannot create index.db in an unwritable dir.
+      - ./.data/mm-data:/data
+      # Edit these host paths to your libraries (the in-container target
+      # must match the path you give the library in the dashboard).
+      # Mounts are read-only by default; change :ro to :rw on a library to
+      # allow metadata editing from the dashboard (also set PUID/PGID above
+      # to the media owner so the container user can write).
+      - /path/to/your/media/clips:/media/clips:ro
+      - /path/to/your/media/pictures:/media/pictures:ro
+      - /path/to/your/media/music:/media/music:ro
