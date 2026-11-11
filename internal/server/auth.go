@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -286,7 +285,7 @@ func setSessionCookie(w http.ResponseWriter, sid string, maxAge int) {
 // handleLogin validates a username/password (or the API token) and sets
 // the session cookie (which lets <video>/<img> elements authenticate).
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.loginLimiter.allow(remoteIP(r)) {
+	if !s.loginLimiter.allow(s.clientIP(r)) {
 		jsonError(w, http.StatusTooManyRequests, "too many login attempts; try again later")
 		return
 	}
@@ -305,7 +304,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	case body.Username != "":
 		u, err := s.store.GetUserByUsername(r.Context(), strings.ToLower(body.Username))
 		if err != nil || !u.CheckPassword(body.Password) {
-			s.loginLimiter.failed(remoteIP(r))
+			s.loginLimiter.failed(s.clientIP(r))
 			jsonError(w, http.StatusUnauthorized, "invalid username or password")
 			return
 		}
@@ -316,7 +315,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// nothing to validate; a session is still handed out so the
 		// SPA flow works the same
 	default:
-		s.loginLimiter.failed(remoteIP(r))
+		s.loginLimiter.failed(s.clientIP(r))
 		jsonError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
@@ -445,14 +444,6 @@ func EnsureAdmin(ctx context.Context, store *db.Store, username, password string
 // decide whether auth can rely on user logins).
 func CountUsers(ctx context.Context, store *db.Store) (int64, error) {
 	return store.CountUsers(ctx)
-}
-
-func remoteIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 // loginLimiter is a small in-memory failure counter: an IP that fails

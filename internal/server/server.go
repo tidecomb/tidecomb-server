@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"runtime"
@@ -73,6 +74,14 @@ type Options struct {
 	// Transcode bounds the browser/client transcode fallback. See
 	// TranscodeOptions.
 	Transcode TranscodeOptions
+	// TrustedProxies are the peers whose X-Forwarded-For / X-Forwarded-Proto
+	// are believed (--trusted-proxies). Empty: the connection's peer is the
+	// client and those headers are ignored. See clientip.go.
+	TrustedProxies []netip.Prefix
+	// SecureCookies forces the Secure attribute on the session cookie
+	// (--secure-cookies), for when every client reaches the server over
+	// HTTPS but the proxy does not send X-Forwarded-Proto.
+	SecureCookies bool
 }
 
 // TranscodeOptions is what a deployment permits the transcode fallback to
@@ -131,8 +140,11 @@ type Server struct {
 	static       fs.FS
 	hasUsers     atomic.Bool // any user accounts exist (auth required even without a token)
 	loginLimiter *loginLimiter
-	scans        *scanner   // in-flight background library scans
-	converts     *converter // the one in-flight photo conversion pass
+	// trustedProxies and secureCookies: see Options and clientip.go.
+	trustedProxies trustedProxies
+	secureCookies  bool
+	scans          *scanner   // in-flight background library scans
+	converts       *converter // the one in-flight photo conversion pass
 	// installs are in-flight optional-component downloads, one per
 	// component at a time. See setupjob.go.
 	installs *installer
@@ -445,6 +457,8 @@ func newServer(o Options) (*Server, http.Handler) {
 		thumbDir: o.ThumbDir, dataDir: o.DataDir,
 		static:          o.Static,
 		loginLimiter:    newLoginLimiter(),
+		trustedProxies:  o.TrustedProxies,
+		secureCookies:   o.SecureCookies,
 		scans:           newScanner(),
 		converts:        newConverter(),
 		installs:        newInstaller(),

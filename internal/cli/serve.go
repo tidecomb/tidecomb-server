@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -42,6 +43,8 @@ var (
 	serveMetricsToken        string
 	serveWhisperModel        string
 	serveLogFile             string
+	serveTrustedProxies      string
+	serveSecureCookies       bool
 )
 
 // shutdownGrace bounds how long in-flight requests get to finish once a signal
@@ -102,6 +105,10 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 		// a compose file should stop the server, not quietly serve a
 		// different policy than the operator wrote.
 		tcMode, err := server.ParseFallbackMode(serveTranscodeFallback)
+		if err != nil {
+			return err
+		}
+		trusted, secureCookies, err := proxyOptions(cmd)
 		if err != nil {
 			return err
 		}
@@ -212,6 +219,8 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 			WhisperModel:   serveWhisperModel,
 			Announce:       announceOptions(cmd, ln),
 			Transcode:      transcode,
+			TrustedProxies: trusted,
+			SecureCookies:  secureCookies,
 		})
 		// Registered after openStore's `defer store.Close()`, so LIFO stops
 		// background work *first*. The reverse order lets a scheduled scan
@@ -242,7 +251,8 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 		slog.Info("server starting",
 			"addr", serveAddr, "auth", mode, "data_dir", dataDir,
 			"log_file", telemetry.LogFile(), "level", telemetry.Level().String(),
-			"api_version", server.APIVersion)
+			"api_version", server.APIVersion,
+			"trusted_proxies", len(trusted), "secure_cookies", secureCookies)
 
 		err = serveUntilSignal(ln, handler)
 		slog.Info("server stopped", "err", err)
@@ -452,7 +462,36 @@ func init() {
 		"log file path (also $TIDECOMB_LOG_FILE; default: tidecomb.log in the data dir, \"off\" "+
 			"for stderr only). Logs always go to stderr as well, so `docker logs` and "+
 			"journald keep working")
+	serveCmd.Flags().StringVar(&serveTrustedProxies, "trusted-proxies",
+		envStr("TIDECOMB_TRUSTED_PROXIES", ""),
+		"comma-separated CIDRs (or single addresses) of reverse proxies whose "+
+			"X-Forwarded-For and X-Forwarded-Proto are believed (also $TIDECOMB_TRUSTED_PROXIES). "+
+			"Empty (the default): the connecting address is the client and those headers are "+
+			"ignored. Behind a proxy or tunnel, set it to the proxy's address or network so the "+
+			"login limit counts each client separately and HTTPS is recognised")
+	serveCmd.Flags().BoolVar(&serveSecureCookies, "secure-cookies", false,
+		"always mark the session cookie Secure (also $TIDECOMB_SECURE_COOKIES). Only when "+
+			"every client reaches the server over HTTPS: browsers drop a Secure cookie on "+
+			"plain HTTP. Not needed when a trusted proxy sends X-Forwarded-Proto")
 	rootCmd.AddCommand(serveCmd)
+}
+
+// proxyOptions resolves --trusted-proxies and --secure-cookies (and their
+// environment variables). Unlike envInt, a value that does not parse stops
+// the server: silently running without a protection the operator asked for
+// is worse than not starting.
+func proxyOptions(cmd *cobra.Command) ([]netip.Prefix, bool, error) {
+	trusted, err := server.ParseTrustedProxies(serveTrustedProxies)
+	if err != nil {
+		return nil, false, fmt.Errorf("--trusted-proxies / $TIDECOMB_TRUSTED_PROXIES: %w", err)
+	}
+	secure := serveSecureCookies
+	if v := os.Getenv("TIDECOMB_SECURE_COOKIES"); v != "" && !cmd.Flags().Changed("secure-cookies") {
+		if secure, err = strconv.ParseBool(v); err != nil {
+			return nil, false, fmt.Errorf("$TIDECOMB_SECURE_COOKIES=%q: want true or false", v)
+		}
+	}
+	return trusted, secure, nil
 }
 
 // transcodeCeiling maps --transcode-max-height onto the box a re-encoded

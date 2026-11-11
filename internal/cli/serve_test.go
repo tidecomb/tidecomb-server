@@ -91,3 +91,27 @@ func TestServerHasNoWholeRequestTimeouts(t *testing.T) {
 		t.Fatalf("ReadHeaderTimeout=%v IdleTimeout=%v", srv.ReadHeaderTimeout, srv.IdleTimeout)
 	}
 }
+
+// A protection the operator asked for and mistyped must stop the server,
+// not be silently dropped.
+func TestProxyOptionsFailLoudly(t *testing.T) {
+	old := serveTrustedProxies
+	t.Cleanup(func() { serveTrustedProxies = old })
+
+	serveTrustedProxies = "172.18.0.0/16, 10.0.0.300"
+	if _, _, err := proxyOptions(serveCmd); err == nil {
+		t.Fatal("bad CIDR: want an error")
+	}
+
+	serveTrustedProxies = "172.18.0.0/16"
+	t.Setenv("TIDECOMB_SECURE_COOKIES", "ture")
+	if _, _, err := proxyOptions(serveCmd); err == nil {
+		t.Fatal("bad TIDECOMB_SECURE_COOKIES: want an error")
+	}
+
+	t.Setenv("TIDECOMB_SECURE_COOKIES", "true")
+	trusted, secure, err := proxyOptions(serveCmd)
+	if err != nil || !secure || len(trusted) != 1 {
+		t.Fatalf("trusted=%v secure=%v err=%v", trusted, secure, err)
+	}
+}
