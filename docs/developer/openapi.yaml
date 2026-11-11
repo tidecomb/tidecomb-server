@@ -67,6 +67,13 @@ info:
     that is not loopback or an overlay address (Tailscale), and fall back to
     interactive login.
 
+    ## Request body limits
+    Every request body is capped at **1 MiB** unless an operation says
+    otherwise; a declared `Content-Length` over the cap is refused with **413**
+    before the handler runs. Exceptions: `PATCH /uploads/{uid}` (no cap — a
+    chunk is bounded by the session's declared size and streamed to disk) and
+    `POST /collections/import/match` (8 MiB).
+
     ## Authorization conventions
     - A file in a library the caller cannot read returns **404**, not 403, to
       avoid id-probing leaks.
@@ -176,6 +183,7 @@ paths:
               schema: { $ref: "#/components/schemas/SessionInfo" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "429":
           description: Too many login attempts.
           content:
@@ -3789,6 +3797,9 @@ paths:
         The offset is recorded only after the bytes are fsynced, so a session never resumes
         past data that did not reach the disk. A partially received chunk records what
         landed and returns 400, so the client resumes rather than starting over.
+
+        This is the one route exempt from the 1 MiB body cap: a chunk may be any size up to
+        what remains of the declared total.
       requestBody:
         required: true
         content:
@@ -4414,6 +4425,7 @@ paths:
               schema: { $ref: "#/components/schemas/CollectionImportMatchResult" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
   /collections/{id}:
     parameters:
       - $ref: "#/components/parameters/CollectionId"
@@ -4737,6 +4749,13 @@ components:
         image/jpeg: { schema: { type: string, format: binary } }
     BadRequest:
       description: Invalid request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    PayloadTooLarge:
+      description: >-
+        Request body over the route's limit (1 MiB unless the operation says
+        otherwise).
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

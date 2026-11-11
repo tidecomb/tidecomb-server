@@ -722,8 +722,9 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("/", s.staticHandler())
 	// The metrics wrapper goes around the mux, not inside a handler: the route
 	// label is read from http.Request.Pattern, which ServeMux fills in as it
-	// dispatches. See metrics.Instrument.
-	return s, s.metrics.Instrument(mux)
+	// dispatches. See metrics.Instrument. limitBodies sits between them and
+	// keeps that contract (same *Request; it sets Pattern on a refusal).
+	return s, s.metrics.Instrument(limitBodies(mux))
 }
 
 // libraryInfo is a library with live stats for the dashboard.
