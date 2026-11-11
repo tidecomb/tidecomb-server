@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // neither: every failure is just `error`. So on an error this asks once,
 // with fetch(), what the failure was:
 //
-//   - 503: wait the server's Retry-After (capped, jittered) and reload;
+//   - 503 with Retry-After: wait it (capped, jittered) and reload;
 //   - 200: the render finished meanwhile, so reload now;
 //   - anything else (404 for audio with no artwork, an unmounted library):
 //     permanent, and onGiveUp runs exactly as the old onError did.
@@ -57,8 +57,11 @@ export function useBusyRetry(
     let waitMs: number | null = null;
     try {
       const res = await fetch(forSrc, { credentials: "same-origin" });
-      if (res.status === 503) {
-        const s = Number(res.headers.get("Retry-After"));
+      const retryAfter = res.headers.get("Retry-After");
+      if (res.status === 503 && retryAfter !== null) {
+        // A 503 without Retry-After means "a tool is not installed" —
+        // waiting will not fix it, so it falls through to giving up.
+        const s = Number(retryAfter);
         waitMs = Math.min((s > 0 ? s : DEFAULT_WAIT_S) * 1000, MAX_WAIT_MS);
       } else if (res.ok) {
         waitMs = 0;
