@@ -9,7 +9,7 @@ openapi: 3.1.0
 # and the response shapes in internal/search/search.go and internal/db/doc.go.
 #
 # This is the single source of truth the native mobile clients
-# (media-manager-android, media-manager-apple) are written against.
+# (tidecomb-android, tidecomb-apple) are written against.
 #
 # Scope note: the consumption clients use the endpoints tagged `auth`,
 # `libraries`, `search`, `tree`, and `media`, plus read-only `collections`
