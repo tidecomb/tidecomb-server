@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { api, inspectGain, viewTier, type MediaFile } from "./api";
+import { useBusyRetry } from "./busyretry";
 
 // PhotoView is the photo half of the media view: a zoom/pan viewport, a
 // navigator minimap, and the Inspect action that trades bytes for pixels.
@@ -333,6 +334,19 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
     ? `translate(${geom.tx}px, ${geom.ty}px) scale(${geom.scale})`
     : undefined;
 
+  // Both layers ride out a busy server (503) before calling it a failure;
+  // see busyretry.ts. The give-up bodies are the old onError handlers.
+  const baseImg = useBusyRetry(api.viewURL(file.id, file.size, tier), () => {
+    // Report up regardless: a slideshow that cannot show this photo
+    // must still move on to the next one.
+    setFailed("Couldn't load this photo");
+    onError();
+  });
+  const fullImg = useBusyRetry(fullSrc, () => {
+    setFull({ id: "", src: "", w: 0, h: 0 });
+    setFailed("Full resolution unavailable for this photo");
+  });
+
   return (
     <div
       className={"photo-viewport" + (zoomed ? " zoomed" : "")}
@@ -350,7 +364,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
       >
         <img
           className="photo-base"
-          src={api.viewURL(file.id, file.size, tier)}
+          src={baseImg.src}
           alt={file.title ?? file.path}
           draggable={false}
           style={nat.w ? { width: nat.w, height: nat.h } : undefined}
@@ -360,17 +374,12 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
             setFailed("");
             onLoad();
           }}
-          onError={() => {
-            // Report up regardless: a slideshow that cannot show this photo
-            // must still move on to the next one.
-            setFailed("Couldn't load this photo");
-            onError();
-          }}
+          onError={baseImg.onError}
         />
         {fullSrc && (
           <img
             className="photo-full"
-            src={fullSrc}
+            src={fullImg.src}
             alt=""
             aria-hidden
             draggable={false}
@@ -394,10 +403,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
               }
               setFull((f) => ({ ...f, w: img.naturalWidth, h: img.naturalHeight }));
             }}
-            onError={() => {
-              setFull({ id: "", src: "", w: 0, h: 0 });
-              setFailed("Full resolution unavailable for this photo");
-            }}
+            onError={fullImg.onError}
           />
         )}
       </div>

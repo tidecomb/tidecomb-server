@@ -13,6 +13,7 @@ import {
   TreeNode,
 } from "./api";
 import { dupHash, DupMode, DupNoun, hasActiveQuery } from "./routes";
+import { useBusyRetry } from "./busyretry";
 import { MapSearch } from "./map";
 import { PasswordField } from "./passwordfield";
 // The type-only edge back to this file keeps the import acyclic at runtime.
@@ -1179,14 +1180,21 @@ export function GridThumb({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  // A busy server (503) is retried; audio is not probed, since its misses
+  // are almost always "no cover art". See busyretry.ts.
+  const img = useBusyRetry(
+    api.thumbURL(file.id, file.size, undefined, width),
+    () => setFailed(true),
+    file.type !== "audio",
+  );
   if (failed) return <div className={joinClass("noimg", className)}>no preview</div>;
   return (
     <img
       className={className}
-      src={api.thumbURL(file.id, file.size, undefined, width)}
+      src={img.src}
       loading="lazy"
       alt={file.title ?? file.path}
-      onError={() => setFailed(true)}
+      onError={img.onError}
     />
   );
 }
