@@ -26,10 +26,15 @@ vars:
   # mode does not apply and dev would otherwise get a 404. A fixed, obviously
   # non-secret value: this only ever reaches 127.0.0.1:8081.
   DEV_METRICS_TOKEN: dev
-  # Scanner images / modules, pinned loosely — bump as desired.
-  TRIVY_IMAGE: aquasec/trivy:latest
-  CHECKOV_IMAGE: bridgecrew/checkov:latest
-  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@latest
+  # Scanner images / modules, pinned exactly (tag + digest), so a re-test runs
+  # the same scanner and nothing is re-pulled behind your back. Move them with
+  # `task security:pins` (newest stable release at least 7 days old); never
+  # hand-edit to :latest.
+  TRIVY_IMAGE: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+  CHECKOV_IMAGE: bridgecrew/checkov:3.4.3@sha256:bfe9d70bb7f044aba49bd99675813445f106dee6072da583f51008cb667f3a63
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.9.0
+  # Named docker volume holding Trivy's vulnerability DB between runs.
+  TRIVY_CACHE: tidecomb-trivy-cache
   # Directories the filesystem/IaC scanners should ignore.
   SKIP_DIRS: .git,.claude,web/node_modules,web/dist
 
@@ -517,6 +522,9 @@ tasks:
   # Scanners exit non-zero on findings, so an aggregate run stops at the
   # first tool that reports something — run sub-tasks individually to see
   # all results.
+  #
+  # Trivy keeps its vulnerability DB in the TRIVY_CACHE volume; without it
+  # every `--rm` run re-downloads the DB.
   security:
     desc: Run all security scans (Go vulns, deps/secrets, IaC misconfig)
     cmds:
@@ -533,7 +541,7 @@ tasks:
     desc: Scan dependencies and secrets across the tree (Trivy, via Docker)
     cmds:
       - >-
-        docker run --rm -v "{{.ROOT_DIR}}:/src" {{.TRIVY_IMAGE}}
+        docker run --rm -v "{{.ROOT_DIR}}:/src" -v {{.TRIVY_CACHE}}:/root/.cache/trivy {{.TRIVY_IMAGE}}
         fs --scanners vuln,secret --exit-code 1
         --skip-dirs {{.SKIP_DIRS}} /src
 
@@ -551,4 +559,14 @@ tasks:
     cmds:
       - >-
         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
-        {{.TRIVY_IMAGE}} image --exit-code 1 {{.IMAGE}}:latest
+        -v {{.TRIVY_CACHE}}:/root/.cache/trivy {{.TRIVY_IMAGE}} image --exit-code 1 {{.IMAGE}}:latest
+
+  security:pins:
+    desc: Move scanner pins to the newest stable release at least 7 days old (metadata only, no pulls)
+    cmds:
+      - go run ./scripts/scannerpins -taskfile Taskfile.yml {{.CLI_ARGS}}
+
+  security:pins:check:
+    desc: Report which scanner pins security:pins would move, without writing
+    cmds:
+      - go run ./scripts/scannerpins -taskfile Taskfile.yml -check {{.CLI_ARGS}}
