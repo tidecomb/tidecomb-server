@@ -67,3 +67,74 @@ access, terminate TLS at a reverse proxy (Caddy is the least-config
 option; Traefik or nginx also fine) in front of the container, and
 publish only the proxy. The compose file binds the app to `127.0.0.1` by
 default — do not expose port 8080 directly to untrusted networks.
+
+### Behind a reverse proxy or tunnel
+
+A proxy hides the real client: every request reaches the server from the
+proxy's address, over plain HTTP. Two settings tell the server what the
+proxy knows:
+
+| Setting | Effect |
+|---------|--------|
+| `--trusted-proxies` / `TIDECOMB_TRUSTED_PROXIES` | Comma-separated CIDRs or single addresses of your proxies. Requests **from** these addresses may name the real client in `X-Forwarded-For` and the original scheme in `X-Forwarded-Proto`. Empty (the default): those headers are ignored and the connecting address is the client. |
+| `--secure-cookies` / `TIDECOMB_SECURE_COOKIES` | Always mark the session cookie `Secure`. Only for a server that every client reaches over HTTPS; a browser on plain `http://` drops a `Secure` cookie and cannot sign in. Not needed when a trusted proxy sends `X-Forwarded-Proto`. |
+
+With the proxy trusted, the login rate limit counts each visitor on their
+own (without it, ten wrong passwords from anyone lock everyone out for 15
+minutes), and the session cookie is marked `Secure` for visitors who
+arrived over HTTPS. Plain-HTTP access on the LAN is unchanged.
+
+How the client is found: the server reads `X-Forwarded-For` from the right,
+skips addresses that are themselves trusted proxies, and takes the first one
+that is not. Proxies append the address they received the request from, so
+anything a visitor writes into the header themselves sits further left and
+is never read.
+
+**Trust as little as possible.** List the proxy's own address, not a whole
+network, when other things share that network. In particular, if the
+container also publishes a port, LAN connections arrive from the Docker
+network's gateway address; trusting the whole subnet would trust them too,
+and any LAN device could then claim to be any client.
+
+#### Example: Cloudflare Tunnel
+
+`cloudflared` runs beside the server on a private network with a fixed
+address, and only that address is trusted. The server publishes no port:
+
+```yaml
+services:
+  tidecomb:
+    # ... image, volumes and environment as above ...
+    environment:
+      TIDECOMB_TRUSTED_PROXIES: 172.30.0.2
+    networks: [tunnel]
+    # no `ports:` — the only way in is through the tunnel
+
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION}   # pin a release
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      tunnel:
+        ipv4_address: 172.30.0.2
+
+networks:
+  tunnel:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+```
+
+In the Cloudflare dashboard, point the tunnel's public hostname at
+`http://tidecomb:8080`. Cloudflare adds the visitor's address to
+`X-Forwarded-For` and sets `X-Forwarded-Proto: https`, so no
+`--secure-cookies` is needed. Consider rate-limiting `/api/login` at
+Cloudflare as well.
+
+For Caddy, nginx or Traefik on the same host, the same applies: trust the
+proxy container's fixed address (or `127.0.0.1` if the proxy runs on the
+host and the server listens on loopback). Caddy and Traefik send
+`X-Forwarded-Proto` by default; nginx needs
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and
+`proxy_set_header X-Forwarded-Proto $scheme;`.

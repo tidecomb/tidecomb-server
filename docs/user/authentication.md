@@ -116,12 +116,20 @@ banner. Bearer-token callers get a session created on the fly.
 ## Security caveats (current state)
 
 - **TLS is still a reverse-proxy concern**: credentials travel in
-  cleartext over plain HTTP, and the session cookie is not marked
-  `Secure`. Terminate TLS in front of the container for any remote
-  access.
-- `/api/login` is **rate limited** in-memory (10 failures / 15 min per
-  client IP) — behind a reverse proxy all clients share the proxy's IP
-  unless you pass the real source address through at the TCP level.
+  cleartext over plain HTTP. Terminate TLS in front of the server for any
+  remote access. The session cookie is marked `Secure` when the request
+  came over HTTPS, which behind a proxy means listing it in
+  `--trusted-proxies` (or forcing it with `--secure-cookies`); see
+  [Behind a reverse proxy or tunnel](deploy-container.md#behind-a-reverse-proxy-or-tunnel).
+- `/api/login` is **rate limited** in memory. One address gets 10 failed
+  attempts per username per 15 minutes, and 30 across all usernames;
+  IPv6 addresses count per /64. A household sharing one public address
+  does not lock itself out when one person mistypes. Behind a reverse
+  proxy, list the proxy in `--trusted-proxies`, or every visitor counts
+  as the proxy and a few wrong passwords lock everyone out.
+- Usernames are not secret: every signed-in user can list them (they feed
+  the share pickers). Choose a password that would hold up even if the
+  username is known.
 - The API token remains one shared secret; rotate it by changing
   `$TIDECOMB_TOKEN` and restarting. Sessions opened *with the token* survive
   rotation until they expire or their rows are deleted from the
