@@ -321,9 +321,15 @@ func (s *Server) handleEncodeApply(w http.ResponseWriter, r *http.Request) {
 // handleEncodeApplyStatus reports the current or most recent pass, for the
 // dashboard's progress polling. There is one pass server-wide, so it takes
 // no id.
+//
+// A caller who cannot read every library the pass touches gets the idle
+// shape, as if nothing had run: the same canSeeJob rule the Jobs API uses,
+// so the result's paths never reach someone who cannot read them (TC-0182
+// finding 6). Anyone who passes it can read all of them, so there is
+// nothing left to strip.
 func (s *Server) handleEncodeApplyStatus(w http.ResponseWriter, r *http.Request) {
 	job, ok := s.encodeApply.status()
-	if !ok {
+	if !ok || !canSeeJob(caller(r), job.Libraries) {
 		writeJSON(w, encodeApplyJob{State: encodeApplyStateIdle})
 		return
 	}
@@ -332,9 +338,27 @@ func (s *Server) handleEncodeApplyStatus(w http.ResponseWriter, r *http.Request)
 
 // handleEncodeApplyCancel stops an in-flight pass. Every file already
 // encoded stays encoded — see encodeApplyBatch.cancel's own comment.
+//
+// Same rules as DELETE /api/jobs/{id} (TC-0182 finding 5): a pass the
+// caller cannot see answers idle and is left alone; one they can see but
+// lack write access on every library of is 403 (canCancelJob).
 func (s *Server) handleEncodeApplyCancel(w http.ResponseWriter, r *http.Request) {
+	id := caller(r)
+	if job, ok := s.encodeApply.status(); ok {
+		if !canSeeJob(id, job.Libraries) {
+			writeJSON(w, encodeApplyJob{State: encodeApplyStateIdle})
+			return
+		}
+		if job.State == encodeApplyStateRunning && !canCancelJob(id, "encode", job.Libraries) {
+			jsonError(w, http.StatusForbidden, "write access required")
+			return
+		}
+	}
 	s.encodeApply.cancel()
-	job, _ := s.encodeApply.status()
+	job, ok := s.encodeApply.status()
+	if !ok {
+		job = encodeApplyJob{State: encodeApplyStateIdle}
+	}
 	writeJSON(w, job)
 }
 

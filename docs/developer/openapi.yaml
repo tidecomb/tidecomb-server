@@ -3086,6 +3086,10 @@ paths:
         encoding pass. A server that has run none in this process returns
         an idle job rather than 404. State is in-memory and per-process,
         like a scan's or a conversion's.
+
+        A caller who cannot read every library the pass touches gets the
+        same idle job, as if nothing had run (the Jobs API's visibility
+        rule), so its paths never reach them.
       responses:
         "200":
           content:
@@ -3099,15 +3103,17 @@ paths:
         Stops after the file currently encoding finishes — every file
         already encoded stays encoded, since the commit only ever runs
         once ffmpeg has already fully succeeded on that file. Not
-        admin-gated: any caller with write access on an affected library
-        may start or cancel this pass, matching the Job Queue's own
-        posture (Settings > Job Queue is not admin-only either).
+        admin-gated: a caller with write access on every library the pass
+        touches may cancel it, the same rule as `DELETE /jobs/{id}`
+        (Settings > Job Queue is not admin-only either). A pass the caller
+        cannot see answers with the idle job and is left running.
       responses:
         "200":
           content:
             application/json:
               schema: { $ref: "#/components/schemas/EncodeApplyJob" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /files/encode/summary:
     post:
       tags: [batch]
@@ -3641,6 +3647,8 @@ paths:
         conversion pass. A server that has converted nothing in this process
         returns an idle job rather than 404 — "nothing is running" is the
         useful answer. State is in-memory and per-process, like a scan's.
+        A caller who cannot read every library the pass touches gets the
+        same idle job.
       responses:
         "200":
           content:

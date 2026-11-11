@@ -204,7 +204,10 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 // would only have to be special-cased into it by the client.
 func (s *Server) handleConvertStatus(w http.ResponseWriter, r *http.Request) {
 	job, ok := s.converts.status()
-	if !ok {
+	// A pass the caller cannot see (canSeeJob, as the Jobs API) reads as
+	// idle, so its result's paths stay with those who can read them
+	// (TC-0182 finding 6).
+	if !ok || !canSeeJob(caller(r), job.Libraries) {
 		writeJSON(w, convertJob{State: convStateIdle, Backend: photoconvert.BackendName()})
 		return
 	}
