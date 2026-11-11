@@ -13,7 +13,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
@@ -292,7 +291,8 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, sid st
 // handleLogin validates a username/password (or the API token) and sets
 // the session cookie (which lets <video>/<img> elements authenticate).
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.loginLimiter.allow(s.clientIP(r)) {
+	addr := s.clientIP(r)
+	if !s.loginLimiter.allowAddress(addr) {
 		jsonError(w, http.StatusTooManyRequests, "too many login attempts; try again later")
 		return
 	}
@@ -306,12 +306,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A token attempt counts under the empty username.
+	username := strings.ToLower(body.Username)
+	if !s.loginLimiter.allowAccount(addr, username) {
+		jsonError(w, http.StatusTooManyRequests, "too many login attempts; try again later")
+		return
+	}
+
 	var userID string // "" = token session
 	switch {
 	case body.Username != "":
-		u, err := s.store.GetUserByUsername(r.Context(), strings.ToLower(body.Username))
+		u, err := s.store.GetUserByUsername(r.Context(), username)
 		if err != nil || !u.CheckPassword(body.Password) {
-			s.loginLimiter.failed(s.clientIP(r))
+			s.loginLimiter.failed(addr, username)
 			jsonError(w, http.StatusUnauthorized, "invalid username or password")
 			return
 		}
@@ -322,10 +329,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// nothing to validate; a session is still handed out so the
 		// SPA flow works the same
 	default:
-		s.loginLimiter.failed(s.clientIP(r))
+		s.loginLimiter.failed(addr, username)
 		jsonError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+
+	s.loginLimiter.succeeded(addr, username)
 
 	sid, err := s.newSession(r.Context(), userID, "")
 	if err != nil {
@@ -451,49 +460,6 @@ func EnsureAdmin(ctx context.Context, store *db.Store, username, password string
 // decide whether auth can rely on user logins).
 func CountUsers(ctx context.Context, store *db.Store) (int64, error) {
 	return store.CountUsers(ctx)
-}
-
-// loginLimiter is a small in-memory failure counter: an IP that fails
-// too often is locked out of /api/login until the window slides past.
-type loginLimiter struct {
-	mu       sync.Mutex
-	failures map[string][]time.Time
-	max      int
-	window   time.Duration
-}
-
-func newLoginLimiter() *loginLimiter {
-	return &loginLimiter{failures: make(map[string][]time.Time), max: 10, window: 15 * time.Minute}
-}
-
-// allow reports whether ip may attempt a login right now.
-func (l *loginLimiter) allow(ip string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.prune(ip)) < l.max
-}
-
-// failed records one failed attempt for ip.
-func (l *loginLimiter) failed(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.failures[ip] = append(l.prune(ip), time.Now())
-}
-
-// prune drops attempts older than the window; callers hold l.mu.
-func (l *loginLimiter) prune(ip string) []time.Time {
-	kept := l.failures[ip][:0]
-	for _, t := range l.failures[ip] {
-		if time.Since(t) < l.window {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) == 0 {
-		delete(l.failures, ip)
-		return nil
-	}
-	l.failures[ip] = kept
-	return kept
 }
 
 var errLastAdmin = errors.New("at least one admin account must remain")

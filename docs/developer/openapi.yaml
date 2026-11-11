@@ -164,8 +164,12 @@ paths:
       description: |
         Provide `username`+`password` for a user session, or `token` for a
         machine (global-admin) session. On success sets the `tidecomb_session`
-        cookie and returns the caller's `SessionInfo`. Rate-limited per IP
-        (10 failures / 15 min -> 429).
+        cookie and returns the caller's `SessionInfo`. Failed logins are
+        rate-limited per client address (429): 10 per 15 minutes for one
+        username from one address, 30 per 15 minutes from one address across
+        all usernames; IPv6 counts per /64. Behind a reverse proxy the client
+        address comes from `X-Forwarded-For` only when the server lists the
+        proxy in `--trusted-proxies`.
       requestBody:
         required: true
         content:
