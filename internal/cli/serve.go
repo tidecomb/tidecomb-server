@@ -49,6 +49,28 @@ var (
 // for them — a client that loses a stream reconnects with a Range request.
 const shutdownGrace = 5 * time.Second
 
+// Connection timeouts (TC-0182 finding 4). Variables only so a test can
+// shorten them.
+//
+// There is deliberately no ReadTimeout and no WriteTimeout: both bound the
+// whole request or response, and a media stream or a multi-gigabyte upload
+// chunk legitimately runs for minutes. ReadHeaderTimeout covers the
+// slow-header connection that holds a goroutine without ever sending a
+// request; IdleTimeout reclaims keep-alive connections nobody is using.
+var (
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 120 * time.Second
+)
+
+// newHTTPServer is the one place the listening server is configured.
+func newHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
 var serveCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Serve the web dashboard and JSON API",
@@ -272,7 +294,7 @@ func announceEnabled(cmd *cobra.Command) bool {
 // from cache for minutes. SIGTERM matters especially on macOS, where the app
 // bundle's wrapper stops this process with Process.terminate().
 func serveUntilSignal(ln net.Listener, handler http.Handler) error {
-	srv := &http.Server{Handler: handler}
+	srv := newHTTPServer(handler)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
