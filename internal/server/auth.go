@@ -274,10 +274,17 @@ func (s *Server) newSession(ctx context.Context, userID, impersonate string) (st
 	return sid, err
 }
 
-func setSessionCookie(w http.ResponseWriter, sid string, maxAge int) {
+// setSessionCookie sets (or, with maxAge -1, clears) the session cookie.
+// Secure follows requestSecure: on when the client reached us over HTTPS
+// (directly, via a trusted proxy's X-Forwarded-Proto, or forced by
+// --secure-cookies), off on plain HTTP, which the LAN and the apps still
+// use and where a browser would drop a Secure cookie. The clearing cookie
+// carries the same attribute so it replaces the one it clears.
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, sid string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: sid, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: s.requestSecure(r),
 		MaxAge: maxAge,
 	})
 }
@@ -325,7 +332,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	setSessionCookie(w, sid, int(sessionTTL.Seconds()))
+	s.setSessionCookie(w, r, sid, int(sessionTTL.Seconds()))
 	s.writeSessionInfo(w, r, sid)
 }
 
@@ -334,7 +341,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.store.DeleteSession(r.Context(), c.Value)
 	}
-	setSessionCookie(w, "", -1)
+	s.setSessionCookie(w, r, "", -1)
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -397,7 +404,7 @@ func (s *Server) handleImpersonateStart(w http.ResponseWriter, r *http.Request) 
 			s.internalError(w, err)
 			return
 		}
-		setSessionCookie(w, sid, int(sessionTTL.Seconds()))
+		s.setSessionCookie(w, r, sid, int(sessionTTL.Seconds()))
 	}
 	s.writeSessionInfo(w, r, sid)
 }

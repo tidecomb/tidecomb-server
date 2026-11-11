@@ -177,7 +177,11 @@ paths:
           headers:
             Set-Cookie:
               schema: { type: string }
-              description: "tidecomb_session=<id>; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000"
+              description: >-
+                tidecomb_session=<id>; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000,
+                plus Secure when the request arrived over HTTPS (a trusted proxy's
+                X-Forwarded-Proto, or the server's --secure-cookies). Never Secure on
+                plain HTTP, so LAN clients are unaffected.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SessionInfo" }
