@@ -7,6 +7,7 @@ import (
 	_ "image/jpeg" // decode config only, for renderEmbeddedCover's size check
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/hls"
+	"github.com/tidecomb/tidecomb-server/internal/metrics"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 	"github.com/tidecomb/tidecomb-server/internal/scan"
 	"github.com/tidecomb/tidecomb-server/internal/search"
@@ -176,11 +178,18 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 		// --transcode-sessions budget rather than a second, independent
 		// one — see fallbacks.oneShot's own comment for why.
 		if !s.fallbacks.acquireEncode() {
-			w.Header().Set("Retry-After", "10")
-			jsonError(w, http.StatusServiceUnavailable, errFallbackBusy.Error())
+			s.transcodeBusy(w)
 			return
 		}
 		defer s.fallbacks.releaseEncode()
+	} else {
+		// A remux-only rendition still runs ffmpeg over the whole file and
+		// writes a temp copy of it, so it takes a remux slot (TC-0183).
+		if !s.fallbacks.acquireCopy() {
+			s.transcodeBusy(w)
+			return
+		}
+		defer s.fallbacks.releaseCopy()
 	}
 
 	scratch, err := os.MkdirTemp("", "mm-dl-transcode-*")
@@ -264,6 +273,14 @@ func (s *Server) serveCappedAudio(w http.ResponseWriter, r *http.Request, rec *s
 	// the front — the only reason muxing to a pipe is possible at all
 	// (Run's ordinary movflags +faststart requires a seekable output) —
 	// and is still a valid, standalone-playable .m4a once saved to disk.
+	// One ffmpeg per request: it takes a remux slot (TC-0183), refused up
+	// front with 503 + Retry-After, which the sync clients wait out.
+	if !s.fallbacks.acquireCopy() {
+		s.transcodeBusy(w)
+		return
+	}
+	defer s.fallbacks.releaseCopy()
+
 	args = append([]string{"-vn", "-map_metadata", "0"}, args...)
 	args = append(args, "-movflags", "frag_keyframe+empty_moov+default_base_moof")
 
@@ -294,6 +311,14 @@ func (s *Server) serveCappedAudio(w http.ResponseWriter, r *http.Request, rec *s
 			Err:    err,
 		})
 	}
+}
+
+// transcodeBusy answers a download whose --transcode-sessions budget is
+// full: 503 with Retry-After, which both apps wait out (TC-0183).
+func (s *Server) transcodeBusy(w http.ResponseWriter) {
+	s.metrics.WorkRejected(metrics.WorkTranscode)
+	w.Header().Set("Retry-After", "10")
+	jsonError(w, http.StatusServiceUnavailable, errFallbackBusy.Error())
 }
 
 // countingWriter totals the body bytes written through it.
@@ -529,7 +554,23 @@ func (s *Server) handleDownloadJPEG(w http.ResponseWriter, r *http.Request) {
 	cache := filepath.Join(s.thumbDir,
 		fmt.Sprintf("jpegfull-%s-%d.jpg", rec.ID, info.ModTime().Unix()))
 	if _, err := os.Stat(cache); err != nil {
-		if err := renderHeifFull(abs, cache); err != nil {
+		// A full-resolution HEIC decode: the heaviest render here, so it
+		// draws from the same budget (rendergate.go).
+		err := s.renders.do(r.Context(), cache, func() error {
+			if _, err := os.Stat(cache); err == nil {
+				return nil
+			}
+			release, err := s.renders.acquire(r.Context(), gateKey(caller(r)), renderWait)
+			if err != nil {
+				return err
+			}
+			defer release()
+			return renderHeifFull(abs, cache)
+		})
+		if err != nil {
+			if renderBusy(w, err) {
+				return
+			}
 			s.internalError(w, fmt.Errorf("jpeg for %s: %w", rec.Path, err))
 			return
 		}
@@ -584,7 +625,14 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 				jsonError(w, http.StatusBadRequest, "invalid t parameter")
 				return
 			}
-			t = parsed
+			// Whole seconds, within the clip: t is part of the cache key,
+			// so an arbitrary float forced a fresh render per value — a
+			// way to keep the render budget and the cache busy for nothing
+			// (TC-0183). No client asks for sub-second frames here.
+			t = math.Round(parsed)
+			if rec.Duration != nil && *rec.Duration > 0 && t > *rec.Duration {
+				t = math.Floor(*rec.Duration)
+			}
 			coverStreamIndex = nil
 		}
 	}
@@ -619,9 +667,24 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 	if _, err := os.Stat(cache); err != nil {
 		cacheHit = false
 		genStart := time.Now()
-		genErr := generateImage(abs, cache, t, maxEdge, coverStreamIndex)
+		// One render per output however many requests ask for it, within
+		// the caller's share of the render budget (rendergate.go).
+		genErr := s.renders.do(r.Context(), cache, func() error {
+			if _, err := os.Stat(cache); err == nil {
+				return nil // a request just ahead of this one rendered it
+			}
+			release, err := s.renders.acquire(r.Context(), gateKey(caller(r)), renderWait)
+			if err != nil {
+				return err
+			}
+			defer release()
+			return generateImage(abs, cache, t, maxEdge, coverStreamIndex)
+		})
 		generateMs = time.Since(genStart).Milliseconds()
 		if genErr != nil {
+			if renderBusy(w, genErr) {
+				return
+			}
 			if mediaKind == config.MediaTypeAudio {
 				// No embedded cover art is normal, not a server error.
 				jsonError(w, http.StatusNotFound, "no embedded artwork")

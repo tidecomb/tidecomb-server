@@ -125,14 +125,23 @@ func (s *Server) handleSubtitles(w http.ResponseWriter, r *http.Request) {
 	// re-encode — sub-second even for a feature-length file — so
 	// buffering costs nothing and buys a correct Content-Length and an
 	// atomic response instead of one that can die half-sent.
+	// ffmpeg still demuxes the whole container to reach one track, so the
+	// extraction takes a render slot (rendergate.go).
+	release, err := s.renders.acquire(r.Context(), gateKey(caller(r)), renderWait)
+	if err != nil {
+		renderBusy(w, err)
+		return
+	}
 	var buf bytes.Buffer
-	if err := remux.Stream(r.Context(), remux.StreamSpec{
+	err = remux.Stream(r.Context(), remux.StreamSpec{
 		Src:    abs,
 		Label:  "subtitle extract",
 		Args:   []string{"-map", fmt.Sprintf("0:s:%d", track), "-c:s", spec.codec},
 		Format: spec.codec,
 		Out:    &buf,
-	}); err != nil {
+	})
+	release()
+	if err != nil {
 		// The persisted track list is advisory, not authoritative: if the
 		// file changed outside tidecomb since its last scan and now genuinely
 		// has fewer subtitle streams than recorded, ffmpeg fails to map

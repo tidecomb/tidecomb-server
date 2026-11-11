@@ -1986,6 +1986,7 @@ paths:
           description: "Any non-empty value serves as an attachment instead of inline."
           schema: { type: string }
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200":
           description: The subtitle track, rendered in the requested format.
           content:
@@ -2265,7 +2266,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
-          description: "transcode=video needs a real re-encode and the --transcode-sessions budget (shared with the live HLS fallback) is exhausted. Retry-After: 10 is set; retry later."
+          description: "The --transcode-sessions budget (shared with the live HLS fallback) is exhausted: a `transcode=video` re-encode draws an encode slot; a remux-only `transcode=video` or a `max_bitrate` audio download draws one of its remux slots (4x the encode count). Retry-After: 10 is set; retry later."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2395,6 +2396,7 @@ paths:
         portable and its raw `/stream?download=1` download suffices.
       parameters: [ { $ref: "#/components/parameters/FileId" } ]
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200": { $ref: "#/components/responses/Jpeg" }
         "404": { $ref: "#/components/responses/NotFound" }
         "415":
@@ -2421,6 +2423,7 @@ paths:
           description: "Max-edge width in pixels; allow-listed to bound the cache. Default 640."
           schema: { type: integer, enum: [160, 320, 480, 640], default: 640 }
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200": { $ref: "#/components/responses/Jpeg" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2487,6 +2490,7 @@ paths:
           description: "Max-edge size in pixels; allow-listed to bound the cache. Default 2048."
           schema: { type: integer, enum: [2048, 2560, 3840], default: 2048 }
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200": { $ref: "#/components/responses/Jpeg" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2517,6 +2521,7 @@ paths:
         the file's size on disk.
       parameters: [ { $ref: "#/components/parameters/FileId" } ]
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200":
           description: "The photo. `image/jpeg` for a render or a JPEG original; `image/png` when a PNG original is passed through."
           content:
@@ -2727,7 +2732,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { description: "The render failed.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "503": { description: "ffmpeg is not installed on the server.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "Busy (`Retry-After` set): every render slot this caller may use is taken — wait and retry. Without `Retry-After`: ffmpeg is not installed on the server, not retryable.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /files/{id}/keyframes:
     get:
@@ -4753,7 +4758,7 @@ components:
       name: t
       in: query
       required: false
-      description: Seek time in seconds (videos only; ignored for photo/audio). Defaults to the library's thumb_time, then the built-in 5s.
+      description: Seek time in seconds (videos only; ignored for photo/audio), rounded to whole seconds and clamped to the video's duration. Defaults to the library's thumb_time, then the built-in 5s.
       schema: { type: number, minimum: 0 }
 
   responses:
@@ -4765,6 +4770,17 @@ components:
         image/jpeg: { schema: { type: string, format: binary } }
     BadRequest:
       description: Invalid request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Busy:
+      description: >-
+        Busy: every render slot this caller may use is taken (renders are
+        shared server-wide, with a per-user share). Sent after waiting about
+        2 s for one. Retry after `Retry-After` seconds; a cached result never
+        gets this answer.
+      headers:
+        Retry-After: { schema: { type: integer }, description: "Seconds to wait before retrying." }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

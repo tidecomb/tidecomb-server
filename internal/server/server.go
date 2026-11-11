@@ -227,6 +227,10 @@ type Server struct {
 	// minutes on end (the enhance-subtitles item's finding 7), not the
 	// short CPU burst a hover frame or a thumbnail costs.
 	waveSem chan struct{}
+	// renders bounds the short per-request renders that had no limit:
+	// cold /thumb, /view, /full, /jpeg, subtitles, thumbnail-picker
+	// previews. See rendergate.go.
+	renders *renderGate
 	// waveMu guards waveInFlight.
 	waveMu sync.Mutex
 	// waveInFlight is the set of waveform-cache paths currently being
@@ -488,6 +492,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	}
 	s.metricsToken = o.MetricsToken
 	s.metrics = metrics.New(APIVersion, runtime.Version())
+	s.renders = newRenderGate(DefaultConvertWorkers(), s.metrics)
 	s.metrics.SetSnapshotSource(newMetricsSource(s).snapshot)
 	s.events = newEventSink(ctx, o.Store)
 	s.reporter = telemetry.NewReporter(s.events)

@@ -42,6 +42,7 @@ type Registry struct {
 
 	events       *prometheus.CounterVec
 	tagWrites    *prometheus.CounterVec
+	workRejected *prometheus.CounterVec
 	tagWriteTime *prometheus.HistogramVec
 
 	inventory    *inventoryCollector
@@ -158,6 +159,14 @@ const (
 	RouteCopy    = "copy"
 )
 
+// Work classes a request can be turned away from with 503 when its budget
+// is full (TC-0183 stage 3): short renders (cold thumbnails, views,
+// subtitle extraction) and long ffmpeg runs (transcoded downloads).
+const (
+	WorkRender    = "render"
+	WorkTranscode = "transcode"
+)
+
 // tagWriteBuckets span an in-place tag edit (milliseconds, dominated by kid3's
 // process startup) and a whole-file copy of a large video (tens of seconds).
 // The HTTP buckets are wrong for both ends of that.
@@ -212,6 +221,11 @@ func New(apiVersion, goVersion string) *Registry {
 		Namespace: Namespace, Subsystem: "tag_write", Name: "total",
 		Help: "Tag writes by library and the path taken (in_place or copy).",
 	}, []string{"library", "route"})
+
+	r.workRejected = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: Namespace, Subsystem: "work", Name: "rejected_total",
+		Help: "Requests answered 503 because their work budget was full, by class (render, transcode).",
+	}, []string{"class"})
 
 	r.tagWriteTime = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Namespace: Namespace, Subsystem: "tag_write", Name: "duration_seconds",
@@ -289,7 +303,7 @@ func New(apiVersion, goVersion string) *Registry {
 
 	r.reg.MustRegister(
 		r.httpRequests, r.httpDuration, r.httpInFlight, r.buildInfo, r.scrapeErrors,
-		r.events, r.tagWrites, r.tagWriteTime,
+		r.events, r.tagWrites, r.tagWriteTime, r.workRejected,
 		r.scanRuns, r.scanTime, r.scanFiles, r.scanFailures, r.scanBroken, r.jobRuns, r.jobTime,
 		r.bytesRecv, r.uploads,
 		r.bytesSent,
@@ -383,6 +397,16 @@ func (r *Registry) Event(event, library string) {
 	}
 	r.events.WithLabelValues(event, library).Inc()
 	r.addRollup(library, func(d *RollupDelta) { d.Events++ })
+}
+
+// WorkRejected counts one request turned away (503) because its class's
+// budget was full. Class only — never who or what was asked for, which is
+// the private part (finding 7's observability rule).
+func (r *Registry) WorkRejected(class string) {
+	if class != WorkRender && class != WorkTranscode {
+		class = "other"
+	}
+	r.workRejected.WithLabelValues(class).Inc()
 }
 
 // TagWrite records one tag write: which path it took, and how long it took.
