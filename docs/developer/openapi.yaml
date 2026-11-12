@@ -5491,6 +5491,13 @@ components:
         sample_rate: { type: integer, description: "Audio only." }
         channels: { type: integer, description: "Audio only." }
         track: { type: integer, description: "Audio only." }
+        has_cover:
+          type: boolean
+          description: >
+            Audio only: present (always true) when the file has embedded
+            artwork, which is the only cover art an audio file has; absent
+            otherwise. A client can skip asking /files/{id}/thumb for an
+            audio file without it, which would answer 404.
         chapters:
           type: array
           items: { $ref: "#/components/schemas/Chapter" }

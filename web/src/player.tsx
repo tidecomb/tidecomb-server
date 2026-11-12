@@ -1078,7 +1078,13 @@ export function AudioPlayer({
   // playback starts from here.
   source?: { params: SearchParams; collection?: string; index: number };
 }) {
-  const [hasArt, setHasArt] = useState(true);
+  // Only a file the scan found embedded artwork in has any (has_cover); for
+  // the rest, asking /thumb only earns a 404 in the console. The onError
+  // below stays as a backstop for art that has since gone, and is keyed by
+  // file so a queue step to the next file starts fresh.
+  const [artFailed, setArtFailed] = useState<string>();
+  const hasArt = !!file.has_cover && artFailed !== file.id;
+  const setHasArt = (ok: boolean) => !ok && setArtFailed(file.id);
   const isMine = audio.session?.file.id === file.id;
   const skip = (delta: number) => audio.seekBy(delta);
 

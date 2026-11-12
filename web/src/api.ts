@@ -460,6 +460,10 @@ export interface MediaFile {
   track?: number;
   chapters?: Chapter[];
   subtitles?: SubtitleTrack[];
+  // has_cover is set (only ever true) on an audio file with embedded
+  // artwork, the only cover art an audio file has. Absent means none, so
+  // a client need not ask /thumb for it and get a 404.
+  has_cover?: boolean;
 }
 
 export interface SearchParams {

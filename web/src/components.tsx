@@ -1180,6 +1180,10 @@ export function GridThumb({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  // An audio file's only artwork is what is embedded in it, which the scan
+  // records as has_cover: without it there is nothing to fetch, and asking
+  // anyway only logs a 404 per tile.
+  const noArt = file.type === "audio" && !file.has_cover;
   // A busy server (503) is retried; audio is not probed, since its misses
   // are almost always "no cover art". See busyretry.ts.
   const img = useBusyRetry(
@@ -1187,7 +1191,7 @@ export function GridThumb({
     () => setFailed(true),
     file.type !== "audio",
   );
-  if (failed) return <div className={joinClass("noimg", className)}>no preview</div>;
+  if (failed || noArt) return <div className={joinClass("noimg", className)}>no preview</div>;
   return (
     <img
       className={className}
