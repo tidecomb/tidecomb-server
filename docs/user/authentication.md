@@ -132,6 +132,13 @@ banner. Bearer-token callers get a session created on the fly.
   username is known. Signing in with an unknown username fails with the
   same message, after the same password-hashing work, as a wrong password,
   so the login form alone does not confirm which usernames exist.
+- Every response carries `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: same-origin` and `X-Frame-Options: DENY` (the dashboard
+  cannot be framed by another site). The dashboard page also carries a
+  `Content-Security-Policy-Report-Only` header limiting it to this server's
+  own scripts, styles, images and connections; for now it only reports
+  violations in the browser console. A reverse proxy does not need to add
+  any of these.
 - The API token remains one shared secret; rotate it by changing
   `$TIDECOMB_TOKEN` and restarting. Sessions opened *with the token* survive
   rotation until they expire or their rows are deleted from the

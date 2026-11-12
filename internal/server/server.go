@@ -751,7 +751,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	// label is read from http.Request.Pattern, which ServeMux fills in as it
 	// dispatches. See metrics.Instrument. limitBodies sits between them and
 	// keeps that contract (same *Request; it sets Pattern on a refusal).
-	return s, s.metrics.Instrument(limitBodies(mux))
+	return s, s.metrics.Instrument(securityHeaders(limitBodies(mux)))
 }
 
 // libraryInfo is a library with live stats for the dashboard.
@@ -1126,6 +1126,9 @@ func (s *Server) staticHandler() http.Handler {
 		if _, err := fs.Stat(s.static, "index.html"); err != nil {
 			http.Error(w, "frontend not built: run `task build:web` and rebuild tidecomb", http.StatusNotFound)
 			return
+		}
+		if p == "index.html" {
+			setPageCSP(w) // the document only; never assets or media
 		}
 		http.ServeFileFS(w, r, s.static, p)
 	})
