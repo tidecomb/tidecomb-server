@@ -6,8 +6,10 @@ import {
   formatBitrate,
   formatDuration,
   formatSize,
+  hasNoPicture,
   Library,
   MediaFile,
+  noVideoStream,
   SearchParams,
   SessionInfo,
   TreeNode,
@@ -1180,10 +1182,10 @@ export function GridThumb({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  // An audio file's only artwork is what is embedded in it, which the scan
-  // records as has_cover: without it there is nothing to fetch, and asking
-  // anyway only logs a 404 per tile.
-  const noArt = file.type === "audio" && !file.has_cover;
+  // Nothing to fetch for an audio file without embedded artwork
+  // (has_cover) or a video file with no video stream and no cover picture:
+  // asking anyway only logs a 404 per tile. See hasNoPicture.
+  const noArt = hasNoPicture(file);
   // A busy server (503) is retried; audio is not probed, since its misses
   // are almost always "no cover art". See busyretry.ts.
   const img = useBusyRetry(
@@ -1654,11 +1656,9 @@ function MediaGridTile({
   // kindsForType), so isVideo alone already rules them out here — the
   // server-side resolver's photo/audio force-off (stage 1) has nothing
   // left to do on this path.
-  // A video-kind file the scan found no video stream in (an audio-only
-  // .mkv, say) has no frames to sample; the server answers 404 for them.
-  const noVideoStream = file.duration !== undefined && !file.video_codec;
+  // A video-kind file with no video stream has no frames to sample.
   const hover =
-    isVideo && lib?.hover_preview && !noVideoStream
+    isVideo && lib?.hover_preview && !noVideoStream(file)
       ? {
           frameCount: hoverPreviewFrameCount(lib.hover_preview_frames),
           intervalMs: hoverPreviewIntervalMs(lib.hover_preview_interval_ms),

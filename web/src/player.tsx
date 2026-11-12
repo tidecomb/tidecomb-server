@@ -23,7 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, Chapter, chapterTime, MediaFile, SearchParams, SubtitleTrack } from "./api";
+import { api, Chapter, chapterTime, hasNoPicture, MediaFile, SearchParams, SubtitleTrack } from "./api";
 import type { AudioControl } from "./popup";
 import { useHlsFallback } from "./hlsfallback";
 import { useVideoRecovery } from "./playback";
@@ -815,7 +815,7 @@ export const Player = forwardRef<
         <video
           ref={ref}
           src={fallback.src}
-          poster={api.thumbURL(file.id, file.size)}
+          poster={hasNoPicture(file) ? undefined : api.thumbURL(file.id, file.size)}
           autoPlay={autoPlay}
           preload="metadata"
           // Clicking the picture toggles playback, which is what the

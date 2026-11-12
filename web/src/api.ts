@@ -464,6 +464,23 @@ export interface MediaFile {
   // artwork, the only cover art an audio file has. Absent means none, so
   // a client need not ask /thumb for it and get a 404.
   has_cover?: boolean;
+  // cover_stream is set on a video file with an embedded cover picture
+  // (the stream index the server renders its poster from).
+  cover_stream?: number;
+}
+
+// noVideoStream: a video-kind file the scan found no video stream in (an
+// audio-only .mkv, say). Only once scanned (duration known): a file still
+// pending has no codec recorded yet either. The server answers 404 for its
+// hover frames, and for its poster unless it has a cover picture
+// (hasNoPicture), so the dashboard does not ask.
+export function noVideoStream(f: MediaFile): boolean {
+  return f.type === "video" && f.duration !== undefined && !f.video_codec;
+}
+
+export function hasNoPicture(f: MediaFile): boolean {
+  if (f.type === "audio") return !f.has_cover;
+  return noVideoStream(f) && f.cover_stream === undefined;
 }
 
 export interface SearchParams {
