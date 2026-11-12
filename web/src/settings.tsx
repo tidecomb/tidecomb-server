@@ -1241,7 +1241,7 @@ function HoverCachePanel({ hoverCache }: { hoverCache: ServerInfo["hover_cache"]
       .then((s) => {
         if (!live) return;
         setSettings(s);
-        setDraftMB(String(Math.round(s.hover_cache_max_bytes / (1024 * 1024))));
+        setDraftMB(String(Math.round((s.hover_cache_max_bytes ?? 0) / (1024 * 1024))));
       })
       .catch((e) => live && setError(String((e as Error).message ?? e)));
     return () => {

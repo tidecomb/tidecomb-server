@@ -669,9 +669,16 @@ paths:
       tags: [settings]
       summary: Read server-wide settings
       description: >
-        Readable by any authenticated caller; changing a setting is global-admin
-        only. A setting the database has never stored is reported at its
-        built-in default, so the response always carries every field.
+        Readable by any authenticated caller, in two halves. Every caller gets
+        the fields the browse and encode views use (server_name,
+        always_copy_tag_writes, backfill_date_from_mtime,
+        default_encoding_profile, job_history_enabled, job_history_days).
+        Only a global admin also gets the operational fields (log_level,
+        log_level_effective, log_file, metrics_*, announce_*, transcode,
+        hover_cache_max_bytes); for anyone else those keys are absent, not
+        zeroed. An admin impersonating a user sees that user's half.
+        Changing a setting is global-admin only. A setting the database has
+        never stored is reported at its built-in default.
       responses:
         "200":
           content:
@@ -5081,8 +5088,10 @@ components:
     Settings:
       type: object
       description: >
-        Server-wide preferences. Every field is always present: a setting the
-        database has never stored is reported at its built-in default.
+        Server-wide preferences. A setting the database has never stored is
+        reported at its built-in default. Fields marked "Admin only" are
+        present only for a global admin and absent for everyone else; every
+        other field is always present.
       properties:
         always_copy_tag_writes:
           type: boolean
@@ -5108,15 +5117,18 @@ components:
           type: string
           enum: [debug, info, warn, error, ""]
           description: >
+            Admin only (absent otherwise).
             The stored override, empty when the --log-level flag stands.
         log_level_effective:
           type: string
           description: >
+            Admin only (absent otherwise).
             The level actually in force, so a client can show it without
             knowing what the flag was set to.
         log_file:
           type: string
           description: >
+            Admin only (absent otherwise).
             Absolute path of the rotated log file, empty when logging to stderr
             only. Read-only: it is a deployment concern, not a preference, and
             it is reported because "where are the logs" otherwise has a
@@ -5124,16 +5136,18 @@ components:
             well, so `docker logs` and journald are unaffected.
         metrics_enabled:
           type: boolean
-          description: "The operator's switch; can only disable."
+          description: "Admin only (absent otherwise). The operator's switch; can only disable."
         metrics_available:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether the flags permit the endpoint at all, so a client can say
             which of the two is responsible for it being off.
         announce_enabled:
           type: boolean
           default: true
           description: >
+            Admin only (absent otherwise).
             The operator's switch for mDNS advertisement; can only disable.
             Off by choice, not by default — a fresh install starts with this
             true so first-time setup can find the server without a typed-in
@@ -5141,6 +5155,7 @@ components:
         announce_available:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether --announce (and the loopback heuristic) permit this
             server's own mDNS responder to run at all. False on the macOS
             app, which always runs with --announce=false — see
@@ -5148,6 +5163,7 @@ components:
         announce_external:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether some other process advertises this server over mDNS on
             its own — the macOS app, through Apple's Bonjour API rather than
             this server's responder. Independent of announce_available: a
@@ -5156,6 +5172,7 @@ components:
         announce_active:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether this server's own mDNS responder is actually running
             right now — distinct from announce_enabled && announce_available,
             which only say it is permitted to. Starting it can still fail (a
@@ -5164,11 +5181,13 @@ components:
         announce_error:
           type: string
           description: >
+            Admin only (absent otherwise).
             The error from the last failed attempt to start advertising,
             empty when active or never attempted.
         transcode:
           type: object
           description: >
+            Admin only (absent otherwise).
             The transcode fallback's policy and what it is costing right now.
             Grouped because the numbers only mean anything together: a cap says
             nothing about whether it binds until you can see how many sessions
@@ -5256,6 +5275,7 @@ components:
           type: integer
           default: 2147483648
           description: >
+            Admin only (absent otherwise).
             Byte ceiling for the video hover-preview slideshow's frame cache
             (a "hover" kind, distinct from the general thumbnail/render
             cache reported at ServerInfo.thumb_cache), enforced continuously

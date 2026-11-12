@@ -1280,8 +1280,11 @@ function post<T>(url: string, body: unknown, method = "POST"): Promise<T> {
 // machine actually wants.
 export type TranscodeMode = "full" | "copy" | "off";
 
-// Settings are server-wide preferences, readable by anyone signed in and
-// writable only by a global admin.
+// Settings are server-wide preferences, writable only by a global admin.
+// Anyone signed in reads them, but the operational fields (announce_*,
+// transcode, hover_cache_max_bytes, and the log/metrics fields this type does
+// not model) are sent to a global admin only and are absent otherwise, hence
+// optional here; only the admin Server page reads them.
 export type Settings = {
   // always_copy_tag_writes routes every tag write through a copy, rather than
   // only the writes that would resize the file. Protection against a torn
@@ -1298,15 +1301,15 @@ export type Settings = {
   // which is what announce_external is
   // for: true there, so the UI can tell "nothing advertises this server"
   // apart from "something else does, outside this setting entirely".
-  announce_enabled: boolean;
-  announce_available: boolean;
-  announce_external: boolean;
+  announce_enabled?: boolean;
+  announce_available?: boolean;
+  announce_external?: boolean;
   // announce_active is whether this server's own responder is actually
   // running right now, distinct from announce_enabled && announce_available
   // (which only say it is permitted to). discovery.Advertise can still fail
   // — a firewall, or another process already holding UDP 5353 — and
   // announce_error carries that failure's message when it does.
-  announce_active: boolean;
+  announce_active?: boolean;
   announce_error?: string;
   // backfill_date_from_mtime has the scan write a date tag derived from a
   // file's own modification time into any file it extracts that has none.
@@ -1325,7 +1328,7 @@ export type Settings = {
   // operator's narrowing, and `stored` is their own choice — empty when
   // they have not narrowed anything, so the UI can say "following the
   // flag" rather than pretending they picked the flag's value.
-  transcode: {
+  transcode?: {
     mode: TranscodeMode;
     available: TranscodeMode;
     stored: TranscodeMode | "";
@@ -1356,7 +1359,7 @@ export type Settings = {
   // and by the weekly cache-eviction job alike. How much of it is actually
   // in use is reported separately, at ServerInfo.hover_cache — this is the
   // preference, that is the measurement.
-  hover_cache_max_bytes: number;
+  hover_cache_max_bytes?: number;
   // default_encoding_profile is the id of the encoding profile (see
   // EncodingProfile below) a bulk-apply action pre-selects, empty when
   // none is set. The profiles themselves live at GET /api/encoding-profiles,
