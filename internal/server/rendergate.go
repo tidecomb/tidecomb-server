@@ -21,7 +21,16 @@ import (
 //
 //   - a per-user share (capacity/2, at least 1), so one account cannot hold
 //     every slot and starve the household; the key is the real caller, never
-//     an impersonated one (gateKey);
+//     an impersonated one (gateKey). The share binds only under contention:
+//     a user may take any free slot past it while no other user, below their
+//     own share, is waiting. One person browsing alone gets the whole
+//     capacity (with the share applied always, a cold grid on a 10-core
+//     machine rendered two at a time, and a page of posters ran past
+//     renderWait into 503s with nobody else on the server); a second user
+//     who arrives gets the next slot that frees, ahead of the first user's
+//     further requests, which is the fairness the share exists for. The cost
+//     is that the newcomer may wait for one render to finish instead of
+//     finding a slot already free;
 //   - de-duplication (do): concurrent requests for the same output wait for
 //     the first one's render instead of running their own.
 //
@@ -40,6 +49,9 @@ type renderGate struct {
 	perUser  int
 	inUse    int
 	byUser   map[string]int
+	// waiting counts each user's requests waiting in acquire, so a user
+	// past their share can tell whether anyone else wants the next slot.
+	waiting map[string]int
 	// freed is closed and replaced whenever a slot is released, waking every
 	// waiter to re-check.
 	freed    chan struct{}
@@ -71,7 +83,7 @@ func newRenderGate(capacity int, m *metrics.Registry) *renderGate {
 	}
 	return &renderGate{
 		capacity: capacity, perUser: perUser,
-		byUser: map[string]int{}, freed: make(chan struct{}),
+		byUser: map[string]int{}, waiting: map[string]int{}, freed: make(chan struct{}),
 		inflight: map[string]*renderCall{}, metrics: m,
 	}
 }
@@ -82,14 +94,28 @@ func newRenderGate(capacity int, m *metrics.Registry) *renderGate {
 func (g *renderGate) acquire(ctx context.Context, who string, wait time.Duration) (release func(), err error) {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
+	registered := false
+	defer func() {
+		if registered {
+			g.mu.Lock()
+			if g.waiting[who]--; g.waiting[who] <= 0 {
+				delete(g.waiting, who)
+			}
+			g.mu.Unlock()
+		}
+	}()
 	for {
 		g.mu.Lock()
-		if g.inUse < g.capacity && g.byUser[who] < g.perUser {
+		if g.inUse < g.capacity && (g.byUser[who] < g.perUser || !g.othersWaiting(who)) {
 			g.inUse++
 			g.byUser[who]++
 			g.mu.Unlock()
 			var once sync.Once
 			return func() { once.Do(func() { g.release(who) }) }, nil
+		}
+		if !registered {
+			registered = true
+			g.waiting[who]++
 		}
 		freed := g.freed
 		g.mu.Unlock()
@@ -104,6 +130,18 @@ func (g *renderGate) acquire(ctx context.Context, who string, wait time.Duration
 			return nil, ctx.Err()
 		}
 	}
+}
+
+// othersWaiting reports whether a user other than who, still below their
+// share, is waiting for a slot: the one case in which who may not go past
+// their own share. Called with g.mu held.
+func (g *renderGate) othersWaiting(who string) bool {
+	for u, n := range g.waiting {
+		if u != who && n > 0 && g.byUser[u] < g.perUser {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *renderGate) release(who string) {

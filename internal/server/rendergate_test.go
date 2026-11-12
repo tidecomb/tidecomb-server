@@ -31,17 +31,16 @@ func TestRenderGateCapacityAndShare(t *testing.T) {
 	if _, err := g.acquire(ctx, "a", 0); err != nil {
 		t.Fatal(err)
 	}
-	// A third slot for "a" would exceed its share even with capacity free.
-	if _, err := g.acquire(ctx, "a", 10*time.Millisecond); !errors.Is(err, errRenderBusy) {
-		t.Fatalf("over share: got %v, want errRenderBusy", err)
+	// Past the share, but nobody else is waiting: a lone user gets the
+	// capacity rather than leaving it idle.
+	a3, err := g.acquire(ctx, "a", 0)
+	if err != nil {
+		t.Fatalf("lone user past share: %v", err)
 	}
-	// Another user is not starved by it.
+	// Another user still gets the slot that is left.
 	b1, err := g.acquire(ctx, "b", 0)
 	if err != nil {
 		t.Fatalf("second user starved: %v", err)
-	}
-	if _, err := g.acquire(ctx, "b", 0); err != nil {
-		t.Fatal(err)
 	}
 	// Now the whole capacity is held.
 	if _, err := g.acquire(ctx, "c", 10*time.Millisecond); !errors.Is(err, errRenderBusy) {
@@ -50,9 +49,76 @@ func TestRenderGateCapacityAndShare(t *testing.T) {
 	// Releasing twice must not free two slots.
 	a1()
 	a1()
+	a3()
 	b1()
-	if g.inUse != 2 || g.byUser["a"] != 1 || g.byUser["b"] != 1 {
-		t.Fatalf("after release: inUse=%d byUser=%v", g.inUse, g.byUser)
+	if g.inUse != 1 || g.byUser["a"] != 1 || g.byUser["b"] != 0 || len(g.waiting) != 0 {
+		t.Fatalf("after release: inUse=%d byUser=%v waiting=%v", g.inUse, g.byUser, g.waiting)
+	}
+}
+
+// TestRenderGateShareBindsUnderContention: a user holding the whole gate
+// does not get the next freed slot while another user, below their share,
+// is waiting; that user does. Once nobody else waits, the first user may
+// go past their share again.
+func TestRenderGateShareBindsUnderContention(t *testing.T) {
+	g := newRenderGate(4, nil) // perUser = 2
+	ctx := context.Background()
+	var held []func()
+	for i := 0; i < 4; i++ {
+		r, err := g.acquire(ctx, "a", 0)
+		if err != nil {
+			t.Fatalf("lone user slot %d: %v", i, err)
+		}
+		held = append(held, r)
+	}
+	type result struct {
+		who string
+		rel func()
+		err error
+	}
+	got := make(chan result, 2)
+	wait := func(who string) {
+		r, err := g.acquire(ctx, who, 300*time.Millisecond)
+		got <- result{who, r, err}
+	}
+	go wait("b")
+	go wait("a")
+	// Both are registered as waiting before a slot frees.
+	for deadline := time.Now().Add(time.Second); ; {
+		g.mu.Lock()
+		n := g.waiting["a"] + g.waiting["b"]
+		g.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waiters never registered")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	held[0]()
+	first := <-got
+	if first.who != "b" || first.err != nil {
+		t.Fatalf("freed slot went to %q (%v); want the waiting second user", first.who, first.err)
+	}
+	// a is still at 3 > share, and the gate is full again: a's extra
+	// request times out rather than taking b's place.
+	second := <-got
+	if second.who != "a" || !errors.Is(second.err, errRenderBusy) {
+		t.Fatalf("over-share waiter: %q %v; want errRenderBusy", second.who, second.err)
+	}
+	first.rel()
+	// b has gone and nobody waits: a may go past its share again.
+	r, err := g.acquire(ctx, "a", 0)
+	if err != nil {
+		t.Fatalf("after contention ended: %v", err)
+	}
+	r()
+	for _, rel := range held[1:] {
+		rel()
+	}
+	if g.inUse != 0 || len(g.byUser) != 0 || len(g.waiting) != 0 {
+		t.Fatalf("leak: inUse=%d byUser=%v waiting=%v", g.inUse, g.byUser, g.waiting)
 	}
 }
 
