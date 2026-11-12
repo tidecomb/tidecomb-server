@@ -78,6 +78,7 @@ proxy knows:
 |---------|--------|
 | `--trusted-proxies` / `TIDECOMB_TRUSTED_PROXIES` | Comma-separated CIDRs or single addresses of your proxies. Requests **from** these addresses may name the real client in `X-Forwarded-For` and the original scheme in `X-Forwarded-Proto`. Empty (the default): those headers are ignored and the connecting address is the client. |
 | `--secure-cookies` / `TIDECOMB_SECURE_COOKIES` | Always mark the session cookie `Secure`. Only for a server that every client reaches over HTTPS; a browser on plain `http://` drops a `Secure` cookie and cannot sign in. Not needed when a trusted proxy sends `X-Forwarded-Proto`. |
+| `--password-policy` / `TIDECOMB_PASSWORD_POLICY` | The weakest password policy allowed: `home` (default, 8 characters), `standard` (12) or `exposed` (14). For a server reachable from the Internet, set `exposed`. Settings > Server can only choose something stricter. See [Password policy](authentication.md#password-policy). |
 
 With the proxy trusted, the login rate limit counts each visitor on their
 own (without it, ten wrong passwords from anyone lock everyone out for 15

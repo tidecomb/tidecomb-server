@@ -234,7 +234,7 @@ paths:
               required: [current, new]
               properties:
                 current: { type: string }
-                new: { type: string, minLength: 8 }
+                new: { $ref: "#/components/schemas/NewPassword" }
       responses:
         "200":
           content:
@@ -764,6 +764,16 @@ paths:
                   description: >
                     Days a finished job is kept (400 outside 1-365). A
                     shorter window trims older rows immediately.
+                password_policy:
+                  type: string
+                  enum: [home, standard, exposed, ""]
+                  description: >
+                    The admin's password policy; "" stops choosing and follows
+                    the --password-policy floor again. A policy weaker than
+                    that floor is refused (400). Existing passwords and
+                    sessions are untouched: new passwords must meet it, and
+                    each account's stored hash moves to the policy's bcrypt
+                    cost at its next successful login.
       responses:
         "200":
           content:
@@ -4285,6 +4295,10 @@ paths:
     patch:
       tags: [users]
       summary: Update user (admin)
+      description: >
+        Any of password, admin, roles. A password must meet the password
+        policy (see NewPassword; 400 with the reason otherwise), and a reset
+        revokes the user's sessions and device tokens.
       requestBody:
         required: true
         content:
@@ -5310,12 +5324,41 @@ components:
           description: >
             How many days a finished job is kept. Enforced on read and
             trimmed daily by the history_prune maintenance job.
+        password_policy:
+          type: string
+          enum: [home, standard, exposed]
+          description: >
+            The password policy in force: the stricter of the --password-policy
+            floor and the admin's choice. See NewPassword for what it requires.
+        password_min_length:
+          type: integer
+          description: >
+            The policy's minimum length in characters (8, 12 or 14), for the
+            hint on a form that sets a password.
+        password_policy_floor:
+          type: string
+          enum: [home, standard, exposed]
+          description: >
+            Admin only (absent otherwise). --password-policy: the weakest
+            policy the admin may choose.
+        password_policy_stored:
+          type: string
+          enum: ["", home, standard, exposed]
+          description: >
+            Admin only (absent otherwise). The admin's own choice, empty when
+            following the flag.
+        network_reachable:
+          type: boolean
+          description: >
+            Admin only (absent otherwise). The server listens beyond loopback;
+            the dashboard uses it to suggest a stricter policy than home. A
+            hint, never a restriction.
+      # Always present for every caller; the "Admin only" fields are
+      # present only for a global admin (TC-0182 finding 9).
       required:
-        [always_copy_tag_writes, log_level, log_level_effective, log_file,
-         metrics_enabled, metrics_available, announce_enabled, announce_available,
-         announce_external, announce_active, backfill_date_from_mtime, server_name,
-         hover_cache_max_bytes, default_encoding_profile, job_history_enabled,
-         job_history_days]
+        [always_copy_tag_writes, backfill_date_from_mtime, server_name,
+         default_encoding_profile, job_history_enabled, job_history_days,
+         password_policy, password_min_length]
 
     VersionInfo:
       type: object
@@ -7065,12 +7108,26 @@ components:
         id: { type: string }
         username: { type: string }
 
+    NewPassword:
+      type: string
+      minLength: 8
+      description: >
+        A password being set (user create, admin reset via PATCH
+        /users/{id}, self-service change, and the $TIDECOMB_ADMIN_PASSWORD
+        seed). Must meet the server's password policy, reported as
+        Settings.password_policy / password_min_length: at least 8, 12 or 14
+        characters (home / standard / exposed; counted in characters, not
+        bytes), at most 72 bytes (bcrypt's limit; refused, never truncated),
+        not equal to the username ignoring case, and not on the server's
+        list of common passwords (ignoring case). A refusal is a 400 whose
+        error says which rule failed, meant to be shown to the user.
+
     UserCreate:
       type: object
       required: [username, password]
       properties:
         username: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,31}$" }
-        password: { type: string, minLength: 8 }
+        password: { $ref: "#/components/schemas/NewPassword" }
         admin: { type: boolean }
         roles:
           type: object

@@ -1280,6 +1280,11 @@ function post<T>(url: string, body: unknown, method = "POST"): Promise<T> {
 // machine actually wants.
 export type TranscodeMode = "full" | "copy" | "off";
 
+// PasswordPolicy is the server's password policy, weakest first: minimum
+// 8, 12 and 14 characters; every one refuses common passwords and the
+// username.
+export type PasswordPolicy = "home" | "standard" | "exposed";
+
 // Settings are server-wide preferences, writable only by a global admin.
 // Anyone signed in reads them, but the operational fields (announce_*,
 // transcode, hover_cache_max_bytes, and the log/metrics fields this type does
@@ -1369,6 +1374,17 @@ export type Settings = {
   // jobs at all, and for how many days (1–365).
   job_history_enabled: boolean;
   job_history_days: number;
+  // password_policy is the policy in force (the stricter of the server's
+  // --password-policy floor and the admin's choice) and password_min_length
+  // its minimum, for the hint on any form that sets a password. Sent to
+  // every signed-in user.
+  password_policy: PasswordPolicy;
+  password_min_length: number;
+  // Admin only: the flag's floor, the admin's stored choice ("" = following
+  // the flag), and whether the server listens beyond loopback (the hint).
+  password_policy_floor?: PasswordPolicy;
+  password_policy_stored?: PasswordPolicy | "";
+  network_reachable?: boolean;
 };
 
 // EncodingProfile is a server-level, named recipe for re-encoding a video:
@@ -1820,7 +1836,13 @@ export const api = {
   },
   // transcode_mode is a patch-only key: it narrows Settings.transcode, and
   // is not a field of it. "" clears the narrowing and follows the flag.
-  updateSettings: (patch: Partial<Settings> & { transcode_mode?: TranscodeMode | "" }) =>
+  updateSettings: (
+    patch: Omit<Partial<Settings>, "password_policy"> & {
+      transcode_mode?: TranscodeMode | "";
+      // "" stops choosing and follows the --password-policy floor again.
+      password_policy?: PasswordPolicy | "";
+    },
+  ) =>
     post<Settings>("/api/settings", patch, "PATCH"),
   // ---- video encoding profiles ----
   encodingProfiles: () => request<{ profiles: EncodingProfile[] }>("/api/encoding-profiles"),

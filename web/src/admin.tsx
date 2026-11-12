@@ -15,6 +15,25 @@ interface Draft {
   roles: Record<string, string>;
 }
 
+// usePasswordMinLength is the server's current password minimum (its
+// password policy), for the hint on a form that sets a password. 8 until it
+// loads, or if the settings cannot be read: the server checks anyway, and
+// says why in its error.
+export function usePasswordMinLength(): number {
+  const [min, setMin] = useState(8);
+  useEffect(() => {
+    let live = true;
+    api
+      .settings()
+      .then((s) => live && s.password_min_length && setMin(s.password_min_length))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return min;
+}
+
 function emptyDraft(): Draft {
   return { username: "", password: "", admin: false, roles: {} };
 }
@@ -38,6 +57,7 @@ function UserForm({
   // in for a global admin) switches off for good. Forcing it here removes
   // that lockout at the source instead of just warning about it.
   const [d, setD] = useState(isFirstUser ? { ...draft, admin: true } : draft);
+  const minLength = usePasswordMinLength();
   const [error, setError] = useState("");
   const editing = d.id !== undefined;
 
@@ -93,7 +113,7 @@ function UserForm({
         <label>
           Password
           <PasswordField
-            placeholder={editing ? "leave blank to keep" : "min 8 characters"}
+            placeholder={editing ? "leave blank to keep" : `min ${minLength} characters`}
             autoComplete="new-password"
             value={d.password}
             onChange={(e) => setD({ ...d, password: e.target.value })}
@@ -449,6 +469,7 @@ export function AccountMenu({
 // Settings Account section. Only meaningful for a real (non-token) user
 // who is not impersonating — the caller gates its visibility.
 export function ChangePasswordForm() {
+  const minLength = usePasswordMinLength();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [msg, setMsg] = useState("");
@@ -474,7 +495,7 @@ export function ChangePasswordForm() {
         onChange={(e) => setCurrent(e.target.value)}
       />
       <PasswordField
-        placeholder="New password (min 8)"
+        placeholder={`New password (min ${minLength})`}
         autoComplete="new-password"
         value={next}
         onChange={(e) => setNext(e.target.value)}
