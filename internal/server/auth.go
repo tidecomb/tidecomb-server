@@ -317,6 +317,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case body.Username != "":
 		u, err := s.store.GetUserByUsername(r.Context(), username)
+		if err != nil {
+			// Same work and same message as a wrong password: response time
+			// must not tell a real username from a made-up one.
+			s.checkMissingUser(body.Password)
+		}
 		if err != nil || !u.CheckPassword(body.Password) {
 			s.loginLimiter.failed(addr, username)
 			jsonError(w, http.StatusUnauthorized, "invalid username or password")

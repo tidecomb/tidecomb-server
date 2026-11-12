@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -31,9 +32,37 @@ func (u *User) CheckPassword(pw string) bool {
 	return bcrypt.CompareHashAndPassword(u.PasswordHash, []byte(pw)) == nil
 }
 
+// passwordCost is the bcrypt cost of every new password hash, and of the
+// dummy hash below, which must match it for the timing to.
+const passwordCost = bcrypt.DefaultCost
+
 // HashPassword bcrypt-hashes a password for storage in User.PasswordHash.
 func HashPassword(pw string) ([]byte, error) {
-	return bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+	return bcrypt.GenerateFromPassword([]byte(pw), passwordCost)
+}
+
+var dummy struct {
+	once sync.Once
+	hash []byte
+}
+
+// CheckPasswordForMissingUser spends the same bcrypt work a real
+// CheckPassword would, against a fixed hash no password matches, so a
+// login for an unknown username takes as long as a wrong password for a
+// known one (TC-0182 finding 8). It always fails; the result is not
+// returned because there is nothing to decide with it. The hash is made
+// once; call this at startup so the first miss does not pay for that.
+func CheckPasswordForMissingUser(pw string) {
+	dummy.once.Do(func() {
+		// Random bytes would serve equally; any fixed input does, since
+		// the salt makes the hash unguessable and the result is discarded.
+		h, err := bcrypt.GenerateFromPassword([]byte("tidecomb-no-such-user"), passwordCost)
+		if err != nil {
+			panic("db: dummy password hash: " + err.Error())
+		}
+		dummy.hash = h
+	})
+	_ = bcrypt.CompareHashAndPassword(dummy.hash, []byte(pw))
 }
 
 // Session is one server-side browser session. The id is the random

@@ -140,6 +140,10 @@ type Server struct {
 	static       fs.FS
 	hasUsers     atomic.Bool // any user accounts exist (auth required even without a token)
 	loginLimiter *loginLimiter
+	// checkMissingUser burns a bcrypt compare when the login username does
+	// not exist, so the miss is as slow as a wrong password. A field so a
+	// test can see it ran; db.CheckPasswordForMissingUser otherwise.
+	checkMissingUser func(password string)
 	// trustedProxies and secureCookies: see Options and clientip.go.
 	trustedProxies trustedProxies
 	secureCookies  bool
@@ -407,6 +411,9 @@ func mounted(path string) bool {
 // store is closed, or a scan can outlive the database it is writing to.
 func New(o Options) (http.Handler, io.Closer) {
 	s, h := newServer(o)
+	// Make the dummy hash now, not on the first unknown username, whose
+	// login would otherwise take twice as long as any other.
+	db.CheckPasswordForMissingUser("")
 	s.startMaintenance()
 	return h, s
 }
@@ -459,23 +466,24 @@ func newServer(o Options) (*Server, http.Handler) {
 	s := &Server{
 		store: o.Store, token: o.Token, dbPath: o.DBPath,
 		thumbDir: o.ThumbDir, dataDir: o.DataDir,
-		static:          o.Static,
-		loginLimiter:    newLoginLimiter(),
-		trustedProxies:  o.TrustedProxies,
-		secureCookies:   o.SecureCookies,
-		scans:           newScanner(),
-		converts:        newConverter(),
-		installs:        newInstaller(),
-		transcribes:     newTranscriber(),
-		transcribeBatch: newTranscribeBatch(),
-		whisperModel:    o.WhisperModel,
-		similarReports:  similarreport.NewStore(similarReportDir(o.DataDir)),
-		similarRuns:     newSimilarRuns(),
-		scanAll:         newScanAllRuns(),
-		fallbacks:       newFallbacks(fallbackDir(o.ThumbDir), o.Transcode.Sessions),
-		encodeApply:     newEncodeApplyBatch(),
-		qc:              newQualityChecker(),
-		cuts:            newCutter(),
+		static:           o.Static,
+		loginLimiter:     newLoginLimiter(),
+		checkMissingUser: db.CheckPasswordForMissingUser,
+		trustedProxies:   o.TrustedProxies,
+		secureCookies:    o.SecureCookies,
+		scans:            newScanner(),
+		converts:         newConverter(),
+		installs:         newInstaller(),
+		transcribes:      newTranscriber(),
+		transcribeBatch:  newTranscribeBatch(),
+		whisperModel:     o.WhisperModel,
+		similarReports:   similarreport.NewStore(similarReportDir(o.DataDir)),
+		similarRuns:      newSimilarRuns(),
+		scanAll:          newScanAllRuns(),
+		fallbacks:        newFallbacks(fallbackDir(o.ThumbDir), o.Transcode.Sessions),
+		encodeApply:      newEncodeApplyBatch(),
+		qc:               newQualityChecker(),
+		cuts:             newCutter(),
 
 		fallbackFlagMode:   o.Transcode.Mode,
 		transcodeMaxWidth:  o.Transcode.MaxWidth,

@@ -129,7 +129,9 @@ banner. Bearer-token callers get a session created on the fly.
   as the proxy and a few wrong passwords lock everyone out.
 - Usernames are not secret: every signed-in user can list them (they feed
   the share pickers). Choose a password that would hold up even if the
-  username is known.
+  username is known. Signing in with an unknown username fails with the
+  same message, after the same password-hashing work, as a wrong password,
+  so the login form alone does not confirm which usernames exist.
 - The API token remains one shared secret; rotate it by changing
   `$TIDECOMB_TOKEN` and restarting. Sessions opened *with the token* survive
   rotation until they expire or their rows are deleted from the
