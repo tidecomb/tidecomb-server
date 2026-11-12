@@ -199,7 +199,10 @@ tidecomb search --library clips --path Vacation --limit 20 --offset 20
 
 ## Finding duplicates
 
-Two tools, because there are two different problems.
+Two tools, because there are two different problems. Exact copies are cheap to
+find because the index already knows every file's content signature. Re-encoded
+or resized copies are the ones that quietly eat the most disk, and they are
+only found by looking at what the files actually contain.
 
 **Exact duplicates** — byte-identical copies — are found from the index alone,
 with no file reads, by grouping on each file's stored content signature. In

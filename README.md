@@ -44,6 +44,15 @@ What that buys you in practice:
   writes them directly, in `.mp4`, `.m4a` and `.m4b`.
 - **Chapter editing**, with a player and timeline. Drop a chapter at the
   playhead, remux with `-c copy` — no re-encode.
+- **Duplicate and near-duplicate cleanup, built in.** *Identical* copies are
+  found from the index alone, with no file reads, so the answer is instant even
+  on a large library. *Similar* media — the same photo resized, a video
+  re-encoded at a lower bitrate, a song ripped twice — shares no bytes, so it is
+  found by perceptual hashing through the optional
+  [Czkawka](https://github.com/qarmin/czkawka) helper. Either way you review
+  the groups in the dashboard and move, organize or delete the extras. Plex and
+  Jellyfin have nothing like it; it is a separate tool you run by hand.
+  See [Finding duplicates](docs/user/usage.md#finding-duplicates).
 - **Subtitle playback and editing.** Text-based tracks (SRT, MP4 `mov_text`,
   ASS) show up with a CC toggle, edit line-by-line or as raw SRT, and tracks
   can be deleted outright — restricted to the MP4-family write path (`.mp4`,
