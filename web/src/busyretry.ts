@@ -25,8 +25,34 @@ const MAX_RETRIES = 4;
 const MAX_WAIT_MS = 10_000;
 const DEFAULT_WAIT_S = 2;
 
-function withRetry(src: string, attempt: number): string {
+export function withRetry(src: string, attempt: number): string {
   return `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}`;
+}
+
+// probeBusy asks the server why an image at src failed to load: how long to
+// wait before reloading it (ms, capped and jittered) when the server was
+// busy (503 with Retry-After), 0 when it loads now, or null when the
+// failure is permanent and waiting will not help. A network failure, or
+// signal aborting the probe, is null too.
+export async function probeBusy(src: string, signal?: AbortSignal): Promise<number | null> {
+  let waitMs: number | null = null;
+  try {
+    const res = await fetch(src, { credentials: "same-origin", signal });
+    const retryAfter = res.headers.get("Retry-After");
+    if (res.status === 503 && retryAfter !== null) {
+      // A 503 without Retry-After means "a tool is not installed" —
+      // waiting will not fix it, so it falls through to giving up.
+      const s = Number(retryAfter);
+      waitMs = Math.min((s > 0 ? s : DEFAULT_WAIT_S) * 1000, MAX_WAIT_MS);
+    } else if (res.ok) {
+      waitMs = 0;
+    }
+    // Only the status was wanted; don't download the image twice.
+    res.body?.cancel().catch(() => {});
+  } catch {
+    // Network failure or aborted: treat as permanent, as an <img> error always was.
+  }
+  return waitMs === null ? null : waitMs * (0.75 + Math.random() * 0.5);
 }
 
 // enabled=false makes onError plain onGiveUp: for images whose failures
@@ -54,32 +80,15 @@ export function useBusyRetry(
       giveUp.current();
       return;
     }
-    let waitMs: number | null = null;
-    try {
-      const res = await fetch(forSrc, { credentials: "same-origin" });
-      const retryAfter = res.headers.get("Retry-After");
-      if (res.status === 503 && retryAfter !== null) {
-        // A 503 without Retry-After means "a tool is not installed" —
-        // waiting will not fix it, so it falls through to giving up.
-        const s = Number(retryAfter);
-        waitMs = Math.min((s > 0 ? s : DEFAULT_WAIT_S) * 1000, MAX_WAIT_MS);
-      } else if (res.ok) {
-        waitMs = 0;
-      }
-      // Only the status was wanted; don't download the image twice.
-      res.body?.cancel().catch(() => {});
-    } catch {
-      // Network failure: treat as permanent, as an <img> error always was.
-    }
+    const waitMs = await probeBusy(forSrc);
     if (live.current !== forSrc) return; // moved on to another image
     if (waitMs === null) {
       giveUp.current();
       return;
     }
-    const jittered = waitMs * (0.75 + Math.random() * 0.5);
     timer.current = window.setTimeout(
       () => setState({ for: forSrc, attempt: attempt + 1 }),
-      jittered,
+      waitMs,
     );
   }, [src, attempt, enabled]);
 
