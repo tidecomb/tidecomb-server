@@ -47,7 +47,8 @@ func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if !lib.HoverPreviewEnabled() || fileKind(rec, lib) != config.MediaTypeVideo || rec.Duration == nil {
+	if !lib.HoverPreviewEnabled() || fileKind(rec, lib) != config.MediaTypeVideo || rec.Duration == nil ||
+		noVideoStream(rec) {
 		jsonError(w, http.StatusNotFound, "no hover-preview frame for this file")
 		return
 	}

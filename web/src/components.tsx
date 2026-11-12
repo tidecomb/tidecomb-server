@@ -1654,8 +1654,11 @@ function MediaGridTile({
   // kindsForType), so isVideo alone already rules them out here — the
   // server-side resolver's photo/audio force-off (stage 1) has nothing
   // left to do on this path.
+  // A video-kind file the scan found no video stream in (an audio-only
+  // .mkv, say) has no frames to sample; the server answers 404 for them.
+  const noVideoStream = file.duration !== undefined && !file.video_codec;
   const hover =
-    isVideo && lib?.hover_preview
+    isVideo && lib?.hover_preview && !noVideoStream
       ? {
           frameCount: hoverPreviewFrameCount(lib.hover_preview_frames),
           intervalMs: hoverPreviewIntervalMs(lib.hover_preview_interval_ms),

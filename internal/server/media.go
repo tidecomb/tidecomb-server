@@ -636,6 +636,12 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 			coverStreamIndex = nil
 		}
 	}
+	if mediaKind == config.MediaTypeVideo && noVideoStream(rec) && coverStreamIndex == nil {
+		// Nothing to draw: running ffmpeg would only fail, and that failure
+		// used to surface as a 500 for every tile and hover frame.
+		jsonError(w, http.StatusNotFound, "this file has no video stream or cover picture")
+		return
+	}
 	afterFileByID := time.Now()
 	abs, err := s.absPath(r.Context(), rec)
 	if err != nil {
@@ -1039,4 +1045,14 @@ func ffmpegFrame(src, dst string, t float64, maxEdge int) error {
 		return fmt.Errorf("ffmpeg: %v: %s", err, out)
 	}
 	return nil
+}
+
+// noVideoStream reports a video-kind file whose scan found no video stream:
+// a container (often .mkv) holding only audio. Only once metadata has been
+// extracted, which Duration marks: a file still pending has no codec
+// recorded yet either, and must still be tried. Such a file has nothing to
+// render a frame from, so a poster is possible only from an embedded cover
+// (serveImage checks CoverStream separately) and a hover slideshow never.
+func noVideoStream(rec *search.Result) bool {
+	return rec.Duration != nil && rec.VideoCodec == nil
 }
