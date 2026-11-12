@@ -26,7 +26,7 @@ func TestLoginUnknownUserDoesBcryptWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	var burned []string
-	srv.checkMissingUser = func(pw string) { burned = append(burned, pw) }
+	srv.checkMissingUser = func(pw string, _ int) { burned = append(burned, pw) }
 
 	login := func(user, pw string) (int, string) {
 		t.Helper()

@@ -21,6 +21,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/discovery"
 	"github.com/tidecomb/tidecomb-server/internal/nice"
+	"github.com/tidecomb/tidecomb-server/internal/passwords"
 	"github.com/tidecomb/tidecomb-server/internal/server"
 	"github.com/tidecomb/tidecomb-server/internal/telemetry"
 	"github.com/tidecomb/tidecomb-server/web"
@@ -45,6 +46,7 @@ var (
 	serveLogFile             string
 	serveTrustedProxies      string
 	serveSecureCookies       bool
+	servePasswordPolicy      string
 )
 
 // shutdownGrace bounds how long in-flight requests get to finish once a signal
@@ -112,6 +114,10 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 		if err != nil {
 			return err
 		}
+		passwordFloor, err := passwordFloorOption()
+		if err != nil {
+			return err
+		}
 		transcodeW, transcodeH, err := transcodeCeiling(serveTranscodeMaxHeight)
 		if err != nil {
 			return err
@@ -164,7 +170,7 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 			}
 		}
 		if user, pass := os.Getenv("TIDECOMB_ADMIN_USER"), os.Getenv("TIDECOMB_ADMIN_PASSWORD"); user != "" && pass != "" {
-			created, err := server.EnsureAdmin(ctx, store, user, pass)
+			created, err := server.EnsureAdmin(ctx, store, user, pass, passwordFloor)
 			if err != nil {
 				return fmt.Errorf("seeding admin user: %w", err)
 			}
@@ -221,6 +227,9 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 			Transcode:      transcode,
 			TrustedProxies: trusted,
 			SecureCookies:  secureCookies,
+
+			PasswordPolicy:   passwordFloor,
+			NetworkReachable: !loopbackAddr(serveAddr),
 		})
 		// Registered after openStore's `defer store.Close()`, so LIFO stops
 		// background work *first*. The reverse order lets a scheduled scan
@@ -473,7 +482,27 @@ func init() {
 		"always mark the session cookie Secure (also $TIDECOMB_SECURE_COOKIES). Only when "+
 			"every client reaches the server over HTTPS: browsers drop a Secure cookie on "+
 			"plain HTTP. Not needed when a trusted proxy sends X-Forwarded-Proto")
+	serveCmd.Flags().StringVar(&servePasswordPolicy, "password-policy",
+		envStr("TIDECOMB_PASSWORD_POLICY", ""),
+		"the weakest password policy allowed: home (8 characters), standard (12) or exposed (14) "+
+			"(also $TIDECOMB_PASSWORD_POLICY; default home). Every policy also refuses common "+
+			"passwords and the username. Settings > Server can choose a stricter policy, never a "+
+			"weaker one. Applies to passwords set from now on, including the "+
+			"$TIDECOMB_ADMIN_PASSWORD seed, which stops startup if it falls short")
 	rootCmd.AddCommand(serveCmd)
+}
+
+// passwordFloorOption resolves --password-policy. Like proxyOptions, a value
+// that does not parse stops the server rather than running weaker than asked.
+func passwordFloorOption() (passwords.Policy, error) {
+	if servePasswordPolicy == "" {
+		return passwords.Default, nil
+	}
+	p, err := passwords.Parse(servePasswordPolicy)
+	if err != nil {
+		return "", fmt.Errorf("--password-policy / $TIDECOMB_PASSWORD_POLICY: %w", err)
+	}
+	return p, nil
 }
 
 // proxyOptions resolves --trusted-proxies and --secure-cookies (and their

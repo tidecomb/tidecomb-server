@@ -9,6 +9,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/hls"
+	"github.com/tidecomb/tidecomb-server/internal/passwords"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 	"github.com/tidecomb/tidecomb-server/internal/telemetry"
@@ -68,6 +69,13 @@ type PublicSettings struct {
 	// page and the Apple client only display it.
 	JobHistoryEnabled bool `json:"job_history_enabled"`
 	JobHistoryDays    int  `json:"job_history_days"`
+
+	// PasswordPolicy is the policy in force (home, standard or exposed; see
+	// internal/passwords), and PasswordMinLength its minimum, so a form that
+	// sets a password can say what it needs before the server refuses one.
+	// Public because every account can change its own password.
+	PasswordPolicy    string `json:"password_policy"`
+	PasswordMinLength int    `json:"password_min_length"`
 }
 
 // OperationalSettings is the admin-only part of settingsView: how this
@@ -134,6 +142,18 @@ type OperationalSettings struct {
 	// separately, on server-info (serverInfo.HoverCache), since that is a
 	// measurement rather than a preference.
 	HoverCacheMaxBytes int64 `json:"hover_cache_max_bytes"`
+
+	// PasswordPolicyFloor is --password-policy, the weakest policy the admin
+	// may choose; PasswordPolicyStored is the admin's own choice, empty when
+	// following the flag. The policy in force (PublicSettings.PasswordPolicy)
+	// is the stricter of the two: the transcode Mode/Available/Stored idiom,
+	// with the flag as a floor instead of a ceiling.
+	PasswordPolicyFloor  string `json:"password_policy_floor"`
+	PasswordPolicyStored string `json:"password_policy_stored"`
+	// NetworkReachable is true when the server listens beyond loopback, so
+	// the Server page can suggest a stricter policy than home. A hint, never
+	// a gate.
+	NetworkReachable bool `json:"network_reachable"`
 }
 
 // transcodeSettings is the transcode fallback's policy and current load.
@@ -194,6 +214,12 @@ type settingsPatch struct {
 	// maintenance hour. JobHistoryDays must be 1..db.MaxJobHistoryDays.
 	JobHistoryEnabled *bool `json:"job_history_enabled"`
 	JobHistoryDays    *int  `json:"job_history_days"`
+	// PasswordPolicy sets the admin's password policy: home, standard or
+	// exposed, or "" to follow --password-policy again. A policy weaker than
+	// the flag is refused rather than stored, since it could never apply.
+	// Existing passwords and sessions are untouched; new passwords must
+	// meet it, and each account's hash moves to its cost at the next login.
+	PasswordPolicy *string `json:"password_policy"`
 }
 
 // protection resolves the tag-write protection for this request. Every write
@@ -228,6 +254,10 @@ func (s *Server) settingsDoc(ctx context.Context, admin bool) (settingsView, err
 		return settingsView{}, err
 	}
 	historyEnabled, historyDays := s.store.JobHistoryRetention(ctx)
+	policy, err := s.passwordPolicy(ctx)
+	if err != nil {
+		return settingsView{}, err
+	}
 	v := settingsView{PublicSettings: PublicSettings{
 		AlwaysCopyTagWrites:    s.store.AlwaysCopyTagWrites(ctx),
 		BackfillDateFromMtime:  s.store.BackfillDateFromMtime(ctx),
@@ -235,6 +265,8 @@ func (s *Server) settingsDoc(ctx context.Context, admin bool) (settingsView, err
 		DefaultEncodingProfile: defaultProfile,
 		JobHistoryEnabled:      historyEnabled,
 		JobHistoryDays:         historyDays,
+		PasswordPolicy:         string(policy),
+		PasswordMinLength:      policy.MinLength(),
 	}}
 	if !admin {
 		return v, nil
@@ -244,6 +276,10 @@ func (s *Server) settingsDoc(ctx context.Context, admin bool) (settingsView, err
 		return settingsView{}, err
 	}
 	active, announceErr := s.announceStatus()
+	storedPolicy, err := s.store.PasswordPolicy(ctx)
+	if err != nil {
+		return settingsView{}, err
+	}
 	v.OperationalSettings = &OperationalSettings{
 		LogLevel:           stored,
 		LogLevelEffective:  telemetry.Level().String(),
@@ -257,6 +293,10 @@ func (s *Server) settingsDoc(ctx context.Context, admin bool) (settingsView, err
 		AnnounceError:      announceErr,
 		Transcode:          s.transcodeSettings(ctx),
 		HoverCacheMaxBytes: s.store.HoverCacheMaxBytes(ctx),
+
+		PasswordPolicyFloor:  string(passwords.Stricter(s.passwordFloor, passwords.Default)),
+		PasswordPolicyStored: storedPolicy,
+		NetworkReachable:     s.networkReachable,
 	}
 	return v, nil
 }
@@ -275,6 +315,29 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	if patch.JobHistoryDays != nil && (*patch.JobHistoryDays < 1 || *patch.JobHistoryDays > db.MaxJobHistoryDays) {
 		jsonError(w, http.StatusBadRequest, fmt.Sprintf("job_history_days must be between 1 and %d", db.MaxJobHistoryDays))
 		return
+	}
+	var newPolicy string
+	if patch.PasswordPolicy != nil && *patch.PasswordPolicy != "" {
+		p, err := passwords.Parse(*patch.PasswordPolicy)
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if floor := passwords.Stricter(s.passwordFloor, passwords.Default); !p.AtLeast(floor) {
+			jsonError(w, http.StatusBadRequest, fmt.Sprintf(
+				"password policy %s is weaker than this server's minimum, %s (--password-policy)", p, floor))
+			return
+		}
+		newPolicy = string(p)
+	}
+	if patch.PasswordPolicy != nil {
+		if err := s.store.SetPasswordPolicy(r.Context(), newPolicy); err != nil {
+			s.internalError(w, err)
+			return
+		}
+		// Make the unknown-user dummy hash for the new cost now, so the
+		// first miss under it does not take twice as long as a real login.
+		db.CheckPasswordForMissingUser("", s.loginCost(r.Context()))
 	}
 	if patch.AlwaysCopyTagWrites != nil {
 		if err := s.store.SetAlwaysCopyTagWrites(r.Context(), *patch.AlwaysCopyTagWrites); err != nil {

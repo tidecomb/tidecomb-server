@@ -27,6 +27,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/discovery"
 	"github.com/tidecomb/tidecomb-server/internal/metrics"
+	"github.com/tidecomb/tidecomb-server/internal/passwords"
 	"github.com/tidecomb/tidecomb-server/internal/search"
 	"github.com/tidecomb/tidecomb-server/internal/similarreport"
 	"github.com/tidecomb/tidecomb-server/internal/telemetry"
@@ -82,6 +83,12 @@ type Options struct {
 	// (--secure-cookies), for when every client reaches the server over
 	// HTTPS but the proxy does not send X-Forwarded-Proto.
 	SecureCookies bool
+	// PasswordPolicy is the --password-policy floor: the weakest policy the
+	// admin may choose. Empty means passwords.Default. See passwordpolicy.go.
+	PasswordPolicy passwords.Policy
+	// NetworkReachable is true when the server listens beyond loopback, for
+	// the Settings hint that a home policy may be too weak. A hint only.
+	NetworkReachable bool
 }
 
 // TranscodeOptions is what a deployment permits the transcode fallback to
@@ -140,10 +147,14 @@ type Server struct {
 	static       fs.FS
 	hasUsers     atomic.Bool // any user accounts exist (auth required even without a token)
 	loginLimiter *loginLimiter
-	// checkMissingUser burns a bcrypt compare when the login username does
-	// not exist, so the miss is as slow as a wrong password. A field so a
-	// test can see it ran; db.CheckPasswordForMissingUser otherwise.
-	checkMissingUser func(password string)
+	// checkMissingUser burns a bcrypt compare at the given cost when the
+	// login username does not exist, so the miss is as slow as a wrong
+	// password. A field so a test can see it ran;
+	// db.CheckPasswordForMissingUser otherwise.
+	checkMissingUser func(password string, cost int)
+	// passwordFloor and networkReachable: see Options.
+	passwordFloor    passwords.Policy
+	networkReachable bool
 	// trustedProxies and secureCookies: see Options and clientip.go.
 	trustedProxies trustedProxies
 	secureCookies  bool
@@ -413,7 +424,7 @@ func New(o Options) (http.Handler, io.Closer) {
 	s, h := newServer(o)
 	// Make the dummy hash now, not on the first unknown username, whose
 	// login would otherwise take twice as long as any other.
-	db.CheckPasswordForMissingUser("")
+	db.CheckPasswordForMissingUser("", s.loginCost(context.Background()))
 	s.startMaintenance()
 	return h, s
 }
@@ -469,6 +480,8 @@ func newServer(o Options) (*Server, http.Handler) {
 		static:           o.Static,
 		loginLimiter:     newLoginLimiter(),
 		checkMissingUser: db.CheckPasswordForMissingUser,
+		passwordFloor:    o.PasswordPolicy,
+		networkReachable: o.NetworkReachable,
 		trustedProxies:   o.TrustedProxies,
 		secureCookies:    o.SecureCookies,
 		scans:            newScanner(),

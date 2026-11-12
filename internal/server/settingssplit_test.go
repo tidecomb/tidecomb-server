@@ -13,8 +13,8 @@ import (
 // for presence, not value: absent is the contract, not zero.
 func TestSettingsSplitByRole(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
 
 	keys := func(w *httptest.ResponseRecorder) map[string]json.RawMessage {
 		t.Helper()
@@ -28,10 +28,12 @@ func TestSettingsSplitByRole(t *testing.T) {
 		return m
 	}
 	public := []string{"server_name", "always_copy_tag_writes", "backfill_date_from_mtime",
-		"default_encoding_profile", "job_history_enabled", "job_history_days"}
+		"default_encoding_profile", "job_history_enabled", "job_history_days",
+		"password_policy", "password_min_length"}
 	operational := []string{"log_level", "log_level_effective", "log_file",
 		"metrics_enabled", "metrics_available", "announce_enabled", "announce_available",
-		"announce_external", "announce_active", "transcode", "hover_cache_max_bytes"}
+		"announce_external", "announce_active", "transcode", "hover_cache_max_bytes",
+		"password_policy_floor", "password_policy_stored", "network_reachable"}
 
 	v := keys(jsonReq(t, h, "GET", "/api/settings", "", viewer))
 	for _, k := range public {
