@@ -146,8 +146,8 @@ func TestSetDateSummaryKeepsDateThatDoesNotMatchMtime(t *testing.T) {
 func TestSetDateForbidden(t *testing.T) {
 	h, _, _, ids := setDateServer(t)
 
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"music":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"music":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 
 	body := `{"selector":{"ids":["` + ids["a"] + `"]}}`
 	w := jsonReq(t, h, "POST", "/api/files/setdate", body, cookie)

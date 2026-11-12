@@ -80,8 +80,8 @@ func importFixture(t *testing.T) (*Server, http.Handler) {
 func TestCollectionImportMatchLadder(t *testing.T) {
 	srv, h := importFixture(t)
 	_ = srv
-	createUser(t, h, `{"username":"full","password":"password1","roles":{"clips":"admin","videos":"admin"}}`)
-	full := login(t, h, "full", "password1")
+	createUser(t, h, `{"username":"full","password":"passphrase1","roles":{"clips":"admin","videos":"admin"}}`)
+	full := login(t, h, "full", "passphrase1")
 
 	items := []collectionExportItem{
 		{Library: "clips", Path: "X/csig-owner.mp4", Size: 50, Csig: "CSIG1"},                   // rung 1
@@ -159,8 +159,8 @@ func TestCollectionImportMatchLadder(t *testing.T) {
 // matched or even listed as an ambiguous candidate.
 func TestCollectionImportMatchRespectsLibraryAccess(t *testing.T) {
 	_, h := importFixture(t)
-	createUser(t, h, `{"username":"restricted","password":"password1","roles":{"clips":"admin"}}`)
-	restricted := login(t, h, "restricted", "password1")
+	createUser(t, h, `{"username":"restricted","password":"passphrase1","roles":{"clips":"admin"}}`)
+	restricted := login(t, h, "restricted", "passphrase1")
 
 	// Same csig as the "secret" file seeded in videos (unreadable), same
 	// path/library mismatch so rung 1/3 can't short-circuit it either.
@@ -186,8 +186,8 @@ func TestCollectionImportMatchRespectsLibraryAccess(t *testing.T) {
 
 func TestCollectionImportMatchValidation(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	if w := jsonReq(t, h, "POST", "/api/collections/import/match", `{"items":[]}`, u1); w.Code != http.StatusBadRequest {
 		t.Errorf("empty items: got %d, want 400", w.Code)

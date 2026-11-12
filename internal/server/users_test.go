@@ -76,8 +76,8 @@ func login(t *testing.T, h http.Handler, username, password string) *http.Cookie
 
 func TestUserLoginAndRoles(t *testing.T) {
 	h, _, alphaID := testServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	createUser(t, h, `{"username":"outsider","password":"password1"}`)
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	createUser(t, h, `{"username":"outsider","password":"passphrase1"}`)
 
 	// Wrong password → 401.
 	if w := jsonReq(t, h, "POST", "/api/login",
@@ -85,8 +85,8 @@ func TestUserLoginAndRoles(t *testing.T) {
 		t.Errorf("bad password login: got %d, want 401", w.Code)
 	}
 
-	viewer := login(t, h, "viewer1", "password1")
-	outsider := login(t, h, "outsider", "password1")
+	viewer := login(t, h, "viewer1", "passphrase1")
+	outsider := login(t, h, "outsider", "passphrase1")
 
 	// Session reports identity and roles.
 	var sess struct {
@@ -146,20 +146,20 @@ func TestUserLoginAndRoles(t *testing.T) {
 
 func TestUserAdminCRUD(t *testing.T) {
 	h, _, _ := testServer(t)
-	adminID := createUser(t, h, `{"username":"boss","password":"password1","admin":true}`)
-	userID := createUser(t, h, `{"username":"worker","password":"password1","roles":{"clips":"admin"}}`)
+	adminID := createUser(t, h, `{"username":"boss","password":"passphrase1","admin":true}`)
+	userID := createUser(t, h, `{"username":"worker","password":"passphrase1","roles":{"clips":"admin"}}`)
 
 	// Duplicate username → 409.
 	if w := adminReq(t, h, "POST", "/api/users",
-		`{"username":"boss","password":"password1"}`); w.Code != http.StatusConflict {
+		`{"username":"boss","password":"passphrase1"}`); w.Code != http.StatusConflict {
 		t.Errorf("duplicate user: got %d, want 409", w.Code)
 	}
 	// Bad inputs → 400.
 	for _, body := range []string{
-		`{"username":"bad name!","password":"password1"}`,
+		`{"username":"bad name!","password":"passphrase1"}`,
 		`{"username":"ok","password":"short"}`,
-		`{"username":"ok2","password":"password1","roles":{"nope":"viewer"}}`,
-		`{"username":"ok3","password":"password1","roles":{"clips":"owner"}}`,
+		`{"username":"ok2","password":"passphrase1","roles":{"nope":"viewer"}}`,
+		`{"username":"ok3","password":"passphrase1","roles":{"clips":"owner"}}`,
 	} {
 		if w := adminReq(t, h, "POST", "/api/users", body); w.Code != http.StatusBadRequest {
 			t.Errorf("create %s: got %d, want 400", body, w.Code)
@@ -167,7 +167,7 @@ func TestUserAdminCRUD(t *testing.T) {
 	}
 
 	// A user admin can sign in and manage users.
-	boss := login(t, h, "boss", "password1")
+	boss := login(t, h, "boss", "passphrase1")
 	var users []userView
 	json.Unmarshal(jsonReq(t, h, "GET", "/api/users", "", boss).Body.Bytes(), &users)
 	if len(users) != 2 {
@@ -188,31 +188,31 @@ func TestUserAdminCRUD(t *testing.T) {
 	}
 
 	// Password reset revokes the user's sessions.
-	worker := login(t, h, "worker", "password1")
+	worker := login(t, h, "worker", "passphrase1")
 	if w := jsonReq(t, h, "PATCH", "/api/users/"+userID,
-		`{"password":"password2"}`, boss); w.Code != http.StatusOK {
+		`{"password":"passphrase2"}`, boss); w.Code != http.StatusOK {
 		t.Fatalf("reset password: %d %s", w.Code, w.Body)
 	}
 	if w := jsonReq(t, h, "GET", "/api/session", "", worker); w.Code != http.StatusUnauthorized {
 		t.Errorf("session after password reset: got %d, want 401", w.Code)
 	}
-	login(t, h, "worker", "password2")
+	login(t, h, "worker", "passphrase2")
 
 	// Delete a user; their login stops working.
 	if w := jsonReq(t, h, "DELETE", "/api/users/"+userID, "", boss); w.Code != http.StatusOK {
 		t.Fatalf("delete user: %d %s", w.Code, w.Body)
 	}
 	if w := jsonReq(t, h, "POST", "/api/login",
-		`{"username":"worker","password":"password2"}`, nil); w.Code != http.StatusUnauthorized {
+		`{"username":"worker","password":"passphrase2"}`, nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("deleted user login: got %d, want 401", w.Code)
 	}
 }
 
 func TestImpersonation(t *testing.T) {
 	h, _, _ := testServer(t)
-	adminID := createUser(t, h, `{"username":"boss","password":"password1","admin":true}`)
-	viewerID := createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	boss := login(t, h, "boss", "password1")
+	adminID := createUser(t, h, `{"username":"boss","password":"passphrase1","admin":true}`)
+	viewerID := createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	boss := login(t, h, "boss", "passphrase1")
 
 	// Impersonating yourself is rejected.
 	if w := jsonReq(t, h, "POST", "/api/users/"+adminID+"/impersonate", "", boss); w.Code != http.StatusBadRequest {
@@ -262,7 +262,7 @@ func TestImpersonation(t *testing.T) {
 	}
 
 	// A non-admin cannot impersonate.
-	viewer := login(t, h, "viewer1", "password1")
+	viewer := login(t, h, "viewer1", "passphrase1")
 	if w := jsonReq(t, h, "POST", "/api/users/"+adminID+"/impersonate", "", viewer); w.Code != http.StatusForbidden {
 		t.Errorf("viewer impersonating: got %d, want 403", w.Code)
 	}
@@ -290,22 +290,22 @@ func TestImpersonation(t *testing.T) {
 
 func TestSelfPasswordChangeAndLogout(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"solo","password":"password1","roles":{"clips":"viewer"}}`)
-	solo := login(t, h, "solo", "password1")
+	createUser(t, h, `{"username":"solo","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	solo := login(t, h, "solo", "passphrase1")
 
 	// Wrong current password → 401; token sessions have no account.
 	if w := jsonReq(t, h, "POST", "/api/users/me/password",
-		`{"current":"wrong","new":"password2"}`, solo); w.Code != http.StatusUnauthorized {
+		`{"current":"wrong","new":"passphrase2"}`, solo); w.Code != http.StatusUnauthorized {
 		t.Errorf("wrong current password: got %d, want 401", w.Code)
 	}
 	if w := adminReq(t, h, "POST", "/api/users/me/password",
-		`{"current":"x","new":"password2"}`); w.Code != http.StatusBadRequest {
+		`{"current":"x","new":"passphrase2"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("token self-password: got %d, want 400", w.Code)
 	}
 
-	other := login(t, h, "solo", "password1") // second session
+	other := login(t, h, "solo", "passphrase1") // second session
 	if w := jsonReq(t, h, "POST", "/api/users/me/password",
-		`{"current":"password1","new":"password2"}`, solo); w.Code != http.StatusOK {
+		`{"current":"passphrase1","new":"passphrase2"}`, solo); w.Code != http.StatusOK {
 		t.Fatalf("change password: %d %s", w.Code, w.Body)
 	}
 	// The changing session survives; the other one is revoked.
@@ -327,8 +327,8 @@ func TestSelfPasswordChangeAndLogout(t *testing.T) {
 
 func TestUserDirectory(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
 
 	// Any authenticated user can list the directory (id+username only).
 	w := jsonReq(t, h, "GET", "/api/users/directory", "", viewer)

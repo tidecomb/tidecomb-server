@@ -296,8 +296,8 @@ func TestMoveWrongKind(t *testing.T) {
 
 func TestMoveForbidden(t *testing.T) {
 	h, _, libPath, id := photoLibServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"photos":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"photos":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 
 	body := `{"selector":{"ids":["` + id + `"]},"dest_dir":"2026"}`
 	w := jsonReq(t, h, "POST", "/api/files/move", body, cookie)
@@ -393,8 +393,8 @@ func TestMoveForbiddenToLibrary(t *testing.T) {
 	}
 	h := newMoveServer(t, s)
 	// A user who can write the source but only read the destination.
-	createUser(t, h, `{"username":"u2","password":"password2","roles":{"photos":"admin","photos2":"viewer"}}`)
-	cookie := login(t, h, "u2", "password2")
+	createUser(t, h, `{"username":"u2","password":"passphrase2","roles":{"photos":"admin","photos2":"viewer"}}`)
+	cookie := login(t, h, "u2", "passphrase2")
 
 	body := `{"selector":{"ids":["` + a.ID + `"]},"dest_dir":"2026","to_library":"photos2"}`
 	w := jsonReq(t, h, "POST", "/api/files/move", body, cookie)

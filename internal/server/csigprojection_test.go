@@ -44,8 +44,8 @@ func csigOf(t *testing.T, w interface{ Bytes() []byte }) map[string]any {
 func TestSearchEnvelopeCarriesCsig(t *testing.T) {
 	srv, h, _, alphaID := newTestServer(t)
 	ctx := context.Background()
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	const sig = "0123456789abcdef0123456789abcdef"
 	r5 := 5

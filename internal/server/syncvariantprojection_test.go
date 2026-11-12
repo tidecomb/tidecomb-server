@@ -38,8 +38,8 @@ func variantOf(t *testing.T, w interface{ Bytes() []byte }) map[string]map[strin
 func TestCollectionItemsProjectVariant(t *testing.T) {
 	srv, h, _, _ := newTestServer(t)
 	ctx := context.Background()
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	hi := db.File{ID: db.NewID(), Library: "clips", Path: "hi.flac", Type: "audio",
 		Size: 32_000_000, Mtime: 1, LastSeen: 1, Title: "High bitrate",

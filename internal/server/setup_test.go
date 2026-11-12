@@ -153,8 +153,8 @@ func TestSetupRequiresAdmin(t *testing.T) {
 	if w := request(t, h, "GET", "/api/setup", ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated: got %d, want 401", w.Code)
 	}
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 	if w := jsonReq(t, h, "GET", "/api/setup", "", cookie); w.Code != http.StatusForbidden {
 		t.Errorf("non-admin: got %d, want 403", w.Code)
 	}
@@ -587,8 +587,8 @@ func TestSetupWriteRoutesRequireAdmin(t *testing.T) {
 		Enables: "a capability", AssetFile: "test-model.bin",
 	})
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"viewer2","password":"password2","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer2", "password2")
+	createUser(t, h, `{"username":"viewer2","password":"passphrase2","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer2", "passphrase2")
 
 	for _, tc := range []struct{ method, path, body string }{
 		{"PATCH", "/api/setup", `{"downloads_enabled":true}`},

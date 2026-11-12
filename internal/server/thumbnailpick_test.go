@@ -120,8 +120,8 @@ func TestThumbnailPickChangesCoverAndReplaces(t *testing.T) {
 // other edit endpoint has: a viewer role can read but not write.
 func TestThumbnailPickForbiddenWithoutWriteAccess(t *testing.T) {
 	h, _, id := testServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
 
 	w := jsonReq(t, h, "PUT", "/api/files/"+id+"/thumbnail", `{"time":1}`, viewer)
 	if w.Code != http.StatusForbidden {
@@ -313,8 +313,8 @@ func TestThumbnailPreviewDoesNotRequireAWritableMount(t *testing.T) {
 // ffmpeg work on the caller's behalf), not a public read.
 func TestThumbnailPreviewForbiddenWithoutWriteAccess(t *testing.T) {
 	h, _, id := testServer(t)
-	createUser(t, h, `{"username":"viewer2","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer2", "password1")
+	createUser(t, h, `{"username":"viewer2","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer2", "passphrase1")
 
 	w := jsonReq(t, h, "GET", "/api/files/"+id+"/thumbnail/preview?t=1", "", viewer)
 	if w.Code != http.StatusForbidden {

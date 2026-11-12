@@ -177,8 +177,8 @@ func TestLibraryUpdateEmbedDefaultThumbnail(t *testing.T) {
 
 func TestLibraryMutationsAdminOnly(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
 
 	body := libCreateBody(t, "music")
 	if w := jsonReq(t, h, "POST", "/api/libraries", body, viewer); w.Code != http.StatusForbidden {
@@ -315,8 +315,8 @@ func TestLibraryDeleteBlockedDuringScan(t *testing.T) {
 
 func TestLibraryScanForbiddenForViewer(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
 	if w := jsonReq(t, h, "POST", "/api/libraries/clips/scan", "", viewer); w.Code != http.StatusForbidden {
 		t.Errorf("viewer scan: got %d, want 403", w.Code)
 	}

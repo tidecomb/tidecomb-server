@@ -51,8 +51,8 @@ func injectRunning(srv *Server, libs []string) func() (encode, transcribe bool) 
 func TestLegacyJobsHiddenFromViewerOfAnotherLibrary(t *testing.T) {
 	srv, h, _, _ := newTestServer(t)
 	addOtherLibrary(t, srv)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
 	cancelled := injectRunning(srv, []string{"other"})
 
 	for _, path := range []string{"/api/files/encode", "/api/files/convert", "/api/files/transcribe"} {
@@ -81,10 +81,10 @@ func TestLegacyJobsHiddenFromViewerOfAnotherLibrary(t *testing.T) {
 
 func TestLegacyJobsViewerCannotCancelWriterCan(t *testing.T) {
 	srv, h, _, _ := newTestServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	createUser(t, h, `{"username":"libadmin","password":"password1","roles":{"clips":"admin"}}`)
-	viewer := login(t, h, "viewer1", "password1")
-	libAdmin := login(t, h, "libadmin", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	createUser(t, h, `{"username":"libadmin","password":"passphrase1","roles":{"clips":"admin"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
+	libAdmin := login(t, h, "libadmin", "passphrase1")
 	cancelled := injectRunning(srv, []string{"clips"})
 
 	// Visible to a reader of the library...

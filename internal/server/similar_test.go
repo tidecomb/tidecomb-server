@@ -264,10 +264,10 @@ func TestSimilarCrossLibraryMoveDropsOut(t *testing.T) {
 func TestSimilarHiddenLibrary(t *testing.T) {
 	f := newSimilarFixture(t)
 	f.save(t, "admin")
-	createUser(t, f.h, `{"username":"viewer1","password":"password1","roles":{"pics":"viewer"}}`)
-	createUser(t, f.h, `{"username":"outsider","password":"password1"}`)
+	createUser(t, f.h, `{"username":"viewer1","password":"passphrase1","roles":{"pics":"viewer"}}`)
+	createUser(t, f.h, `{"username":"outsider","password":"passphrase1"}`)
 
-	got := getSimilar(t, f.h, "photo", login(t, f.h, "viewer1", "password1"))
+	got := getSimilar(t, f.h, "photo", login(t, f.h, "viewer1", "passphrase1"))
 	if got.GroupCount != 2 || got.Hidden != 1 || got.Gone != 0 {
 		t.Fatalf("viewer: groups = %d, hidden = %d, gone = %d; want 2, 1, 0", got.GroupCount, got.Hidden, got.Gone)
 	}
@@ -281,7 +281,7 @@ func TestSimilarHiddenLibrary(t *testing.T) {
 
 	// No readable libraries at all must scope to nothing, never widen to
 	// everything.
-	got = getSimilar(t, f.h, "photo", login(t, f.h, "outsider", "password1"))
+	got = getSimilar(t, f.h, "photo", login(t, f.h, "outsider", "passphrase1"))
 	if got.GroupCount != 0 || got.FileCount != 0 || got.Hidden != 7 {
 		t.Fatalf("outsider: groups = %d, files = %d, hidden = %d; want 0, 0, 7", got.GroupCount, got.FileCount, got.Hidden)
 	}

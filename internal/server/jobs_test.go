@@ -397,9 +397,9 @@ func TestHandleJobLogRefusedWhileImpersonating(t *testing.T) {
 		t.Fatal("begin: slot busy")
 	}
 
-	createUser(t, h, `{"username":"boss","password":"password1","admin":true}`)
-	boss := login(t, h, "boss", "password1")
-	viewerID := createUser(t, h, `{"username":"viewer3","password":"password1","roles":{"clips":"viewer"}}`)
+	createUser(t, h, `{"username":"boss","password":"passphrase1","admin":true}`)
+	boss := login(t, h, "boss", "passphrase1")
+	viewerID := createUser(t, h, `{"username":"viewer3","password":"passphrase1","roles":{"clips":"viewer"}}`)
 	if w := jsonReq(t, h, "POST", "/api/users/"+viewerID+"/impersonate", "", boss); w.Code != http.StatusOK {
 		t.Fatalf("impersonate: %d %s", w.Code, w.Body)
 	}
@@ -583,8 +583,8 @@ func TestHandleJobCancelRequiresWriteAccess(t *testing.T) {
 		"h265", "128k", 28, 1, []string{"clips"}, jobActor{}); !ok {
 		t.Fatal("begin: slot busy")
 	}
-	createUser(t, h, `{"username":"viewer-cancel","password":"password9","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer-cancel", "password9")
+	createUser(t, h, `{"username":"viewer-cancel","password":"passphrase9","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer-cancel", "passphrase9")
 
 	w := jsonReq(t, h, "DELETE", "/api/jobs/encode:global", "", cookie)
 	if w.Code != http.StatusForbidden {
@@ -603,8 +603,8 @@ func TestHandleJobCancelInstallRequiresAdmin(t *testing.T) {
 	if _, _, ok := srv.installs.begin(context.Background(), "fake-component", 100, jobActor{}); !ok {
 		t.Fatal("begin: slot busy")
 	}
-	createUser(t, h, `{"username":"viewer-install","password":"password9","roles":{"clips":"admin"}}`)
-	cookie := login(t, h, "viewer-install", "password9")
+	createUser(t, h, `{"username":"viewer-install","password":"passphrase9","roles":{"clips":"admin"}}`)
+	cookie := login(t, h, "viewer-install", "passphrase9")
 
 	w := jsonReq(t, h, "DELETE", "/api/jobs/install:fake-component", "", cookie)
 	if w.Code != http.StatusForbidden {

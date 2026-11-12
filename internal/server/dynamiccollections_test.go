@@ -62,8 +62,8 @@ func resultIDs(t *testing.T, w interface{ Bytes() []byte }) []string {
 func TestDynamicCollectionResolvesItsQuery(t *testing.T) {
 	srv, h, _, alphaID := newTestServer(t)
 	ctx := context.Background()
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	// The fixture has two videos: Alpha (rating 5) and Beta (unrated).
 	w := jsonReq(t, h, "POST", "/api/collections",
@@ -127,8 +127,8 @@ func TestDynamicCollectionResolvesItsQuery(t *testing.T) {
 // reads this shape, so a divergence here is what would break them.
 func TestDynamicCollectionMatchesSearch(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	id := createColl(t, h, u1, dynBody("Everything", "video", `{"kind":"video","sort":"title"}`))
 
@@ -146,8 +146,8 @@ func TestDynamicCollectionMatchesSearch(t *testing.T) {
 // rows nothing reads, so it is refused rather than silently ignored.
 func TestDynamicCollectionRejectsCuration(t *testing.T) {
 	h, _, alphaID := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 	id := createColl(t, h, u1, dynBody("Five star", "video", `{"min_rating":"5"}`))
 
 	cases := []struct{ method, path, body string }{
@@ -164,8 +164,8 @@ func TestDynamicCollectionRejectsCuration(t *testing.T) {
 
 func TestDynamicCollectionValidation(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	bad := []struct {
 		why  string
@@ -223,10 +223,10 @@ func TestDynamicCollectionValidation(t *testing.T) {
 // than an unrestricted one — the trap an empty Libraries slice sets.
 func TestDynamicCollectionRespectsLibraryAccess(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	strangerID := createUser(t, h, `{"username":"stranger","password":"password1"}`)
-	owner := login(t, h, "owner", "password1")
-	stranger := login(t, h, "stranger", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	strangerID := createUser(t, h, `{"username":"stranger","password":"passphrase1"}`)
+	owner := login(t, h, "owner", "passphrase1")
+	stranger := login(t, h, "stranger", "passphrase1")
 
 	id := createColl(t, h, owner, dynBody("Five star", "video", `{"min_rating":"5"}`))
 	if w := jsonReq(t, h, "PUT", "/api/collections/"+id+"/shares/"+strangerID,
@@ -252,8 +252,8 @@ func TestDynamicCollectionRespectsLibraryAccess(t *testing.T) {
 // wire could request an arbitrary subset — `library` names exactly one.
 func TestSearchLibrariesParam(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	if ids := resultIDs(t, jsonReq(t, h, "GET", "/api/search?libraries=clips", "", u1).Body); len(ids) != 2 {
 		t.Errorf("libraries=clips returned %v, want both files", ids)
@@ -323,8 +323,8 @@ func TestGlobalPoints(t *testing.T) {
 
 	// A caller who can read no library must get nothing, not everything:
 	// an empty Libraries slice compiles to no predicate at all.
-	createUser(t, h, `{"username":"nobody","password":"password1"}`)
-	nobody := login(t, h, "nobody", "password1")
+	createUser(t, h, `{"username":"nobody","password":"passphrase1"}`)
+	nobody := login(t, h, "nobody", "passphrase1")
 	if n := count(t, jsonReq(t, h, "GET", "/api/points", "", nobody).Body); n != 0 {
 		t.Errorf("caller with no readable library saw %d points, want 0", n)
 	}

@@ -221,8 +221,8 @@ func TestCutSaveAsNewLeavesOriginalUntouched(t *testing.T) {
 // endpoint has.
 func TestCutForbiddenWithoutWriteAccess(t *testing.T) {
 	h, _, id := testServer(t)
-	createUser(t, h, `{"username":"cutviewer","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "cutviewer", "password1")
+	createUser(t, h, `{"username":"cutviewer","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "cutviewer", "passphrase1")
 
 	w := jsonReq(t, h, "POST", "/api/files/"+id+"/cut", `{"start":0,"end":1}`, viewer)
 	if w.Code != http.StatusForbidden {

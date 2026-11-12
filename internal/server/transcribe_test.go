@@ -235,8 +235,8 @@ func TestTranscribeCancelForgetsTheJob(t *testing.T) {
 // is not enough — but polling status is.
 func TestTranscribeRequiresWriteAccess(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"viewer3","password":"password3","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer3", "password3")
+	createUser(t, h, `{"username":"viewer3","password":"passphrase3","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer3", "passphrase3")
 
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "/api/files/nonexistent/transcribe"},

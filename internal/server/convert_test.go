@@ -198,8 +198,8 @@ func TestConvertRejectsBadFormat(t *testing.T) {
 // action uses.
 func TestConvertRequiresWriteAccess(t *testing.T) {
 	_, h, _, _, ids := convertServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"pics":"viewer"}}`)
-	viewer := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"pics":"viewer"}}`)
+	viewer := login(t, h, "viewer1", "passphrase1")
 
 	w := jsonReq(t, h, "POST", "/api/files/convert/summary",
 		`{"selector":{"ids":["`+ids["raw"]+`"]},"format":"jpeg"}`, viewer)

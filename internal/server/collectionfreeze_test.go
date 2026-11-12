@@ -12,8 +12,8 @@ import (
 // refuses.
 func TestFreezeCollection(t *testing.T) {
 	h, _, alphaID := testServer(t)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	// The fixture has two videos: Alpha (rating 5, path CC/Album/5/a.mp4)
 	// and Beta (unrated, path AA/b.mp4). No sort in the saved query means
@@ -58,8 +58,8 @@ func TestFreezeCollection(t *testing.T) {
 // one row, the highest-rated file — not the whole matching set.
 func TestFreezeHonoursSavedLimit(t *testing.T) {
 	h, _, alphaID := testServer(t)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	id := createColl(t, h, owner,
 		dynBody("Top rated", "video", `{"kind":"video","sort":"rating","order":"desc","limit":"1"}`))
@@ -86,10 +86,10 @@ func TestFreezeHonoursSavedLimit(t *testing.T) {
 // data loss if that view were ever narrower.
 func TestFreezeOwnerOnly(t *testing.T) {
 	h, _, _ := testServer(t)
-	aID := createUser(t, h, `{"username":"agrant","password":"password1","roles":{"clips":"admin"}}`)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
-	agrant := login(t, h, "agrant", "password1")
+	aID := createUser(t, h, `{"username":"agrant","password":"passphrase1","roles":{"clips":"admin"}}`)
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
+	agrant := login(t, h, "agrant", "passphrase1")
 
 	id := createColl(t, h, owner, dynBody("Videos", "video", `{"kind":"video"}`))
 	if w := jsonReq(t, h, "PUT", "/api/collections/"+id+"/shares/"+aID, `{"role":"admin"}`, owner); w.Code != http.StatusOK {
@@ -116,8 +116,8 @@ func TestFreezeOwnerOnly(t *testing.T) {
 // than silently re-resolving nothing.
 func TestFreezeRejectsAlreadyStatic(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	id := createColl(t, h, owner, `{"name":"Static","type":"video"}`)
 	if w := jsonReq(t, h, "POST", "/api/collections/"+id+"/freeze", "", owner); w.Code != http.StatusConflict {

@@ -187,8 +187,8 @@ func TestDeleteForbidden(t *testing.T) {
 	h, s, libPath, ids := deleteServer(t)
 	ctx := context.Background()
 
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 
 	body := fmt.Sprintf(`{"selector":{"ids":[%q]}}`, ids["beach"])
 	w := jsonReq(t, h, "POST", "/api/files/delete", body, cookie)
@@ -374,8 +374,8 @@ func TestDeleteSingleFile(t *testing.T) {
 func TestDeleteSingleFileForbidden(t *testing.T) {
 	h, s, libPath, ids := deleteServer(t)
 	ctx := context.Background()
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 
 	w := jsonReq(t, h, "DELETE", "/api/files/"+ids["beach"], "", cookie)
 	if w.Code != http.StatusForbidden {

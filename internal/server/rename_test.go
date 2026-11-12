@@ -161,8 +161,8 @@ func TestRenameWrongKindForLibrary(t *testing.T) {
 func TestRenameForbidden(t *testing.T) {
 	h, s, libPath, ids := renameServer(t)
 	ctx := context.Background()
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 
 	w := jsonReq(t, h, "POST", "/api/files/"+ids["beach"]+"/rename", `{"name":"beach.mp4"}`, cookie)
 	if w.Code != http.StatusForbidden {
