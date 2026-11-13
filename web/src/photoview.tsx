@@ -78,11 +78,6 @@ export function zoomAt(g: Geom, scale: number, cx: number, cy: number): Geom {
   return { scale, tx: cx - px * scale, ty: cy - py * scale };
 }
 
-/** The zoom ceiling: whichever is deeper, this many times the loaded pixels' 1:1 ... */
-const MAX_NATIVE_ZOOM = 4;
-/** ... or this many times fit. */
-const MAX_FIT_ZOOM = 8;
-
 /** longEdge of a size, the rotation-invariant measure of resolution. */
 function longEdge(s: Size): number {
   return Math.max(s.w, s.h);
@@ -131,13 +126,14 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
 
   const fit = useMemo(() => fitScale(box, nat), [box, nat]);
   // Zoom depth follows the pixels actually loaded: 1:1 of the base render
-  // until Inspect lands, then 1:1 of what it delivered. The ceiling is the
-  // larger of 4x those pixels and 8x fit. Twice native alone was too
-  // shallow: a photo that is small for the screen (fit near or above 1:1)
-  // stopped one ＋ click in, and an enlarged pixel is still worth seeing
-  // when the point is to read a detail.
+  // until Inspect lands, then 1:1 of what it delivered. Twice that is the
+  // ceiling — past it there is nothing left to resolve, and the scaled
+  // layer is already ~4x the screen's pixels in each dimension. A
+  // 4x-native ceiling was tried and reverted: at the top of it the
+  // overlaid controls stopped painting, consistent with the compositor
+  // running out of room for a layer that large.
   const nativeScale = fullNat.w ? longEdge(fullNat) / longEdge(nat) : 1;
-  const maxScale = Math.max(nativeScale * MAX_NATIVE_ZOOM, fit * MAX_FIT_ZOOM);
+  const maxScale = Math.max(nativeScale, fit) * 2;
   const zoomed = !!geom && geom.scale > fit * 1.02;
   const atMax = !!geom && geom.scale >= maxScale * 0.999;
 
