@@ -425,7 +425,6 @@ func New(o Options) (http.Handler, io.Closer) {
 	// Make the dummy hash now, not on the first unknown username, whose
 	// login would otherwise take twice as long as any other.
 	db.CheckPasswordForMissingUser("", s.loginCost(context.Background()))
-	s.migrateAllLegacyDirs() // temporary, TC-0181; see cutover.go
 	s.startMaintenance()
 	return h, s
 }

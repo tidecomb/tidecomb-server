@@ -32,7 +32,7 @@ if (-not $Version) {
 }
 
 $Out = Join-Path $Root "dist\windows"
-$Name = "mm-$Version-windows-$Arch"
+$Name = "tidecomb-$Version-windows-$Arch"
 $Stage = Join-Path $Out $Name
 
 function Log($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
@@ -87,7 +87,7 @@ $Zip = Join-Path $Out "$Name.zip"
 # Drop older zips for this arch (dist/ is gitignored reproducible output,
 # same reasoning as build-dmg.sh's DMG cleanup) rather than accumulating one
 # per build.
-Get-ChildItem $Out -Filter "mm-*-windows-$Arch.zip" -ErrorAction SilentlyContinue |
+Get-ChildItem $Out -Filter "tidecomb-*-windows-$Arch.zip" -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -ne $Zip } | Remove-Item -Force
 if (Test-Path $Zip) { Remove-Item -Force $Zip }
 Compress-Archive -Path $Stage -DestinationPath $Zip -Force

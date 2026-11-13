@@ -320,7 +320,7 @@ tasks:
       - task: release:ensure
       - >-
         gh release upload v{{.VERSION}}
-        dist/windows/mm-{{.VERSION}}-windows-{{.ARCH | default "amd64"}}.zip
+        dist/windows/tidecomb-{{.VERSION}}-windows-{{.ARCH | default "amd64"}}.zip
         --clobber
 
   # ------------------------------------------------------------ disk hygiene

@@ -15,9 +15,6 @@ var rootCmd = &cobra.Command{
 	Short:         "Manage media libraries: scan, tag, and search video/photo/audio files",
 	SilenceUsage:  true,
 	SilenceErrors: true,
-	// A missed rename of an env var or of the per-user directories must fail
-	// loudly rather than open an empty index (see oldnames.go).
-	PersistentPreRunE: guardOldNames,
 }
 
 func init() {

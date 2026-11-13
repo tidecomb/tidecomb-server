@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/tidecomb/tidecomb-server/internal/cutover"
 )
 
 // TempPrefixes are the dot-prefixed names every byte-replacing path in the
@@ -199,12 +197,6 @@ func Usage(root string) (bytes int64, files int64, err error) {
 // the destination's real extension, neither of which is predictable.
 func isTempName(name string) bool {
 	for _, p := range TempPrefixes {
-		if strings.HasPrefix(name, p) {
-			return true
-		}
-	}
-	// Temps a pre-rename build may have left behind (TC-0181).
-	for _, p := range cutover.LegacyTempPrefixes {
 		if strings.HasPrefix(name, p) {
 			return true
 		}
