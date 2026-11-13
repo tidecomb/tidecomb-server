@@ -403,9 +403,11 @@ type EditOptions struct {
 // stream being replaced ("-map -0:s:N") and re-derives the new track's
 // real output stream index instead of hard-coding s:s:0.
 //
-// The replaced track's handler_name is preserved exactly as it was: a
-// track this server wrote stays marked as ours, and a user's own track
-// stays marked as theirs (whatever ffmpeg or their tool of choice wrote),
+// The replaced track's handler_name is preserved for a user's own track,
+// and written as the current HandlerName for one of ours (IsOurs: during
+// the rename's cutover that turns an old-named transcript into a
+// new-named one on its next save). So a track this server wrote stays
+// marked as ours, and a user's own track stays marked as theirs (whatever ffmpeg or their tool of choice wrote),
 // so a later re-transcribe still refuses it correctly. That is not
 // optional politeness — ErrForeignSubtitles is the only thing protecting
 // a user's hand-corrected subtitles from being silently claimed.
@@ -430,7 +432,7 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 		return fmt.Errorf("%w: %d (file has %d subtitle track(s))", ErrTrackNotFound, track, len(tech.Subtitles))
 	}
 	existing := tech.Subtitles[track]
-	if existing.Handler != HandlerName && !opt.AllowForeign {
+	if !IsOurs(existing.Handler) && !opt.AllowForeign {
 		return fmt.Errorf("%w (track %d, %s)", ErrForeignSubtitles, track, existing.Codec)
 	}
 
@@ -468,8 +470,12 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 	// an untouched foreign track whose tool wrote no handler at all (rare,
 	// but existing.Handler can be "") is left for ffmpeg's own default
 	// rather than being given a marker it never had.
-	if existing.Handler != "" {
-		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+existing.Handler)
+	handler := existing.Handler
+	if IsOurs(handler) {
+		handler = HandlerName
+	}
+	if handler != "" {
+		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+handler)
 	}
 	if lang != "" {
 		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "language="+lang)
