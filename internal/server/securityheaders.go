@@ -32,8 +32,8 @@ import "net/http"
 //     tile server, and this keeps it that way.
 //   - object-src 'none', base-uri 'self', form-action 'self': nothing uses
 //     them, and they are the classic injection footholds.
-//   - frame-ancestors 'none': browsers ignore it in a Report-Only policy,
-//     which is why X-Frame-Options: DENY is sent as well.
+//   - frame-ancestors 'none'; X-Frame-Options: DENY is sent as well, for
+//     browsers that predate frame-ancestors.
 //
 // The OpenStreetMap link on a photo's details is a plain target=_blank
 // navigation, which CSP does not govern.
@@ -50,11 +50,14 @@ const dashboardCSP = "default-src 'self'; " +
 	"form-action 'self'; " +
 	"frame-ancestors 'none'"
 
-// cspHeader is Report-Only until the dashboard has been exercised against
-// it in a browser with the console open (TC-0183): a violation is then a
-// console message, not a broken page. Switching to enforcement is changing
-// this to "Content-Security-Policy".
-const cspHeader = "Content-Security-Policy-Report-Only"
+// cspHeader enforces the policy. It was Report-Only first (TC-0183) while
+// the dashboard was exercised in Chrome with the console open, which came
+// back clean. Safari ignores a Report-Only policy that names no report
+// endpoint (it says so in its console), so Safari was checked against the
+// enforced policy instead. To debug a suspected violation, swap this for
+// "Content-Security-Policy-Report-Only" in a local build: Chrome then logs
+// what would be refused without refusing it.
+const cspHeader = "Content-Security-Policy"
 
 // securityHeaders adds the headers that are safe on every response. They
 // are set before the handler runs, so a handler can still override one.

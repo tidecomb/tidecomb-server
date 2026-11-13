@@ -47,7 +47,7 @@ func TestSecurityHeaders(t *testing.T) {
 	for _, path := range []string{"/", "/some/client/route"} {
 		w := get(path, "")
 		generic(path, w)
-		csp := w.Header().Get("Content-Security-Policy-Report-Only")
+		csp := w.Header().Get("Content-Security-Policy")
 		if csp == "" {
 			t.Errorf("%s: no page CSP on the dashboard document", path)
 		}
@@ -59,8 +59,8 @@ func TestSecurityHeaders(t *testing.T) {
 		if strings.Contains(csp, "unsafe-") {
 			t.Errorf("%s: CSP allows unsafe-*: %s", path, csp)
 		}
-		if w.Header().Get("Content-Security-Policy") != "" {
-			t.Errorf("%s: enforcing CSP sent while the policy is still Report-Only", path)
+		if w.Header().Get("Content-Security-Policy-Report-Only") != "" {
+			t.Errorf("%s: a Report-Only copy sent alongside the enforced policy", path)
 		}
 	}
 

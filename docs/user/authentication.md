@@ -167,10 +167,10 @@ banner. Bearer-token callers get a session created on the fly.
 - Every response carries `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin` and `X-Frame-Options: DENY` (the dashboard
   cannot be framed by another site). The dashboard page also carries a
-  `Content-Security-Policy-Report-Only` header limiting it to this server's
-  own scripts, styles, images and connections; for now it only reports
-  violations in the browser console. A reverse proxy does not need to add
-  any of these.
+  `Content-Security-Policy` header limiting it to this server's own
+  scripts, styles, images and connections, so a script injected into the
+  page could not load code from, or send data to, anywhere else. A reverse
+  proxy does not need to add any of these, and should not replace them.
 - The API token remains one shared secret; rotate it by changing
   `$TIDECOMB_TOKEN` and restarting. Sessions opened *with the token* survive
   rotation until they expire or their rows are deleted from the
