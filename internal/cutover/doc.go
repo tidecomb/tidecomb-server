@@ -5,7 +5,8 @@
 // contains the old names. Nothing outside this package should spell them.
 //
 // To remove: delete this package, then fix what the compiler reports (the
-// call sites are the folder migration in internal/server/cutover.go, the
-// old temp prefixes in remux.Sweep, and the old transcript name in
-// subwrite.IsOurs and scan's "ours" flag).
+// call sites are the folder migration in internal/server/cutover.go and
+// the old temp prefixes in remux.Sweep). The old transcript track name was
+// removed on 2026-11-13, once every transcript on the maintainer's three
+// servers had been re-saved under the new one.
 package cutover

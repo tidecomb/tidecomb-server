@@ -32,7 +32,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidecomb/tidecomb-server/internal/cutover"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
@@ -50,15 +49,14 @@ import (
 //
 // ⚠️ Changing this string orphans every track already written: an existing
 // transcript would start reading as a foreign one, and re-transcribing
-// would refuse rather than replace. Recognise ownership through IsOurs,
-// never by comparing with this constant. It changed once, in the rename
-// (TC-0181); internal/cutover carries the old value until the maintainer's
-// tracks have been re-saved under this one.
+// would refuse rather than replace. It changed once, in the rename
+// (TC-0181), and the maintainer's existing tracks were re-saved under it.
+// Recognise ownership through IsOurs.
 const HandlerName = "Tidecomb transcript"
 
 // IsOurs reports whether a track's handler name marks it as written here.
 func IsOurs(handler string) bool {
-	return handler == HandlerName || handler == cutover.LegacyHandlerName
+	return handler == HandlerName
 }
 
 // UnknownLanguage is mov's code for "not stated". It is what an
@@ -403,11 +401,9 @@ type EditOptions struct {
 // stream being replaced ("-map -0:s:N") and re-derives the new track's
 // real output stream index instead of hard-coding s:s:0.
 //
-// The replaced track's handler_name is preserved for a user's own track,
-// and written as the current HandlerName for one of ours (IsOurs: during
-// the rename's cutover that turns an old-named transcript into a
-// new-named one on its next save). So a track this server wrote stays
-// marked as ours, and a user's own track stays marked as theirs (whatever ffmpeg or their tool of choice wrote),
+// The replaced track's handler_name is preserved exactly as it was: a
+// track this server wrote stays marked as ours, and a user's own track
+// stays marked as theirs (whatever ffmpeg or their tool of choice wrote),
 // so a later re-transcribe still refuses it correctly. That is not
 // optional politeness — ErrForeignSubtitles is the only thing protecting
 // a user's hand-corrected subtitles from being silently claimed.
@@ -470,12 +466,8 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 	// an untouched foreign track whose tool wrote no handler at all (rare,
 	// but existing.Handler can be "") is left for ffmpeg's own default
 	// rather than being given a marker it never had.
-	handler := existing.Handler
-	if IsOurs(handler) {
-		handler = HandlerName
-	}
-	if handler != "" {
-		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+handler)
+	if existing.Handler != "" {
+		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+existing.Handler)
 	}
 	if lang != "" {
 		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "language="+lang)

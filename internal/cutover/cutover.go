@@ -9,11 +9,6 @@ import (
 	"strings"
 )
 
-// LegacyHandlerName is the transcript track name written into media files
-// before the rename. A track carrying it is still this server's own work:
-// re-saving it in the subtitle editor rewrites it under the new name.
-const LegacyHandlerName = "media-manager transcript"
-
 // LegacyTempPrefixes are the in-library temp names used before the rename.
 // The orphan sweep still removes them, since a crash before the upgrade can
 // have left one behind.
