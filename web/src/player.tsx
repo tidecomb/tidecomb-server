@@ -31,8 +31,8 @@ import { Minimap, ZERO, ZOOM_STEP, ZoomControls, minimapSize, useZoomPan, type S
 
 const SKIP_SECONDS = 20;
 const MINUTE_SECONDS = 60;
-/** The video zoom ceiling, as a multiple of the stream's 1:1. */
-const VIDEO_MAX_ZOOM = 1.5;
+/** The video zoom ceiling, as a multiple of fit. */
+const VIDEO_MAX_ZOOM = 8;
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 // Transport preferences persist client-side, `mm-` prefixed and validated
@@ -615,12 +615,15 @@ export const Player = forwardRef<
     },
     [vid.w, vid.h]
   );
-  // 1.5x the stream's own pixels (or 1.5x fit, for a video smaller than
-  // its box) — shallower than the photo's 2x, since a video frame carries
-  // less to resolve. videoWidth is the stream actually playing, so the
-  // lower-resolution transcode fallback gets a lower ceiling by itself.
+  // 8x fit, whatever the source — a phone-camera "8x", so a 1x clip can be
+  // magnified like a telephoto one, and a 4K frame on a 1440p screen has
+  // room past its own 1:1 (about 2.6x there). Never less than 1:1 of the
+  // stream, so a very high-resolution video in a small window can still
+  // reach its native pixels. Unlike the photo's ceiling this does not risk
+  // a giant raster layer: the compositor scales the decoded frame as a
+  // texture rather than repainting it at the zoomed size.
   const zoomCeiling = useCallback(
-    (f: number, n: Size) => Math.max(n.w ? vid.w / n.w : 1, f) * VIDEO_MAX_ZOOM,
+    (f: number, n: Size) => Math.max(f * VIDEO_MAX_ZOOM, n.w ? vid.w / n.w : 1),
     [vid.w]
   );
   const z = useZoomPan({ id: file.id, boxRef: viewportRef, nat: natOf, ceiling: zoomCeiling, wheelAtFit: false });
