@@ -22,8 +22,8 @@ const deviceTokenTTL = 365 * 24 * time.Hour
 // ⚠️ Never write this through to SQLite here. An upload is one PATCH per
 // 8 MiB, so a write on this path would put a contended statement in front
 // of every chunk of every upload — the exact shape eventsink.go documents
-// as wrong (one writer; busy_timeout does not rescue a read→write
-// upgrade). The map is flushed by session_sweep.
+// as wrong (one writer, so each chunk could wait up to busy_timeout behind
+// a scan's batch). The map is flushed by session_sweep.
 func (s *Server) noteDeviceTokenUse(id string) {
 	now := time.Now().Unix()
 	s.devTokenMu.Lock()

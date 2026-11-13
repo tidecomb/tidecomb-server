@@ -157,6 +157,13 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 
 		ctx := cmd.Context()
 
+		if mode, err := store.JournalMode(ctx); err != nil {
+			slog.Warn("reading the database journal mode", "err", err)
+		} else if mode != "wal" {
+			slog.Warn("database is not in WAL mode; concurrent writes may fail with \"database is locked\" — keep the database on a local filesystem",
+				"journal_mode", mode, "path", dbPath)
+		}
+
 		// The stored level overrides the flag, so an admin can raise it from
 		// Settings during an incident without restarting the server they are
 		// diagnosing. Only when set: an unset setting leaves the flag alone.

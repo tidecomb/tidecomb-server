@@ -52,8 +52,18 @@ func Open(path string) (*Store, error) {
 	// _pragma params apply to every pooled connection: WAL lets readers
 	// run concurrently with the single writer, and busy_timeout makes
 	// writers wait rather than fail with SQLITE_BUSY under contention.
+	//
+	// _txlock=immediate makes every BeginTx a BEGIN IMMEDIATE, which takes
+	// the write lock at BEGIN — under busy_timeout. A deferred transaction
+	// takes it at its first write instead, and once it holds a read
+	// snapshot SQLite will not wait there: it fails at once with BUSY (or
+	// BUSY_SNAPSHOT when another writer committed since). Two library scans
+	// side by side failed exactly so, indexing nothing (TC-0184). Every
+	// BeginTx caller in this package writes, so taking the lock up front
+	// costs nothing; a read-only transaction would belong on a plain query.
 	dsn := "file:" + path +
-		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)" +
+		"&_txlock=immediate"
 	sdb, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("opening SQLite at %s: %w", path, err)
@@ -72,6 +82,18 @@ func Open(path string) (*Store, error) {
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
+
+// JournalMode reports the journal mode the database is actually in. Open
+// asks for WAL, but SQLite falls back to a rollback journal without an
+// error where WAL's shared memory cannot work (some network and FUSE
+// filesystems), and in that mode readers block a writer's commit — the
+// dashboard's polling alone can then fail writes with SQLITE_BUSY. The
+// server checks it at startup and warns (TC-0184).
+func (s *Store) JournalMode(ctx context.Context) (string, error) {
+	var mode string
+	err := s.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode)
+	return mode, err
+}
 
 // DB exposes the underlying handle (for tests).
 func (s *Store) DB() *sql.DB { return s.db }

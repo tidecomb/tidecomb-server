@@ -166,10 +166,9 @@ func (s *Store) SweepDeviceTokens(ctx context.Context, now int64) (int, error) {
 // statement.
 //
 // ⚠️ It must never be called per request. An upload is one PATCH per 8 MiB,
-// and SQLite has a single writer whose busy_timeout does not rescue a
-// transaction upgrading from read to write (see photoconvert.reindexMu and
-// eventsink.go). Writing here on the request path would put a contended
-// write in front of every chunk of every upload. The server coalesces in
+// and SQLite has a single writer that every write transaction waits for, up
+// to busy_timeout (see Open and eventsink.go). Writing here on the request
+// path would put a contended write in front of every chunk of every upload. The server coalesces in
 // memory and flushes from the sweep instead.
 func (s *Store) TouchDeviceTokens(ctx context.Context, seen map[string]int64) error {
 	if len(seen) == 0 {
