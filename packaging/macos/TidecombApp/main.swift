@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "photo.stack",
-                                   accessibilityDescription: "Tidecomb")
+                                   accessibilityDescription: "Tidecomb Server")
             button.image?.isTemplate = true
         }
         let menu = NSMenu()
@@ -374,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func presentFatal(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "Tidecomb"
+        alert.messageText = "Tidecomb Server"
         alert.informativeText = message
         alert.alertStyle = .critical
         alert.runModal()

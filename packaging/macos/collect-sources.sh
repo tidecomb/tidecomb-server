@@ -124,7 +124,7 @@ cat <<'FOOTER'
 SHIPPED AS SOURCE ALREADY
   exiftool             Artistic or GPL-1+
   A Perl script; the app ships it in readable source form at
-  Contents/Resources/exiftool inside Tidecomb.app.
+  Contents/Resources/exiftool inside Tidecomb Server.app.
 
 NOT COPYLEFT — no source obligation, included here only for completeness of
 the recipe list: dav1d, libaom, libjpeg-turbo, libpng, libtiff, libwebp,

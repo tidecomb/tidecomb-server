@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Assemble Tidecomb.app and (on macOS) a distributable .dmg.
+# Assemble Tidecomb Server.app and (on macOS) a distributable .dmg.
 #
 # Phased by what each environment can do — see
 # TC-0003:
@@ -25,8 +25,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="Tidecomb"
-BUNDLE="Tidecomb.app"
+# "Server" tells it apart from the macOS client, which is "Tidecomb.app"
+# (com.tidecomb.app) and would otherwise share its name and its folder in
+# /Applications. The bundle id never changes: macOS keys permissions to it.
+APP_NAME="Tidecomb Server"
+BUNDLE="Tidecomb Server.app"
 BUNDLE_ID="com.tidecomb.server"
 ARCH="${ARCH:-arm64}"                                   # arm64 (Apple Silicon) first
 VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)}"
@@ -125,7 +128,7 @@ if ! is_macos; then
     cat <<EOF
 
 Phase 1 complete (staged on $(uname -s)). Remaining steps require macOS:
-  - compile the Swift wrapper into Contents/MacOS/Tidecomb
+  - compile the Swift wrapper into Contents/MacOS/TidecombServer
   - bundle the arm64 media tools into Contents/Helpers (+ their dylibs)
   - ad-hoc sign (local) or Developer-ID sign + notarize (distribution)
   - build the .dmg
@@ -136,7 +139,7 @@ fi
 
 # --- Phase 2: compile wrapper, bundle helpers, sign, DMG (macOS) -------------
 log "Compiling menu-bar wrapper (swiftc)"
-swiftc -O -o "$CONTENTS/MacOS/Tidecomb" "$HERE/TidecombApp/main.swift"
+swiftc -O -o "$CONTENTS/MacOS/TidecombServer" "$HERE/TidecombApp/main.swift"
 
 log "Bundling media tools into Contents/Helpers"
 BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
@@ -526,7 +529,7 @@ if [ -n "${SKIP_DMG:-}" ]; then
 fi
 
 # --- DMG --------------------------------------------------------------------
-DMG="$OUT/Tidecomb-$VERSION-$ARCH.dmg"
+DMG="$OUT/Tidecomb-Server-$VERSION-$ARCH.dmg"
 # The filename carries the git description, so every commit would otherwise
 # leave another ~45 MB DMG behind in dist/. These are reproducible build
 # output (dist/ is gitignored), so drop older ones for this arch rather than

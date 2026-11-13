@@ -134,23 +134,23 @@ Worth knowing before you install it:
 Download the latest `.dmg` from
 [**Releases**](https://github.com/tidecomb/tidecomb-server/releases) — you'll
 need to be signed in to GitHub, since the repo is private — then drag
-**Tidecomb.app** to your Applications folder.
+**Tidecomb Server.app** to your Applications folder.
 
 **The first launch will be blocked.** These are pre-release test builds, signed
 only ad-hoc rather than with a paid Apple developer certificate, so macOS
 refuses them until you say otherwise. You'll see *"Apple could not verify
-'Tidecomb' is free of malware"* with only a **Move to Trash** button — that
+'Tidecomb Server' is free of malware"* with only a **Move to Trash** button — that
 dialog has no "open anyway" option in it. To get past it:
 
 1. Click **Done** (*not* Move to Trash).
 2. Open **System Settings → Privacy & Security** and scroll down. There's now
-   an **Open Anyway** button next to a note about Tidecomb being blocked.
+   an **Open Anyway** button next to a note about Tidecomb Server being blocked.
 3. Click it, authenticate, and confirm once more.
 
 If that button doesn't appear, this does the same job from Terminal:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Tidecomb.app
+xattr -dr com.apple.quarantine "/Applications/Tidecomb Server.app"
 ```
 
 You only do this once, per install.

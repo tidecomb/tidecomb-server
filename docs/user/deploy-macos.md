@@ -1,7 +1,7 @@
-# macOS deployment (`Tidecomb.app`)
+# macOS deployment (`Tidecomb Server.app`)
 
 On macOS the server ships as a **menu-bar app in a DMG**, not as a container
-and not as a bare CLI binary. `Tidecomb.app` supervises the same
+and not as a bare CLI binary. `Tidecomb Server.app` supervises the same
 `tidecomb serve` process everything else runs, and bundles its own copies of
 ffmpeg, exiftool, kid3-cli and the libheif tools — so there is **no Homebrew
 dependency on the machine that installs it**.
@@ -11,7 +11,7 @@ dependency on the machine that installs it**.
 
 ## Running it
 
-Open the DMG and drag `Tidecomb.app` to `/Applications`. On launch it
+Open the DMG and drag `Tidecomb Server.app` to `/Applications`. On launch it
 places a photo-stack icon in the menu bar with **Open Dashboard**, **Share on
 Local Network** and **Quit**; there is no Dock icon or window (it is an
 `LSUIElement` agent app).

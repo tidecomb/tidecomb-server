@@ -94,7 +94,7 @@ tasks:
   # Packages the server as a menu-bar app in a DMG. Full rationale and the
   # signing phases: packaging/macos/README.md.
   macos:dmg:
-    desc: 'Build Tidecomb.app + DMG (arm64; ARCH=amd64, VERSION=x.y.z, DEVELOPER_ID=... to override)'
+    desc: 'Build Tidecomb Server.app + DMG (arm64; ARCH=amd64, VERSION=x.y.z, DEVELOPER_ID=... to override)'
     platforms: [darwin]
     deps: [build:web]
     cmds:
@@ -104,10 +104,10 @@ tasks:
       - dist/macos/*.dmg
 
   macos:verify:
-    desc: Check a built Tidecomb.app is self-contained (no Homebrew dependency)
+    desc: Check a built Tidecomb Server.app is self-contained (no Homebrew dependency)
     platforms: [darwin]
     cmds:
-      - ./packaging/macos/verify-bundle.sh {{.APP | default "dist/macos/Tidecomb.app"}}
+      - ./packaging/macos/verify-bundle.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
 
   # Fast host test loop: rebuild the app (no DMG — skips notarization/source
   # collection), swap it into /Applications, relaunch. The library config and
@@ -120,16 +120,26 @@ tasks:
     deps: [build:web]
     cmds:
       - SKIP_DMG=1 ./packaging/macos/build-dmg.sh
-      - ./packaging/macos/verify-bundle.sh dist/macos/Tidecomb.app
+      - ./packaging/macos/verify-bundle.sh "dist/macos/Tidecomb Server.app"
       - |
         # Graceful quit first so the wrapper stops its tidecomb child and releases the
-        # DB; then force-clear any stragglers before overwriting the bundle.
-        osascript -e 'quit app "Tidecomb"' 2>/dev/null || true
-        pkill -x Tidecomb 2>/dev/null || true
-        pkill -f '/Applications/Tidecomb.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
-        rm -rf /Applications/Tidecomb.app
-        cp -R dist/macos/Tidecomb.app /Applications/Tidecomb.app
-        open /Applications/Tidecomb.app
+        # DB; then force-clear any stragglers before overwriting the bundle. Quit by
+        # bundle id, which the rename to "Tidecomb Server" did not change.
+        osascript -e 'quit app id "com.tidecomb.server"' 2>/dev/null || true
+        pkill -x TidecombServer 2>/dev/null || true
+        pkill -f '/Applications/Tidecomb Server.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
+        # The server was "Tidecomb.app" before the rename, which is now the macOS
+        # client's name. Remove that path only when it is the old server (by bundle
+        # id), never the client.
+        old=/Applications/Tidecomb.app
+        if [ -d "$old" ] && [ "$(defaults read "$old/Contents/Info" CFBundleIdentifier 2>/dev/null)" = com.tidecomb.server ]; then
+          pkill -f "$old/Contents/MacOS/" 2>/dev/null || true
+          rm -rf "$old"
+          echo "Removed the pre-rename server app ($old)."
+        fi
+        rm -rf "/Applications/Tidecomb Server.app"
+        cp -R "dist/macos/Tidecomb Server.app" "/Applications/Tidecomb Server.app"
+        open "/Applications/Tidecomb Server.app"
       - 'echo "Reinstalled and relaunched — open http://127.0.0.1:8080/ (or reload it). Your library config + index are untouched at ~/Library/Application Support/tidecomb/index.db."'
 
   macos:sources:
@@ -218,7 +228,7 @@ tasks:
       - |
         cat > dist/release-notes.md <<'NOTES'
         ## Downloads
-        - **macOS** — `Tidecomb-{{.VERSION}}-<arch>.dmg` (+ `corresponding-source-{{.VERSION}}.tar.gz`, a GPL/LGPL license obligation named in the DMG's own notice — not optional)
+        - **macOS** — `Tidecomb-Server-{{.VERSION}}-<arch>.dmg` (+ `corresponding-source-{{.VERSION}}.tar.gz`, a GPL/LGPL license obligation named in the DMG's own notice — not optional)
         - **Windows** — `tidecomb-{{.VERSION}}-windows-<arch>.zip`
         - **Linux** — no binary asset here; pull the container image instead:
           ```
@@ -277,7 +287,7 @@ tasks:
       - task: release:ensure
       - >-
         gh release upload v{{.VERSION}}
-        dist/macos/Tidecomb-{{.VERSION}}-{{.ARCH | default "arm64"}}.dmg
+        dist/macos/Tidecomb-Server-{{.VERSION}}-{{.ARCH | default "arm64"}}.dmg
         dist/macos/corresponding-source-{{.VERSION}}.tar.gz
         --clobber
 

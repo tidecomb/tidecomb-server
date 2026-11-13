@@ -1,4 +1,4 @@
-# macOS packaging (`Tidecomb.app` + DMG)
+# macOS packaging (`Tidecomb Server.app` + DMG)
 
 Packages the **server** (`tidecomb`) as a menu-bar macOS app distributed by a signed,
 notarized DMG — **not** the Mac App Store. Full rationale and the phase plan:
@@ -57,9 +57,9 @@ Homebrew ships both names from an identical binary, and
 The assembled bundle:
 
 ```
-Tidecomb.app/Contents/
+Tidecomb Server.app/Contents/
   Info.plist
-  MacOS/Tidecomb             the Swift wrapper (CFBundleExecutable)
+  MacOS/TidecombServer       the Swift wrapper (CFBundleExecutable)
   MacOS/tidecomb-server        the Go server binary (embeds web/dist)
   Helpers/                       ffmpeg, ffprobe, heif-convert, heif-thumbnailer
     lib/                         their Homebrew dylibs, relocated
@@ -91,7 +91,7 @@ Two tools cannot simply be copied into `Helpers/`, hence the indirection above:
 **Phase 1 — now, Linux or macOS (no Apple account):**
 ```sh
 task build:web      # build web/dist so the dashboard is embedded
-task macos:dmg      # cross-compiles tidecomb, stages Tidecomb.app under dist/macos/
+task macos:dmg      # cross-compiles tidecomb, stages Tidecomb Server.app under dist/macos/
 ```
 On Linux this stops after staging the `.app` tree (Swift/helpers/signing/DMG
 need macOS) and prints what remains.
@@ -114,7 +114,7 @@ Homebrew off `PATH` — this is what catches a tool that still reaches into
 `/opt/homebrew`:
 
 ```sh
-H=dist/macos/Tidecomb.app/Contents/Helpers
+H="dist/macos/Tidecomb Server.app/Contents/Helpers"
 for t in ffmpeg ffprobe exiftool kid3-cli heif-convert; do
     env -i PATH="$PWD/$H:/usr/bin:/bin" "$t" -version 2>&1 | head -1
 done

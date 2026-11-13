@@ -17,7 +17,7 @@ const wOK = 0x2
 // would be insufficient — a :ro bind mount still reports mode-writable.
 //
 // macOS gets the same probe as Linux: it is a shipping target via the
-// Tidecomb.app DMG, where the equivalent case is a read-only or
+// Tidecomb Server.app DMG, where the equivalent case is a read-only or
 // externally-owned volume rather than a bind mount.
 func pathWritable(path string) bool {
 	return syscall.Access(path, wOK) == nil

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# Verify that a built Tidecomb.app is genuinely self-contained.
+# Verify that a built Tidecomb Server.app is genuinely self-contained.
 #
 # The failure mode this exists to catch: the bundle works perfectly on the
 # build machine because Homebrew is installed, and breaks on every other Mac.
 # A valid code signature does NOT imply that — the 2026-08-06 build signed
 # cleanly while libheif could not load libde265 at all.
 #
-# Usage: ./packaging/macos/verify-bundle.sh [path/to/Tidecomb.app]
+# Usage: ./packaging/macos/verify-bundle.sh [path/to/Tidecomb Server.app]
 
 set -uo pipefail
 
-APP="${1:-dist/macos/Tidecomb.app}"
+APP="${1:-dist/macos/Tidecomb Server.app}"
 [ -d "$APP" ] || { echo "no such app bundle: $APP" >&2; exit 1; }
 APP="$(cd "$APP" && pwd)"
 HELPERS="$APP/Contents/Helpers"
