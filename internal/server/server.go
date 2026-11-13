@@ -159,6 +159,7 @@ type Server struct {
 	trustedProxies trustedProxies
 	secureCookies  bool
 	scans          *scanner   // in-flight background library scans
+	scanGate       scanGate   // one library scan at a time, FIFO (scanjob.go)
 	converts       *converter // the one in-flight photo conversion pass
 	// installs are in-flight optional-component downloads, one per
 	// component at a time. See setupjob.go.

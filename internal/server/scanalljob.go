@@ -307,7 +307,7 @@ func (s *Server) scanOneForAll(ctx context.Context, id string, mode scan.SelectM
 		return out
 	}
 	if _, started := s.scans.begin(id, mode, by); !started {
-		out.Reason = "a scan was already running for this library"
+		out.Reason = "a scan was already queued or running for this library"
 		return out
 	}
 	// Inline, like the scheduler: blocking here is what serializes the run.
