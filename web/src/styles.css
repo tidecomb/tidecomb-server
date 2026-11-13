@@ -2072,6 +2072,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   margin-left: 8px;
 }
 .badge.you { border-color: var(--text-dim); color: var(--text-dim); }
+.badge.failed { border-color: var(--chart-warn); color: var(--chart-warn); cursor: help; }
 .row-actions { text-align: right; }
 /* table.files clips every cell and ellipsizes the overflow, which on the
    fixed-layout libraries table hid the action buttons behind a "…" that

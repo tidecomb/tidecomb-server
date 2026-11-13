@@ -307,6 +307,7 @@ const SCAN_TIERS: {
 // a running one reports how far along it is rather than a bare spinner.
 function scanLabel(s?: ScanStatus): string {
   if (s?.state !== "running") return "Scan";
+  if (s.phase === "queued") return "Queued";
   if (s.total > 0) return `Scanning ${Math.floor((s.done / s.total) * 100)}%`;
   return "Scanning…";
 }
@@ -444,6 +445,14 @@ function LibraryActions({
 
   return (
     <div className="lib-actions">
+      {/* The last scan's failure, until the next one runs. Without it a scan
+          that indexed nothing reads as an empty library: the error otherwise
+          reaches only the page that started it, once (TC-0184). */}
+      {!running && status?.error && (
+        <span className="badge failed" title={status.error}>
+          Last scan failed
+        </span>
+      )}
       <button
         className="scan-btn"
         disabled={blocked}

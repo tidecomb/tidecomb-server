@@ -117,8 +117,10 @@ export interface ScanStatus {
   library: string;
   mode: ScanMode;
   state: "running" | "idle";
-  // phase names the current pass ("walking" | "verify" | "metadata");
-  // done/total are only meaningful for the last two.
+  // phase names the current pass ("queued" | "walking" | "verify" |
+  // "metadata"); done/total are only meaningful for the last two. "queued"
+  // means accepted but waiting: the server runs one library scan at a time
+  // (TC-0184), and a queued scan already counts as running.
   phase?: string;
   done: number;
   total: number;
@@ -1657,7 +1659,8 @@ export type Job = {
   // Set only by encode: "quality_check" while its vidqc check runs, when
   // done is held back and percent is 0 — show indeterminate progress.
   // "scanning" for a similar-media run, which reports no progress at all.
-  phase?: "encoding" | "quality_check" | "scanning";
+  // "queued" for a library scan waiting for another to finish (TC-0184).
+  phase?: "encoding" | "quality_check" | "scanning" | "queued";
 };
 
 // JobHistoryEntry is one finished job, kept for the server's retention
