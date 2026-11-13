@@ -65,29 +65,32 @@ export const ZOOM_STEP = 1.4;
  * useZoomPan owns the geometry for one viewport. `id` names what is being
  * shown: the state is tagged with it, so a new id starts at fit without the
  * owner remounting (PhotoView is deliberately unkeyed — see its header).
- * `ceiling` turns the current fit scale into the maximum scale. `wheelAtFit`
+ * `nat` may be a function of the measured box, for a picture whose size
+ * depends on it (a letterboxed video's picture rect). `ceiling` turns the
+ * current fit scale and picture size into the maximum scale. `wheelAtFit`
  * says whether a plain wheel zooms before anything is zoomed; a trackpad
  * pinch (a wheel event with ctrlKey) always does.
  */
 export function useZoomPan({
   id,
   boxRef,
-  nat,
+  nat: natIn,
   ceiling,
   wheelAtFit,
 }: {
   id: string;
   boxRef: React.RefObject<HTMLDivElement | null>;
-  nat: Size;
-  ceiling: (fit: number) => number;
+  nat: Size | ((box: Size) => Size);
+  ceiling: (fit: number, nat: Size) => number;
   wheelAtFit: boolean;
 }) {
   const [box, setBox] = useState<Size>(ZERO);
   const [geomState, setGeomState] = useState<{ id: string; g: Geom } | null>(null);
 
+  const nat = typeof natIn === "function" ? natIn(box) : natIn;
   const geom = geomState?.id === id ? geomState.g : null;
   const fit = useMemo(() => fitScale(box, nat), [box, nat]);
-  const maxScale = ceiling(fit);
+  const maxScale = ceiling(fit, nat);
   const zoomed = !!geom && geom.scale > fit * 1.02;
   const atMax = !!geom && geom.scale >= maxScale * 0.999;
 

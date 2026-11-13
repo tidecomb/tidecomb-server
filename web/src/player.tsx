@@ -27,9 +27,12 @@ import { api, Chapter, chapterTime, hasNoPicture, MediaFile, SearchParams, Subti
 import type { AudioControl } from "./popup";
 import { useHlsFallback } from "./hlsfallback";
 import { useVideoRecovery } from "./playback";
+import { Minimap, ZERO, ZOOM_STEP, ZoomControls, minimapSize, useZoomPan, type Size } from "./zoom";
 
 const SKIP_SECONDS = 20;
 const MINUTE_SECONDS = 60;
+/** The video zoom ceiling, as a multiple of the stream's 1:1. */
+const VIDEO_MAX_ZOOM = 1.5;
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 // Transport preferences persist client-side, `mm-` prefixed and validated
@@ -589,6 +592,52 @@ export const Player = forwardRef<
 ) {
   const ref = useRef<HTMLVideoElement>(null);
 
+  // --- zoom --------------------------------------------------------------
+  // The photo viewer's zoom/pan (zoom.tsx), applied to the <video> element
+  // itself. The element keeps its normal layout at fit and letterboxes
+  // (object-fit is contain for video), so the zoomable picture is the
+  // contain-fitted rect inside the element's box, not the box: fit is then
+  // always 1, and clamping keeps the picture, not the black bars, covering
+  // the viewport. Player is keyed by file id, so a queue step starts at fit
+  // with no extra code.
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [vid, setVid] = useState<Size>(ZERO);
+  const readVid = (v: HTMLVideoElement) => {
+    if (v.videoWidth && v.videoHeight && (v.videoWidth !== vid.w || v.videoHeight !== vid.h)) {
+      setVid({ w: v.videoWidth, h: v.videoHeight });
+    }
+  };
+  const natOf = useCallback(
+    (box: Size): Size => {
+      if (!vid.w || !box.w || !box.h) return ZERO;
+      const s = Math.min(box.w / vid.w, box.h / vid.h);
+      return { w: vid.w * s, h: vid.h * s };
+    },
+    [vid.w, vid.h]
+  );
+  // 1.5x the stream's own pixels (or 1.5x fit, for a video smaller than
+  // its box) — shallower than the photo's 2x, since a video frame carries
+  // less to resolve. videoWidth is the stream actually playing, so the
+  // lower-resolution transcode fallback gets a lower ceiling by itself.
+  const zoomCeiling = useCallback(
+    (f: number, n: Size) => Math.max(n.w ? vid.w / n.w : 1, f) * VIDEO_MAX_ZOOM,
+    [vid.w]
+  );
+  const z = useZoomPan({ id: file.id, boxRef: viewportRef, nat: natOf, ceiling: zoomCeiling, wheelAtFit: false });
+  const zoomNat = natOf(z.box);
+  const videoTransform =
+    z.zoomed && z.geom
+      ? (() => {
+          // geom places the picture; the element carries the letterbox
+          // offset around it, scaled with it.
+          const ox = (z.box.w - zoomNat.w) / 2;
+          const oy = (z.box.h - zoomNat.h) / 2;
+          const g = z.geom;
+          return `translate(${g.tx - g.scale * ox}px, ${g.ty - g.scale * oy}px) scale(${g.scale})`;
+        })()
+      : undefined;
+  const minimapRef = useRef<HTMLCanvasElement>(null);
+
   const chapters = file.chapters ?? [];
   const hasChapters = chapters.length > 0;
   // Bitmap tracks (PGS, VobSub, …) are excluded entirely: the player has
@@ -784,9 +833,41 @@ export const Player = forwardRef<
     const v = ref.current;
     if (!v) return;
     for (let i = 0; i < v.textTracks.length; i++) {
-      v.textTracks[i].mode = subtitlesOn && i === subtitleTrack ? "showing" : "disabled";
+      // "hidden" while zoomed: native cues render inside the <video> box,
+      // so they would scale with the zoom and slide off-screen with a pan.
+      v.textTracks[i].mode =
+        subtitlesOn && i === subtitleTrack ? (z.zoomed ? "hidden" : "showing") : "disabled";
     }
-  }, [subtitlesOn, subtitleTrack, subs.length]);
+  }, [subtitlesOn, subtitleTrack, subs.length, z.zoomed]);
+
+  // The minimap's picture is the current frame, painted into a canvas: when
+  // zoom starts, after every seek and pause, and twice a second while
+  // playing — enough to follow the action without decoding work of its own.
+  useEffect(() => {
+    const v = ref.current;
+    if (!z.zoomed || !v) return;
+    const paint = () => {
+      const c = minimapRef.current;
+      const ctx = c?.getContext("2d");
+      if (!c || !ctx || !v.videoWidth) return;
+      try {
+        ctx.drawImage(v, 0, 0, c.width, c.height);
+      } catch {
+        // A frame that cannot be drawn yet (no data) leaves the last one.
+      }
+    };
+    paint();
+    const timer = window.setInterval(() => {
+      if (!v.paused) paint();
+    }, 500);
+    v.addEventListener("seeked", paint);
+    v.addEventListener("pause", paint);
+    return () => {
+      window.clearInterval(timer);
+      v.removeEventListener("seeked", paint);
+      v.removeEventListener("pause", paint);
+    };
+  }, [z.zoomed]);
 
   useEffect(() => {
     if (!keysEnabled) return;
@@ -814,6 +895,10 @@ export const Player = forwardRef<
           return !on;
         });
       } else if (e.key === "f") onToggleFullscreen?.();
+      // Zoom in/out. Not 0 for fit, as the photo viewer has: the rating
+      // control already owns 0–5 on this page.
+      else if (e.key === "+" || e.key === "=") z.zoomBy(ZOOM_STEP);
+      else if (e.key === "-" || e.key === "_") z.zoomBy(1 / ZOOM_STEP);
       else if (e.key === " ") {
         e.preventDefault();
         togglePlay();
@@ -834,70 +919,97 @@ export const Player = forwardRef<
   return (
     <>
       <div className="player-stage">
-        <video
-          ref={ref}
-          src={fallback.src}
-          poster={hasNoPicture(file) ? undefined : api.thumbURL(file.id, file.size)}
-          autoPlay={autoPlay}
-          preload="metadata"
-          // Clicking the picture toggles playback, which is what the
-          // native controls did and the one gesture their absence would
-          // otherwise cost.
-          onClick={togglePlay}
-          onPlay={() => setPaused(false)}
-          onPause={() => setPaused(true)}
-          onProgress={(e) => {
-            fallback.onProgress();
-            syncBuffered(e.currentTarget);
+        {/* The zoom viewport: clips the transformed video, hosts the zoom
+            column and minimap, and takes over the click-to-play the video
+            used to carry — once zoomed, a pan captures the pointer, so the
+            release lands here, and a press that panned must not also
+            toggle playback. The HUD stays outside, never transformed. */}
+        <div
+          ref={viewportRef}
+          className={"video-viewport" + (z.zoomed ? " zoomed" : "")}
+          style={{ touchAction: z.zoomed ? "none" : undefined }}
+          {...z.handlers}
+          onClick={(e) => {
+            if ((e.target as Element).closest("button, .photo-minimap")) return;
+            if (z.wasDrag()) return;
+            togglePlay();
           }}
-          // progress alone is not enough: the browser evicts from the
-          // buffer as playback moves, and a seek rewrites the ranges
-          // without downloading anything new.
-          onSeeked={(e) => syncBuffered(e.currentTarget)}
-          onWaiting={() => setBuffering(true)}
-          onPlaying={() => setBuffering(false)}
-          onCanPlay={() => setBuffering(false)}
-          onTimeUpdate={(e) => {
-            setCurrentTime(e.currentTarget.currentTime);
-            syncBuffered(e.currentTarget);
-            recovery.noteTime(e.currentTarget.currentTime);
-            onTime?.(e.currentTarget.currentTime);
-          }}
-          onLoadStart={recovery.onLoadStart}
-          onLoadedMetadata={(e) => {
-            setDuration(e.currentTarget.duration || file.duration || 0);
-            e.currentTarget.playbackRate = rate;
-            vol.apply();
-            // Order matters: recovery puts the playhead back after the
-            // source is swapped for the fallback's, and only then is
-            // resuming playback the right thing to do.
-            recovery.recoverOnLoadedMetadata(e.currentTarget);
-            fallback.onLoadedMetadata(e.currentTarget);
-            syncBuffered(e.currentTarget);
-          }}
-          onEnded={onEnded}
-          // MediaError.code decides what happened and whether a
-          // transcode can help; it used to be ignored and every failure
-          // was blamed on HEVC.
-          onError={(e) => fallback.onError(e.currentTarget)}
         >
-          {/* One <track> per persisted subtitle track, independent of
-              fallback.src's direct/native-HLS/MSE swap — a <track>'s own
-              src is never muxed into the video stream, so it is
-              unaffected by which of the three fallback.src is pointing
-              at right now. mode is set imperatively above (there is no
-              JSX prop for it); default={false} here since the effect is
-              the one source of truth. */}
-          {subs.map((t, i) => (
-            <track
-              key={t.index}
-              kind="subtitles"
-              src={api.subtitlesURL(file.id, t.index, "vtt")}
-              srcLang={t.language || "und"}
-              label={subtitleLabel(t, i)}
-            />
-          ))}
-        </video>
+          <video
+            ref={ref}
+            style={videoTransform ? { transform: videoTransform, transformOrigin: "0 0" } : undefined}
+            src={fallback.src}
+            poster={hasNoPicture(file) ? undefined : api.thumbURL(file.id, file.size)}
+            autoPlay={autoPlay}
+            preload="metadata"
+            // Clicking the picture toggles playback (what the native controls
+            // did) — handled on .video-viewport above, so a zoomed pan can
+            // be told apart from a click.
+            onResize={(e) => readVid(e.currentTarget)}
+            onPlay={() => setPaused(false)}
+            onPause={() => setPaused(true)}
+            onProgress={(e) => {
+              fallback.onProgress();
+              syncBuffered(e.currentTarget);
+            }}
+            // progress alone is not enough: the browser evicts from the
+            // buffer as playback moves, and a seek rewrites the ranges
+            // without downloading anything new.
+            onSeeked={(e) => syncBuffered(e.currentTarget)}
+            onWaiting={() => setBuffering(true)}
+            onPlaying={() => setBuffering(false)}
+            onCanPlay={() => setBuffering(false)}
+            onTimeUpdate={(e) => {
+              setCurrentTime(e.currentTarget.currentTime);
+              syncBuffered(e.currentTarget);
+              recovery.noteTime(e.currentTarget.currentTime);
+              onTime?.(e.currentTarget.currentTime);
+            }}
+            onLoadStart={recovery.onLoadStart}
+            onLoadedMetadata={(e) => {
+              readVid(e.currentTarget);
+              setDuration(e.currentTarget.duration || file.duration || 0);
+              e.currentTarget.playbackRate = rate;
+              vol.apply();
+              // Order matters: recovery puts the playhead back after the
+              // source is swapped for the fallback's, and only then is
+              // resuming playback the right thing to do.
+              recovery.recoverOnLoadedMetadata(e.currentTarget);
+              fallback.onLoadedMetadata(e.currentTarget);
+              syncBuffered(e.currentTarget);
+            }}
+            onEnded={onEnded}
+            // MediaError.code decides what happened and whether a
+            // transcode can help; it used to be ignored and every failure
+            // was blamed on HEVC.
+            onError={(e) => fallback.onError(e.currentTarget)}
+          >
+            {/* One <track> per persisted subtitle track, independent of
+                fallback.src's direct/native-HLS/MSE swap — a <track>'s own
+                src is never muxed into the video stream, so it is
+                unaffected by which of the three fallback.src is pointing
+                at right now. mode is set imperatively above (there is no
+                JSX prop for it); default={false} here since the effect is
+                the one source of truth. */}
+            {subs.map((t, i) => (
+              <track
+                key={t.index}
+                kind="subtitles"
+                src={api.subtitlesURL(file.id, t.index, "vtt")}
+                srcLang={t.language || "und"}
+                label={subtitleLabel(t, i)}
+              />
+            ))}
+          </video>
+          {zoomNat.w > 0 && (
+            <ZoomControls zoomed={z.zoomed} atMax={z.atMax} onFit={z.reset} onZoom={z.zoomBy} />
+          )}
+          {z.zoomed && z.geom && zoomNat.w > 0 && (
+            <Minimap geom={z.geom} box={z.box} nat={zoomNat} onCentre={z.centreOn}>
+              <canvas ref={minimapRef} {...minimapSize(zoomNat)} />
+            </Minimap>
+          )}
+        </div>
         {/* Suppressed mid-scrub: onWaiting/onPlaying fire many times a
             second during a live drag, and none of those blips are a real
             "loading, wait" signal worth flashing — holding the last frame
