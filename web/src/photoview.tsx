@@ -78,6 +78,11 @@ export function zoomAt(g: Geom, scale: number, cx: number, cy: number): Geom {
   return { scale, tx: cx - px * scale, ty: cy - py * scale };
 }
 
+/** The zoom ceiling: whichever is deeper, this many times the loaded pixels' 1:1 ... */
+const MAX_NATIVE_ZOOM = 4;
+/** ... or this many times fit. */
+const MAX_FIT_ZOOM = 8;
+
 /** longEdge of a size, the rotation-invariant measure of resolution. */
 function longEdge(s: Size): number {
   return Math.max(s.w, s.h);
@@ -126,10 +131,13 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
 
   const fit = useMemo(() => fitScale(box, nat), [box, nat]);
   // Zoom depth follows the pixels actually loaded: 1:1 of the base render
-  // until Inspect lands, then 1:1 of what it delivered. Twice that is the
-  // ceiling — past it there is nothing left to resolve.
+  // until Inspect lands, then 1:1 of what it delivered. The ceiling is the
+  // larger of 4x those pixels and 8x fit. Twice native alone was too
+  // shallow: a photo that is small for the screen (fit near or above 1:1)
+  // stopped one ＋ click in, and an enlarged pixel is still worth seeing
+  // when the point is to read a detail.
   const nativeScale = fullNat.w ? longEdge(fullNat) / longEdge(nat) : 1;
-  const maxScale = Math.max(nativeScale, fit) * 2;
+  const maxScale = Math.max(nativeScale * MAX_NATIVE_ZOOM, fit * MAX_FIT_ZOOM);
   const zoomed = !!geom && geom.scale > fit * 1.02;
 
   // The live mirror lets the handlers and the non-passive wheel listener stay
@@ -504,18 +512,30 @@ function Minimap({
       ? { width: long, height: Math.round((long * nat.h) / nat.w) }
       : { width: Math.round((long * nat.w) / nat.h), height: long };
 
+  // Every handler stops propagation: the minimap sits inside the viewport,
+  // whose own pointerdown re-captured the pointer for an image pan — so a
+  // drag here moved the picture with the pointer, the opposite of moving
+  // the frame over it. A double-click would likewise have zoomed to fit.
   return (
     <div
       className="photo-minimap"
       style={size}
       onPointerDown={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         track(e);
       }}
       onPointerMove={(e) => {
+        e.stopPropagation();
         if (e.currentTarget.hasPointerCapture?.(e.pointerId)) track(e);
       }}
-      onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
+      onPointerUp={(e) => {
+        e.stopPropagation();
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }}
+      onPointerCancel={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
     >
       <img src={api.thumbURL(file.id, file.size, undefined, 160)} alt="" aria-hidden draggable={false} />
       <div
