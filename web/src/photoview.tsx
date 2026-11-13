@@ -412,17 +412,36 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
 
       {nat.w > 0 && (
         <div className="photo-zoom">
+          {/* Fit goes first: the column is bottom-anchored, so a button that
+              appears only once zoomed grows it upward and leaves ＋/− where
+              they were — below them, it pushed ＋ out from under a second
+              click. Its icon is a reset arrow, not ⤢, which is the
+              fullscreen glyph and was indistinguishable from it. */}
+          {zoomed && (
+            <button
+              className="photo-fit"
+              onClick={() => setGeom((g) => ({ ...g, scale: fit }))}
+              title="Fit (0)"
+              aria-label="Fit"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M3.5 6.5h6.25a3.25 3.25 0 0 1 0 6.5H6.5M6 3.5 3 6.5l3 3"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
           <button onClick={() => zoomAbout(1.4, box.w / 2, box.h / 2)} title="Zoom in (+)">
             ＋
           </button>
           <button onClick={() => zoomAbout(1 / 1.4, box.w / 2, box.h / 2)} title="Zoom out (−)">
             −
           </button>
-          {zoomed && (
-            <button onClick={() => setGeom((g) => ({ ...g, scale: fit }))} title="Fit (0)">
-              ⤢
-            </button>
-          )}
         </div>
       )}
 
