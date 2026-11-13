@@ -896,100 +896,110 @@ export const Player = forwardRef<
             onScrub={handleScrub}
             onScrubEnd={handleScrubEnd}
           />
-          <div className="player-transport">
-            <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
-              {paused ? "▶" : "⏸"}
-            </button>
-            <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
-              ⟲ {SKIP_SECONDS}s
-            </button>
-            <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
-              {SKIP_SECONDS}s ⟳
-            </button>
-            {hasChapters && (
-              <>
+          {/* Three groups on a 1fr|auto|1fr grid, so the buttons stay
+              truly centred whatever the side groups measure: the time on
+              the left, the transport in the middle ordered backward-to-
+              forward around play (chapter ⏮, −20s, ▶, +20s, chapter ⏭),
+              and the settings on the right. */}
+          <div className="player-transport hud-transport">
+            <div className="hud-left">
+              {/* chapterTime, not formatDuration: it renders 0 as "0:00"
+                  rather than the empty string, so the playhead does not
+                  blank out at the start of a file. */}
+              <span className="player-time">
+                <span className="pt-now">{chapterTime(currentTime)}</span>
+                <span className="pt-sep">/</span>
+                <span className="pt-total">{chapterTime(duration)}</span>
+              </span>
+            </div>
+            <div className="hud-center">
+              {hasChapters && (
                 <button onClick={prevChapter} title="Previous chapter ([ or shift+←)">
                   ⏮
                 </button>
+              )}
+              <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
+                ⟲ {SKIP_SECONDS}s
+              </button>
+              <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
+                {paused ? "▶" : "⏸"}
+              </button>
+              <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
+                {SKIP_SECONDS}s ⟳
+              </button>
+              {hasChapters && (
                 <button onClick={nextChapter} title="Next chapter (] or shift+→)">
                   ⏭
                 </button>
-              </>
-            )}
-            {/* chapterTime, not formatDuration: it renders 0 as "0:00"
-                rather than the empty string, so the playhead does not
-                blank out at the start of a file. */}
-            <span className="player-time">
-              <span className="pt-now">{chapterTime(currentTime)}</span>
-              <span className="pt-sep">/</span>
-              <span className="pt-total">{chapterTime(duration)}</span>
-            </span>
-            <span className="transport-gap" />
-            <select
-              className="rate-select"
-              value={rate}
-              title="Playback speed"
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setRate(n);
-                localStorage.setItem(RATE_KEY, String(n));
-              }}
-            >
-              {RATES.map((r) => (
-                <option key={r} value={r}>
-                  {r}×
-                </option>
-              ))}
-            </select>
-            {/* Hidden entirely with no tracks — the same posture the
-                chapter buttons above take with hasChapters. A single
-                track is a plain toggle; more than one gets a picker,
-                mirroring rate-select's own markup. */}
-            {hasSubtitles && subs.length === 1 && (
-              <button
-                className={subtitlesOn ? "primary" : undefined}
-                onClick={() => {
-                  const on = !subtitlesOn;
-                  setSubtitlesOn(on);
-                  localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
-                }}
-                title="Subtitles (c)"
-              >
-                CC
-              </button>
-            )}
-            {hasSubtitles && subs.length > 1 && (
+              )}
+            </div>
+            <div className="hud-right">
               <select
-                className="subtitle-select"
-                value={subtitlesOn ? subtitleTrack : "off"}
-                title="Subtitles"
+                className="rate-select"
+                value={rate}
+                title="Playback speed"
                 onChange={(e) => {
-                  const v = e.target.value;
-                  const on = v !== "off";
-                  setSubtitlesOn(on);
-                  localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
-                  if (on) setSubtitleTrack(Number(v));
+                  const n = Number(e.target.value);
+                  setRate(n);
+                  localStorage.setItem(RATE_KEY, String(n));
                 }}
               >
-                <option value="off">Subtitles off</option>
-                {subs.map((t, i) => (
-                  <option key={t.index} value={t.index}>
-                    {subtitleLabel(t, i)}
+                {RATES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}×
                   </option>
                 ))}
               </select>
-            )}
-            <VolumeControl {...vol} />
-            {canPip && (
-              <button onClick={togglePip} title="Picture-in-picture">
-                ⧉
-              </button>
-            )}
-            {onToggleFullscreen && (
-              <button onClick={onToggleFullscreen} title="Fullscreen (f)">
-                {isFullscreen ? "⤡" : "⤢"}
-              </button>
-            )}
+              {/* Hidden entirely with no tracks — the same posture the
+                  chapter buttons above take with hasChapters. A single
+                  track is a plain toggle; more than one gets a picker,
+                  mirroring rate-select's own markup. */}
+              {hasSubtitles && subs.length === 1 && (
+                <button
+                  className={subtitlesOn ? "primary" : undefined}
+                  onClick={() => {
+                    const on = !subtitlesOn;
+                    setSubtitlesOn(on);
+                    localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
+                  }}
+                  title="Subtitles (c)"
+                >
+                  CC
+                </button>
+              )}
+              {hasSubtitles && subs.length > 1 && (
+                <select
+                  className="subtitle-select"
+                  value={subtitlesOn ? subtitleTrack : "off"}
+                  title="Subtitles"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const on = v !== "off";
+                    setSubtitlesOn(on);
+                    localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
+                    if (on) setSubtitleTrack(Number(v));
+                  }}
+                >
+                  <option value="off">Subtitles off</option>
+                  {subs.map((t, i) => (
+                    <option key={t.index} value={t.index}>
+                      {subtitleLabel(t, i)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <VolumeControl {...vol} />
+              {canPip && (
+                <button onClick={togglePip} title="Picture-in-picture">
+                  ⧉
+                </button>
+              )}
+              {onToggleFullscreen && (
+                <button onClick={onToggleFullscreen} title="Fullscreen (f)">
+                  {isFullscreen ? "⤡" : "⤢"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

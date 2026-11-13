@@ -631,6 +631,32 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   flex-wrap: wrap;
 }
 .player-transport .transport-gap { flex: 1 1 auto; }
+/* The video HUD's row: time | transport (centred) | settings. A grid, not
+   flex with spacers, so the centre group sits at the true middle however
+   wide the side groups are. The chapter editor's rows stay plain flex. */
+.player-transport.hud-transport {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  column-gap: 12px;
+  row-gap: 6px;
+}
+.hud-transport .hud-left,
+.hud-transport .hud-center,
+.hud-transport .hud-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hud-transport .hud-right { justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 560px) {
+  /* Too narrow for three columns: transport on its own centred row, time
+     and settings sharing the one below. */
+  .player-transport.hud-transport { grid-template-columns: auto 1fr; }
+  .hud-transport .hud-center { grid-column: 1 / -1; justify-content: center; }
+  .hud-transport .hud-left { grid-row: 2; }
+  .hud-transport .hud-right { grid-row: 2; }
+}
 .player-transport button { padding: 3px 8px; font-size: 13px; }
 .rate-select { padding: 2px 4px; font-size: 12px; }
 .volume { display: inline-flex; align-items: center; gap: 4px; }
