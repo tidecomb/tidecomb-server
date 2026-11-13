@@ -77,7 +77,7 @@ changes by size+mtime, purges records whose files are gone, updates
 library stats, then extracts metadata for new/changed files only.
 
 - Dot-directories are skipped: `.Trash-1000` and friends on removable
-  drives, and the library's own `.mm-trash/` (see "Deleting files").
+  drives, and the library's own `.tc-trash/` (see "Deleting files").
 - Metadata phase flags: `--jobs N` (default 8 parallel workers),
   `--refresh-all` (re-extract everything), `--skip-metadata`.
 - `--verify` additionally re-reads each file's head+tail content
@@ -297,7 +297,7 @@ There is no `tidecomb delete` — deleting is a dashboard action. Select files i
 the browse view, then **Actions → Delete…**.
 
 Deleted files are **moved into the library's own trash**,
-`<library>/.mm-trash/`, keeping their folder structure so you can see where
+`<library>/.tc-trash/`, keeping their folder structure so you can see where
 each came from. Their index records and collection membership are removed,
 but the bytes are still there:
 
@@ -308,11 +308,11 @@ but the bytes are still there:
   the **Trash** section below lists the files, lets you select some to
   delete, or empties the whole thing.
 - **There is no restore.** Deleting from the trash — or emptying it — is
-  permanent. To put a file back, move it out of `.mm-trash/` by hand and
+  permanent. To put a file back, move it out of `.tc-trash/` by hand and
   rescan the library.
 - Managing the trash needs **admin rights on that library**, and the library
   must be online; an unreachable trash is not reported as an empty one.
-- A scan never looks inside `.mm-trash`, so trashed files stay out of the
+- A scan never looks inside `.tc-trash`, so trashed files stay out of the
   index and out of search results even before you empty it.
 - A file whose name is already taken in the trash gets a numeric suffix
   (`beach (2).mp4`); a delete never overwrites what is already there.

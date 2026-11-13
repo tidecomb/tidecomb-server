@@ -26,7 +26,7 @@ func TestRunAgainstRealBinary(t *testing.T) {
 
 	dir := t.TempDir()
 	lib := filepath.Join(dir, "lib")
-	trash := filepath.Join(lib, ".mm-trash")
+	trash := filepath.Join(lib, ".tc-trash")
 	if err := os.MkdirAll(trash, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestRunAgainstRealBinary(t *testing.T) {
 		t.Fatalf("got %d groups, want 1: %+v", len(groups), groups)
 	}
 	for _, f := range groups[0].Files {
-		if filepath.Base(filepath.Dir(f.Path)) == ".mm-trash" {
+		if filepath.Base(filepath.Dir(f.Path)) == ".tc-trash" {
 			t.Errorf("trashed file leaked into results: %s", f.Path)
 		}
 	}

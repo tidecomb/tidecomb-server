@@ -14,7 +14,7 @@ var ErrNoUploadSession = errors.New("no such upload session")
 
 // UploadSession is one in-flight upload.
 //
-// Its bytes live at <library>/.mm-staging/<ID><Ext> (internal/staging).
+// Its bytes live at <library>/.tc-staging/<ID><Ext> (internal/staging).
 // This is the authoritative half: how far the client has got, and what the
 // finished file is declared to be. Neither half is meaningful alone.
 type UploadSession struct {

@@ -23,7 +23,7 @@ import (
 //
 // The dot-prefix rule is the load-bearing one, shared with cleanDestDir: the
 // scan walk skips dot-prefixed entries, so a file renamed to ".foo" would
-// vanish from the index on the next scan (and a dotfile under .mm-trash keeps
+// vanish from the index on the next scan (and a dotfile under .tc-trash keeps
 // its csig, which reconcileMoves would rewrite onto a live record). Pure and
 // DB-free, in the spirit of search.BuildWhere; unit-tested as such.
 func cleanBaseName(name string) (string, error) {

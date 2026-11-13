@@ -163,8 +163,8 @@ type pendingFile struct {
 	// fall back to the path — a photo's album is its parent directory
 	// (there is no in-file album standard for photos), and an untagged
 	// audio file takes its title from its filename. An uploaded file is
-	// read while it still sits in .mm-staging under its session id, so
-	// those fallbacks would record "album: .mm-staging" and a title that
+	// read while it still sits in .tc-staging under its session id, so
+	// those fallbacks would record "album: .tc-staging" and a title that
 	// is a 24-hex session id. Worse, they would stick: photos are not
 	// re-extracted unless their stat witness drifts.
 	nameRel string
@@ -1245,7 +1245,7 @@ func subtitleDocs(subs []mediainfo.SubtitleStream) []map[string]any {
 		if s.Language != "" {
 			sub["language"] = s.Language
 		}
-		if s.Handler == subwrite.HandlerName {
+		if subwrite.IsOurs(s.Handler) {
 			sub["ours"] = true
 		}
 		if s.Codec != "" {
@@ -1525,7 +1525,7 @@ func extractPhotoBatch(lib config.Library, batch []pendingFile) photoBatch {
 
 // AlbumFromPath is albumFromPath, exported for the one caller that has to
 // apply it a second time: an upload commit reads a photo's metadata while
-// the bytes are still in .mm-staging, so it cannot know the parent
+// the bytes are still in .tc-staging, so it cannot know the parent
 // directory until it has placed the file. Re-deriving from the final path
 // is what makes an uploaded record identical to the one a later scan of
 // the same file would produce.

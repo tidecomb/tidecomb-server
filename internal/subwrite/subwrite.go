@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidecomb/tidecomb-server/internal/cutover"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
@@ -49,8 +50,16 @@ import (
 //
 // ⚠️ Changing this string orphans every track already written: an existing
 // transcript would start reading as a foreign one, and re-transcribing
-// would refuse rather than replace. It is effectively permanent.
-const HandlerName = "media-manager transcript"
+// would refuse rather than replace. Recognise ownership through IsOurs,
+// never by comparing with this constant. It changed once, in the rename
+// (TC-0181); internal/cutover carries the old value until the maintainer's
+// tracks have been re-saved under this one.
+const HandlerName = "Tidecomb transcript"
+
+// IsOurs reports whether a track's handler name marks it as written here.
+func IsOurs(handler string) bool {
+	return handler == HandlerName || handler == cutover.LegacyHandlerName
+}
 
 // UnknownLanguage is mov's code for "not stated". It is what an
 // unrecognised or absent language becomes, and it is also what ffmpeg
@@ -537,7 +546,7 @@ func inspect(path string) (ours bool, err error) {
 		return false, fmt.Errorf("subwrite: inspecting %s: %w", filepath.Base(path), err)
 	}
 	for _, s := range tech.Subtitles {
-		if s.Handler != HandlerName {
+		if !IsOurs(s.Handler) {
 			return false, fmt.Errorf("%w (track %d, %s)", ErrForeignSubtitles, s.Index, s.Codec)
 		}
 		ours = true

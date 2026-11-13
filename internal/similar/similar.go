@@ -41,7 +41,7 @@ const Binary = "czkawka_cli"
 // Exclusion globs applied to every run. czkawka walks the filesystem itself
 // and, unlike our scan walk (internal/scan), has no rule about dot
 // directories, so without these it happily indexes each library's own
-// .mm-trash/ and offers already-deleted files as similarity matches. The
+// .tc-trash/ and offers already-deleted files as similarity matches. The
 // second glob generalizes that to any dot directory, which is exactly the set
 // our index refuses to hold — a path we could never map back to a record id
 // anyway. Verified against czkawka 12.0.1: these do not match ordinary
@@ -54,7 +54,7 @@ const Binary = "czkawka_cli"
 // dot directories inside are then walked, but their files are not indexed,
 // so Resolve drops them as unindexed rather than offering them.
 const (
-	trashGlob  = "*/.mm-trash/*"
+	trashGlob  = "*/.tc-trash/*"
 	dotDirGlob = "*/.*/*"
 )
 
@@ -283,7 +283,7 @@ func Run(ctx context.Context, o Options, cacheDir string) ([]Group, error) {
 	// to put it. It is an intermediate, never a durable artifact: for video
 	// each entry carries its full visual signature (tens of KiB per file),
 	// which we drop on parse.
-	tmp, err := os.CreateTemp("", "mm-similar-*.json")
+	tmp, err := os.CreateTemp("", "tc-similar-*.json")
 	if err != nil {
 		return nil, fmt.Errorf("similar: temp file: %w", err)
 	}

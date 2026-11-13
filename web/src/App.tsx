@@ -138,7 +138,7 @@ export default function App() {
   // Dismissing the open-mode notice (below) is remembered per browser, not
   // per account — there is no account yet when it matters.
   const [openNoticeDismissed, setOpenNoticeDismissed] = useState(
-    () => localStorage.getItem("mm_open_notice_dismissed") === "1"
+    () => localStorage.getItem("tc_open_notice_dismissed") === "1"
   );
   const [route, navigate, replaceRoute] = useHashRoute();
   // Filters live in the URL, so a search is linkable and survives reload.
@@ -313,15 +313,15 @@ export default function App() {
     setShowInfo(loadGridInfo(scopeKey));
   }, [scopeKey, scopeDefaultView, scopeType]);
   const onViewChange = (v: ViewKind) => {
-    localStorage.setItem(`mm-view:${scopeKey}`, v);
+    localStorage.setItem(`tc-view:${scopeKey}`, v);
     setView(v);
   };
   const onGridSizeChange = (s: GridSize) => {
-    localStorage.setItem(`mm-grid-size:${scopeKey}`, s);
+    localStorage.setItem(`tc-grid-size:${scopeKey}`, s);
     setGridSize(s);
   };
   const onGridInfoChange = (v: boolean) => {
-    localStorage.setItem(`mm-grid-info:${scopeKey}`, v ? "1" : "0");
+    localStorage.setItem(`tc-grid-info:${scopeKey}`, v ? "1" : "0");
     setShowInfo(v);
   };
 
@@ -896,7 +896,7 @@ export default function App() {
             <a href="#/settings/users">Set up an account</a>
             <button
               onClick={() => {
-                localStorage.setItem("mm_open_notice_dismissed", "1");
+                localStorage.setItem("tc_open_notice_dismissed", "1");
                 setOpenNoticeDismissed(true);
               }}
             >

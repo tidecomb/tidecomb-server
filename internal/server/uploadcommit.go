@@ -128,7 +128,7 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 		Normalize: false,
 		// Derive path-based metadata from the name the client declared, not
 		// from the staging path — otherwise a photo's album is
-		// ".mm-staging" and an untagged track's title is a session id.
+		// ".tc-staging" and an untagged track's title is a session id.
 		// Bare, with no directory: where it will end up is step 6's job,
 		// and a template keyed on {album} legitimately cannot place a file
 		// whose album is not yet knowable.

@@ -317,7 +317,7 @@ const silenceSeconds = 30
 // resulting number is documented as a floor: real speech adds decoding on
 // top, which silence does not exercise.
 func runSilence(ctx context.Context, model string, threads int) (string, error) {
-	dir, err := os.MkdirTemp("", "mm-whisper-probe-")
+	dir, err := os.MkdirTemp("", "tc-whisper-probe-")
 	if err != nil {
 		return "", err
 	}

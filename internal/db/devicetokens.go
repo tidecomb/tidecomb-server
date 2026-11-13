@@ -202,7 +202,7 @@ func (s *Store) DeleteUserDeviceTokens(ctx context.Context, userID string) error
 }
 
 // ParseDeviceToken splits a presented credential into its id and secret.
-// The wire format is mmd_<id>_<secret>: the id is public and identifies
+// The wire format is tcd_<id>_<secret>: the id is public and identifies
 // which hash to compare against, so a lookup never has to scan the table.
 func ParseDeviceToken(raw string) (id, secret string, ok bool) {
 	rest, found := strings.CutPrefix(raw, DeviceTokenPrefix)
@@ -218,4 +218,4 @@ func ParseDeviceToken(raw string) (id, secret string, ok bool) {
 
 // DeviceTokenPrefix marks a credential as a device token so the server can
 // dispatch on it before anything else looks at the Authorization header.
-const DeviceTokenPrefix = "mmd_"
+const DeviceTokenPrefix = "tcd_"

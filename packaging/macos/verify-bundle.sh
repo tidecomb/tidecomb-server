@@ -101,13 +101,13 @@ elif ! env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" \
     bad "cannot round-trip a tag: bundled ffmpeg could not synthesize a test file"
 else
     env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" kid3-cli \
-        -c 'set title "mm-selftest"' -c 'set rating 80' -c save \
+        -c 'set title "tc-selftest"' -c 'set rating 80' -c save \
         "$TMP/probe.m4a" </dev/null >/dev/null 2>&1
     back="$(env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" kid3-cli \
         -c get "$TMP/probe.m4a" </dev/null 2>&1)"
     hint="no metadata plugin in Helpers/kid3/PlugIns?"
     roundtrip=1
-    case "$back" in *mm-selftest*) ;;
+    case "$back" in *tc-selftest*) ;;
         *) bad "kid3-cli wrote no title back ($hint)"; roundtrip=0 ;;
     esac
     # The 'rate' atom is what carries stars, and it is written by a different

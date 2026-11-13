@@ -54,9 +54,9 @@ const TAG_FIELDS: (keyof MediaFile)[] = [
 //
 // It is remembered globally rather than per library — it describes how
 // you like to work through a queue, not a property of the media. Same
-// `mm-` prefix and validate-on-read fallback as the view/grid-size keys.
-export const AUTO_KEY = "mm-autoadvance";
-const DWELL_KEY = "mm-dwell";
+// `tc-` prefix and validate-on-read fallback as the view/grid-size keys.
+export const AUTO_KEY = "tc-autoadvance";
+const DWELL_KEY = "tc-dwell";
 const DWELL_CHOICES = [3, 5, 10, 30];
 const DEFAULT_DWELL = 5;
 // How long the pointer must sit still before fullscreen chrome fades.

@@ -217,7 +217,7 @@ func Scan(ctx context.Context, s *db.Store, lib config.Library) (*Result, error)
 	// Measured here because a scan is when a library's cached numbers are
 	// refreshed, and the trash is a number of exactly that kind. It cannot come
 	// from the index — the walk deliberately skips dot directories, which is
-	// the only thing keeping .mm-trash out of it — so a walk is the only
+	// the only thing keeping .tc-trash out of it — so a walk is the only
 	// source, and doing it once per scan is what lets the dashboard answer
 	// "which library needs emptying" without walking every library on a page
 	// load or a scrape.

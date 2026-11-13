@@ -131,7 +131,7 @@ export function DeleteModal({
                 {planned > 0 ? (
                   <>
                     <b>{planned}</b> of {summary.count} selected file(s) ({formatSize(summary.bytes)}
-                    ) will be moved to their library's trash (<code>.mm-trash/</code>) and
+                    ) will be moved to their library's trash (<code>.tc-trash/</code>) and
                     removed from the index and from any collections. The trash sits inside each
                     library, so this does not free disk space until you empty it from the Trash
                     section of Settings &gt; Libraries.

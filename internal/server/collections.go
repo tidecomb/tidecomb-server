@@ -840,7 +840,7 @@ func (e *invalidSavedQueryError) Unwrap() error { return e.err }
 // clause rather than a post-filter loop, so there is no canRead pass there:
 // the query cannot return a row from a library the caller could not read in
 // the first place. A shuffle is handed to SQLite (search.SortRandom + seed,
-// via mm_shuffle) for the same reason. The static path filters and sorts in
+// via tc_shuffle) for the same reason. The static path filters and sorts in
 // Go only because it already holds the whole member list.
 func (s *Server) resolveCollectionMembers(r *http.Request, c *db.Collection, shuffled bool, seed int64) ([]search.Result, error) {
 	if c.IsDynamic() {

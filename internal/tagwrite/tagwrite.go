@@ -291,7 +291,7 @@ func fitsInPlace(path string, f Fields) bool {
 // died before removing — a temp here is as large as the media file it copies,
 // so an unswept one is not a rounding error. TestTempPrefixIsSwept keeps the
 // two in step.
-const tempPrefix = ".mmtag-"
+const tempPrefix = ".tctag-"
 
 // tagCopy is the tagging step of the protected path, indirected through a var
 // so a test can stand in the failure this design exists for. A drive vanishing
@@ -305,7 +305,7 @@ var tagCopy = Write
 // destination so the commit is a rename within one filesystem and therefore
 // atomic, it is dot-prefixed so the scan walk never indexes it if the process
 // dies first, and it keeps the real extension because TagLib picks its writer
-// by name — a temp called ".mmtag-123" would be edited by nothing at all.
+// by name — a temp called ".tctag-123" would be edited by nothing at all.
 func writeViaCopy(path string, f Fields) error {
 	dir := filepath.Dir(path)
 
@@ -436,7 +436,7 @@ var qtWriteExts = map[string]bool{".mov": true, ".qt": true}
 // the same directory so the rename to and from it is atomic on one filesystem.
 func mp4AliasFor(path string) (string, bool) {
 	if qtWriteExts[strings.ToLower(filepath.Ext(path))] {
-		return path + ".mmtag.mp4", true
+		return path + ".tctag.mp4", true
 	}
 	return "", false
 }

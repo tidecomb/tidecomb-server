@@ -24,7 +24,7 @@ type TrimResult struct {
 	Before float64 // the length the file claimed (seconds)
 	After  float64 // the length it now actually has
 	// Trashed is where the original went, relative to the library root
-	// (e.g. ".mm-trash/clips/a.mp4").
+	// (e.g. ".tc-trash/clips/a.mp4").
 	Trashed string
 }
 
@@ -35,7 +35,7 @@ type TrimResult struct {
 // any later remux or encode runs into the gap.
 //
 // It is a lossless stream copy, and because it rewrites the whole file the
-// original is kept: the copy is written to a hidden ".mmrepair-" file beside
+// original is kept: the copy is written to a hidden ".tcrepair-" file beside
 // it, and only once that is complete and verified is the original retired
 // into the library's trash (trash.Retire) and the copy renamed into its
 // place — the order the cutter's "Save cut" uses, so a failure at any point
@@ -87,11 +87,11 @@ func TrimTruncated(ctx context.Context, libRoot, abs string) (TrimResult, error)
 		}
 		return nil
 	}
-	// ".mmrepair-" is registered in remux.TempPrefixes, so a crash between
+	// ".tcrepair-" is registered in remux.TempPrefixes, so a crash between
 	// the remux and the rename leaves nothing the sweeper will not collect.
-	tmp := filepath.Join(filepath.Dir(abs), ".mmrepair-"+db.NewID()+filepath.Ext(abs))
+	tmp := filepath.Join(filepath.Dir(abs), ".tcrepair-"+db.NewID()+filepath.Ext(abs))
 	err = remux.Run(ctx, remux.Spec{
-		Src: abs, Dst: tmp, Label: "repair", Prefix: "mmrepair",
+		Src: abs, Dst: tmp, Label: "repair", Prefix: "tcrepair",
 		SrcArgs: []string{"-fflags", "+discardcorrupt"},
 		Args:    []string{"-map", "0", "-dn", "-c", "copy", "-map_metadata", "0", "-movflags", "+faststart"},
 		Fixup:   verify,

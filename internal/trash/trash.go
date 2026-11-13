@@ -25,7 +25,7 @@ import (
 // trashed files out of the index. A trashed file keeps its old csig, so if
 // it were ever walked, move detection would match it against its own
 // replacement and rewrite that record onto the trash path.
-const Dir = ".mm-trash"
+const Dir = ".tc-trash"
 
 var (
 	// ErrEscapes means the source is not inside the library root.
@@ -39,7 +39,7 @@ var (
 // Rel reports absSrc's library-relative slash path.
 //
 // It refuses anything that escapes libRoot, and anything already under the
-// trash — trashing a trashed file would nest .mm-trash/.mm-trash/… one level
+// trash — trashing a trashed file would nest .tc-trash/.tc-trash/… one level
 // deeper on every attempt.
 func Rel(libRoot, absSrc string) (string, error) {
 	rel, err := filepath.Rel(libRoot, absSrc)
@@ -65,7 +65,7 @@ func Rel(libRoot, absSrc string) (string, error) {
 
 // Retire moves absSrc into libRoot's trash, mirroring its library-relative
 // path, and returns the trashed file's path relative to libRoot — e.g.
-// ".mm-trash/clips/2024/beach (2).mp4".
+// ".tc-trash/clips/2024/beach (2).mp4".
 func Retire(libRoot, absSrc string) (string, error) {
 	return RetireTo(filepath.Join(libRoot, Dir), libRoot, absSrc)
 }

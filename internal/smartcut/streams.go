@@ -80,7 +80,7 @@ func planStreams(ctx context.Context, src, dir string, r videocut.Range, streams
 				f.Fate, f.Why = mediainfo.FateDropped, "none of its cues fall inside the cut"
 				continue
 			}
-			path, err := scratch.add(dir, ".mmsmartcut-*-sub.srt")
+			path, err := scratch.add(dir, ".tcsmartcut-*-sub.srt")
 			if err != nil {
 				return p, fmt.Errorf("smartcut: creating scratch file: %w", err)
 			}

@@ -247,7 +247,7 @@ CREATE TABLE IF NOT EXISTS libraries (
   trash_files     INTEGER NOT NULL DEFAULT 0,
   trash_measured  INTEGER NOT NULL DEFAULT 0,  -- unix seconds; 0 = never measured
   -- Cached staging/temp stats, refreshed by temp_sweep. Same reasoning as
-  -- trash: .mm-staging and remux temps are deliberately unindexed, so their
+  -- trash: .tc-staging and remux temps are deliberately unindexed, so their
   -- size can only come from a walk, and temp_sweep already walks the
   -- library on a schedule.
   staging_bytes    INTEGER NOT NULL DEFAULT 0,
@@ -313,7 +313,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_exp  ON sessions(expires_at);
 -- never widened: admin is always false, and scope bounds which routes the
 -- credential reaches at all. It invents no new authorization concept.
 CREATE TABLE IF NOT EXISTS device_tokens (
-  id         TEXT PRIMARY KEY,           -- the public half of mmd_<id>_<secret>
+  id         TEXT PRIMARY KEY,           -- the public half of tcd_<id>_<secret>
   user_id    TEXT NOT NULL,              -- owner; roles are read from them at each request
   name       TEXT NOT NULL DEFAULT '',   -- what the user called this device
   hash       BLOB NOT NULL,              -- bcrypt of the secret half; the secret is shown once
@@ -505,7 +505,7 @@ CREATE TABLE IF NOT EXISTS job_history_log (
 
 -- upload_sessions: one in-flight upload.
 --
--- The on-disk half is <library>/.mm-staging/<id><ext> (internal/staging).
+-- The on-disk half is <library>/.tc-staging/<id><ext> (internal/staging).
 -- This table is the other half, and the two are not interchangeable: the
 -- file is the bytes, the row is the promise about the bytes.
 --

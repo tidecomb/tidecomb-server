@@ -236,6 +236,7 @@ func (s *Server) run(ctx context.Context, lib config.Library, mode scan.SelectMo
 	defer rec.close()
 
 	s.scans.setPhase(id, phaseWalking)
+	s.migrateLegacyDirs(lib) // temporary, TC-0181; see cutover.go
 	// Hold the ingest gate for the walk only. The walk is what indexes new
 	// paths and then purges everything it did not see, so it is the phase a
 	// concurrent upload commit must not land inside; the metadata phase

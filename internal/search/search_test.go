@@ -752,7 +752,7 @@ func TestOrderBy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "mm_shuffle(id, -9007199254740993), library, path" {
+	if got != "tc_shuffle(id, -9007199254740993), library, path" {
 		t.Errorf("random: %q", got)
 	}
 	// Reversing a shuffle is just another shuffle, so Desc is ignored

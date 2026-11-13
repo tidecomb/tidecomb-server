@@ -2,7 +2,7 @@
 #
 # Seed the repo-local test libraries (libraries-test/, gitignored) with a
 # small, metadata-rich set of *synthesized* media — the stable fixture set the
-# host-side `task run` / `task scan:local` flow reads from .data/mm-local.db.
+# host-side `task run` / `task scan:local` flow reads from .data/tc-local.db.
 #
 # It is deliberately varied so search/filter fixtures are meaningful:
 #   - every kind (audio/video/photo) is represented
@@ -100,4 +100,4 @@ vtag "city/clip5.mp4"       "Downtown"      Travel  2025 80     "city;street"
 vtag "city/clip6.mp4"       "After Dark"    Travel  2025 40     "city;night"
 vtag "beach/chaptered-90s.mp4" "Chaptered 90s" Demo 2025 100    "demo;chapters"
 
-log "done — now scan: TIDECOMB_DB_PATH=.data/mm-local.db ./tidecomb scan  (or: task scan:local)"
+log "done — now scan: TIDECOMB_DB_PATH=.data/tc-local.db ./tidecomb scan  (or: task scan:local)"

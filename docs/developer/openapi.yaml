@@ -39,7 +39,7 @@ info:
       sent as `Authorization: Bearer <token>`. It authenticates as a **global
       admin**, so it is appropriate for automation, **not** for per-user clients.
     - **deviceToken**: a long-lived per-device credential,
-      `Authorization: Bearer mmd_<id>_<secret>`, minted by a signed-in user at
+      `Authorization: Bearer tcd_<id>_<secret>`, minted by a signed-in user at
       `POST /api/device-tokens`. It exists because neither credential above
       suits a **background** upload: the cookie is 30 days and does not renew,
       and the static token is global admin over everything. A device token is
@@ -1162,7 +1162,7 @@ paths:
       tags: [libraries]
       summary: What the library's trash holds
       description: |
-        Deleting a file moves it to `<library>/.mm-trash/`, which lives on the
+        Deleting a file moves it to `<library>/.tc-trash/`, which lives on the
         library's own volume — so a delete does not free space until the trash
         is emptied. This reports what is in there and what it costs.
 
@@ -1785,7 +1785,7 @@ paths:
       tags: [edit]
       summary: Delete one file
       description: |
-        Moves the file into its library's trash (`<library>/.mm-trash/`,
+        Moves the file into its library's trash (`<library>/.tc-trash/`,
         mirroring its library-relative path) and removes its index row, its
         collection membership and its recorded scan diagnostics. Requires
         library write access + a live, writable mount.
@@ -2641,7 +2641,7 @@ paths:
       summary: Fix the problems "Repair file" found
       description: |
         Fixes every problem `GET` lists, without re-encoding. The fix is
-        made to a synced copy beside the file (`.mmrepair-*`), checked, and
+        made to a synced copy beside the file (`.tcrepair-*`), checked, and
         renamed over the original, so the original is untouched on any
         failure and the file keeps its record id, tags, rating and
         chapters. Applied in order: `trailing_data` copies everything before
@@ -2652,7 +2652,7 @@ paths:
         `edit_list_replay` removes exact-duplicate edit list entries without
         changing the file size. `truncated` is the one repair that rewrites
         the whole file, so it also keeps the original: retired into the
-        library's `.mm-trash/` (same library-relative path) once the copy
+        library's `.tc-trash/` (same library-relative path) once the copy
         has verified, and named in `repaired[].detail`.
 
         Synchronous. The record is then re-derived from the file and the
@@ -3290,7 +3290,7 @@ paths:
         `dest_dir` is validated: an absolute path, a `..` segment, or **any
         dot-prefixed segment** is a `400` — the scan walk skips dot
         directories, so a file moved into one would vanish from the index (and
-        `.mm-trash` would corrupt move detection). `""` means the library root.
+        `.tc-trash` would corrupt move detection). `""` means the library root.
 
         With `to_library` omitted each file moves within its **own** library,
         so a selection spanning libraries still works. Set `to_library` to
@@ -4038,7 +4038,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  token: { type: string, example: "mmd_2f7a…_9c31…" }
+                  token: { type: string, example: "tcd_2f7a…_9c31…" }
                   detail: { $ref: "#/components/schemas/DeviceToken" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -4182,7 +4182,7 @@ paths:
       summary: Delete the selected files
       description: |
         Move every **planned** file into its library's trash
-        (`<library>/.mm-trash/`, mirroring its library-relative path) and
+        (`<library>/.tc-trash/`, mirroring its library-relative path) and
         remove its index row, its collection membership and its recorded scan
         diagnostics. A name already taken in the trash gets a numeric suffix;
         a delete never overwrites what is already there.
@@ -4739,9 +4739,9 @@ components:
       type: http
       scheme: bearer
       description: >
-        Per-device credential, "mmd_<id>_<secret>". Scoped to one library, never
+        Per-device credential, "tcd_<id>_<secret>". Scoped to one library, never
         admin, and limited to the upload routes plus GET /libraries and
-        /files/dedupe. Dispatched on the mmd_ prefix, so it never reaches the
+        /files/dedupe. Dispatched on the tcd_ prefix, so it never reaches the
         static token's comparison.
 
   parameters:
@@ -5852,7 +5852,7 @@ components:
             total_size: { type: integer, format: int64 }
             last_scan: { type: integer, format: int64, description: "Unix seconds; omitted if never scanned." }
             next_scan: { type: integer, format: int64, description: "Unix seconds at which the scheduler will next scan this library. Omitted when scan_schedule resolves to \"off\", when the server was started with the scheduler disabled, or when the library has never been scanned — in that last case it runs at the next opportunity rather than at a predictable time. Derived from the last run and the schedule, not stored." }
-            trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.mm-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
+            trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.tc-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
             trash_files: { type: integer, format: int64, description: "Cached file count of this library's trash, measured alongside trash_bytes." }
             trash_measured: { type: integer, format: int64, description: "Unix seconds when trash_bytes/trash_files were last measured. Omitted if never measured." }
 
@@ -6243,7 +6243,7 @@ components:
         from the owning user's roles at each request and then narrowed, so
         revoking the user's access to the library revokes the device's too.
       properties:
-        id: { type: string, description: "The public half of mmd_<id>_<secret>." }
+        id: { type: string, description: "The public half of tcd_<id>_<secret>." }
         user_id: { type: string }
         name: { type: string }
         library: { type: string, description: "The one library this token may upload into." }

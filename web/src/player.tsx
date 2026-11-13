@@ -35,20 +35,20 @@ const MINUTE_SECONDS = 60;
 const VIDEO_MAX_ZOOM = 8;
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-// Transport preferences persist client-side, `mm-` prefixed and validated
+// Transport preferences persist client-side, `tc-` prefixed and validated
 // on read with a fallback, like the view/grid-size keys in App.tsx.
 // Persisting matters more here than it looks: Player is keyed by file id
 // and so remounts on every queue step, and a volume that reset itself at
 // each item would be unusable.
-const VOLUME_KEY = "mm-volume";
-const MUTED_KEY = "mm-muted";
-const RATE_KEY = "mm-rate";
+const VOLUME_KEY = "tc-volume";
+const MUTED_KEY = "tc-muted";
+const RATE_KEY = "tc-rate";
 // Only on/off persists, not which track: most files have at most one, and
 // a raw index would not mean the same thing from one file to the next —
 // closer to how a real player remembers "captions on" than to remembering
 // a specific track number. defaultSubtitleTrack (below) picks the actual
 // track fresh on every file, preferring the one this server wrote.
-const SUBTITLE_KEY = "mm-subtitles";
+const SUBTITLE_KEY = "tc-subtitles";
 
 function loadVolume(): number {
   const n = Number(localStorage.getItem(VOLUME_KEY));

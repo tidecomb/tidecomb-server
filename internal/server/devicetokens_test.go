@@ -176,9 +176,9 @@ func TestDeviceTokenRejectsBadCredentials(t *testing.T) {
 	ctx := context.Background()
 
 	for _, bad := range []string{
-		"mmd_",
-		"mmd_nope",
-		"mmd_" + db.NewID() + "_deadbeef",
+		"tcd_",
+		"tcd_nope",
+		"tcd_" + db.NewID() + "_deadbeef",
 		good + "x",
 	} {
 		if w := request(t, h, "GET", "/api/libraries", bad); w.Code != http.StatusUnauthorized {
@@ -198,7 +198,7 @@ func TestDeviceTokenRejectsBadCredentials(t *testing.T) {
 	}
 }
 
-// The static token's path must be byte-for-byte what it was: the mmd_
+// The static token's path must be byte-for-byte what it was: the tcd_
 // dispatch happens before it, and must not have changed it.
 func TestStaticTokenStillWorks(t *testing.T) {
 	_, h, _, _, _ := deviceServer(t)

@@ -219,7 +219,7 @@ func TestQualityCheckInPlace(t *testing.T) {
 	row := waitEncodeIdle(t, h)
 
 	// The two files: the retired original and the committed output.
-	trashRoot := filepath.Join(lib.Path, ".mm-trash") + string(filepath.Separator)
+	trashRoot := filepath.Join(lib.Path, ".tc-trash") + string(filepath.Separator)
 	if !strings.HasPrefix(got.Source, trashRoot) || !filepath.IsAbs(got.Source) {
 		t.Errorf("Source = %q, want the retired original under %s", got.Source, trashRoot)
 	}

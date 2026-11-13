@@ -23,7 +23,7 @@ const DEFAULT_CUE_LEN = 2;
 // and a browser tab's session is exactly what sessionStorage tracks —
 // closing it is what should ask again, unlike volume/rate, which persist
 // forever in localStorage.
-const FOREIGN_ACK_KEY = "mm-subs-foreign-ack";
+const FOREIGN_ACK_KEY = "tc-subs-foreign-ack";
 
 // activeCueIndex is the cue the playhead currently sits inside, or -1
 // between cues — the cue-pane counterpart to player.tsx's

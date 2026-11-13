@@ -32,7 +32,7 @@ if (-not $Zip -or -not (Test-Path $Zip)) {
     throw "No zip found - run 'task windows:zip' first, or pass -Zip <path>."
 }
 
-$Temp = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-verify-" + [guid]::NewGuid())
+$Temp = Join-Path ([System.IO.Path]::GetTempPath()) ("tc-verify-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $Temp | Out-Null
 Expand-Archive -Path $Zip -DestinationPath $Temp
 $Stage = Get-ChildItem $Temp -Directory | Select-Object -First 1 -ExpandProperty FullName

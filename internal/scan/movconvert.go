@@ -100,7 +100,7 @@ func ConvertMovFile(ctx context.Context, s *db.Store, lib config.Library, id str
 	// same reasoning as ConvertContainers' identical two warnings. Always
 	// trashed, never hard-deleted: trash.Retire is the exact convenience
 	// wrapper the server's own delete handler calls (internal/server/
-	// delete.go), landing in the library's default ".mm-trash" — this is
+	// delete.go), landing in the library's default ".tc-trash" — this is
 	// a web-triggered action with no --trash-dir flag to opt out with.
 	out.Status = "converted"
 	out.Reason = plan.Notes(tech.Streams, tech.AudioCodec)

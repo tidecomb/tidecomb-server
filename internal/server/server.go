@@ -425,6 +425,7 @@ func New(o Options) (http.Handler, io.Closer) {
 	// Make the dummy hash now, not on the first unknown username, whose
 	// login would otherwise take twice as long as any other.
 	db.CheckPasswordForMissingUser("", s.loginCost(context.Background()))
+	s.migrateAllLegacyDirs() // temporary, TC-0181; see cutover.go
 	s.startMaintenance()
 	return h, s
 }
@@ -601,7 +602,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("POST /api/files/movconvert/summary", s.auth(s.handleMovConvertSummary))
 	mux.Handle("POST /api/files/dedupe", s.authIngest(s.handleDedupe))
 	// Resumable upload sessions. Create/append/status/abandon touch only
-	// <library>/.mm-staging and are never gated on a running scan; only
+	// <library>/.tc-staging and are never gated on a running scan; only
 	// .../complete, which places the file and indexes it, joins the
 	// scan/convert exclusion. See uploadcommit.go and ingestgate.go.
 	mux.Handle("POST /api/libraries/{id}/uploads", s.authIngest(s.handleUploadCreate))

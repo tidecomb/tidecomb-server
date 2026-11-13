@@ -90,7 +90,7 @@ type Library struct {
 	// back to, and that organize moves a file to when its metadata cannot
 	// fill Structure. Empty = DefaultInboxDir.
 	//
-	// It is deliberately *not* dot-prefixed: unlike .mm-staging (bytes in
+	// It is deliberately *not* dot-prefixed: unlike .tc-staging (bytes in
 	// flight, which the scan walk must never see) the inbox holds real,
 	// finished files that have to be indexed, browsable and editable.
 	InboxPath string `json:"inbox_path,omitempty"`

@@ -128,7 +128,7 @@ func (s *Store) DeleteLibrary(ctx context.Context, id string) error {
 		return err
 	}
 	// In-flight uploads, for the same no-FK reason. The staged bytes under
-	// <library>/.mm-staging go with the library's directory tree, which is
+	// <library>/.tc-staging go with the library's directory tree, which is
 	// the caller's business; what must not survive is a session pointing at
 	// a library that no longer exists, which a later library reusing the id
 	// would inherit as a resumable upload of someone else's file.
@@ -209,7 +209,7 @@ func (s *Store) UpdateTrashStats(ctx context.Context, id string, bytes, files, m
 	return err
 }
 
-// UpdateStagingStats writes a library's measured .mm-staging size. Same
+// UpdateStagingStats writes a library's measured .tc-staging size. Same
 // separation from UpdateLibraryStats/UpdateTrashStats as those two: measured
 // independently by temp_sweep, so a failure measuring it must not cost the
 // scan's or the trash's own numbers.

@@ -1,5 +1,5 @@
 # Example deployment: a single self-contained tidecomb container. The database
-# is an embedded SQLite file (on the mm-data volume) — there is no
+# is an embedded SQLite file (on the tc-data volume) — there is no
 # separate database service to run, back up, or upgrade.
 #
 # This is the committed template. Copy it to docker-compose.yml (see the
@@ -7,7 +7,7 @@
 # mount paths at the bottom to point at your libraries. The real
 # docker-compose.yml is gitignored — it is unique to your machine.
 #
-# Libraries are defined in the database (on the mm-data volume), not a
+# Libraries are defined in the database (on the tc-data volume), not a
 # config file: after the stack is up, add them on the dashboard's
 # Settings > Libraries page (or `docker compose exec tidecomb tidecomb
 # library add ...`). The in-container path you give each library must
@@ -127,11 +127,11 @@ services:
       # the repo-local .data/ dir, so instance state lives beside the
       # code rather than in an opaque named volume under
       # /var/lib/docker/volumes. Create it first and give it to the
-      # container user: `mkdir -p .data/mm-data && sudo chown -R
-      # 1000:1000 .data/mm-data` (match PUID/PGID above). The container
+      # container user: `mkdir -p .data/tc-data && sudo chown -R
+      # 1000:1000 .data/tc-data` (match PUID/PGID above). The container
       # drops to that uid/gid before the entrypoint and does no runtime
       # chown, so tidecomb cannot create index.db in an unwritable dir.
-      - ./.data/mm-data:/data
+      - ./.data/tc-data:/data
       # Edit these host paths to your libraries (the in-container target
       # must match the path you give the library in the dashboard).
       # Mounts are read-only by default; change :ro to :rw on a library to

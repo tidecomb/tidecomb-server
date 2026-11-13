@@ -344,9 +344,9 @@ func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id s
 	args = append(args, locationArgs(tech)...)
 	args = append(args, "-movflags", "+faststart")
 
-	// ".mmencode-" is registered in remux.TempPrefixes (internal/remux/
-	// sweep.go), the same dual use internal/scan.CutFile's ".mmcut-" temp
-	// gets: once as Run's own ffmpeg-output temp (Prefix "mmencode"
+	// ".tcencode-" is registered in remux.TempPrefixes (internal/remux/
+	// sweep.go), the same dual use internal/scan.CutFile's ".tccut-" temp
+	// gets: once as Run's own ffmpeg-output temp (Prefix "tcencode"
 	// below), and again as this hidden scratch name if the process dies
 	// between a successful Write and the commit steps. Its extension
 	// follows finalExt, not src, so a .mov->.mp4 apply writes the temp
@@ -354,7 +354,7 @@ func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id s
 	// extension when Format is unset) rather than muxing the new HEVC/AVC
 	// stream as "mov" only to rename it a moment later — true for both
 	// save verbs, since finalExt is computed before either branches.
-	tmp := filepath.Join(filepath.Dir(src), ".mmencode-"+db.NewID()+finalExt)
+	tmp := filepath.Join(filepath.Dir(src), ".tcencode-"+db.NewID()+finalExt)
 	remuxStart := time.Now()
 	// onProgress adapts opts.OnProgress (elapsed+duration) onto
 	// remux.Spec.OnProgress's plain elapsed-seconds shape — tech.Duration
@@ -366,7 +366,7 @@ func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id s
 		onProgress = func(sec float64) { opts.OnProgress(sec, tech.Duration) }
 	}
 	err = remux.Run(ctx, remux.Spec{
-		Src: src, Dst: tmp, Label: "encode", Prefix: "mmencode",
+		Src: src, Dst: tmp, Label: "encode", Prefix: "tcencode",
 		Args: args, Fixup: restoreRating(src),
 		OnOutput: opts.OnOutput, OnProgress: onProgress,
 		Duration: tech.Duration,

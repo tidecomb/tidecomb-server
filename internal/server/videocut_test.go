@@ -158,9 +158,9 @@ func TestCutInPlaceReplacesFileAndRetiresOriginal(t *testing.T) {
 		t.Errorf("file at the original path (%d bytes) should be smaller than before the cut (%d bytes)", len(after), len(before))
 	}
 
-	trashed := filepath.Join(filepath.Dir(abs), ".mm-trash", "cut.mp4")
+	trashed := filepath.Join(filepath.Dir(abs), ".tc-trash", "cut.mp4")
 	if _, err := os.Stat(trashed); err != nil {
-		t.Errorf("original should be retired into .mm-trash: %v", err)
+		t.Errorf("original should be retired into .tc-trash: %v", err)
 	}
 }
 

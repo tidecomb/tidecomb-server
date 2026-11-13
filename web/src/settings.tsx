@@ -4007,7 +4007,7 @@ function GlobalTrashSection({
     <div className="columns-config">
       <h3>Trash</h3>
       <p className="hint">
-        Deleted files are moved to <code>.mm-trash/</code> inside the library
+        Deleted files are moved to <code>.tc-trash/</code> inside the library
         they came from, so they still take up disk space until they are
         removed from here. There is no restore: deleting from the trash is
         permanent.
@@ -4138,7 +4138,7 @@ function GlobalTrashSection({
         <Modal title="Delete from trash" onClose={closeConfirm}>
           <div className="bulk-note danger">
             <b>{selected.size}</b> file(s) will be deleted from their
-            libraries' <code>.mm-trash/</code> permanently. This is not the
+            libraries' <code>.tc-trash/</code> permanently. This is not the
             same as deleting from the library — these files have already
             been deleted once, and there is nothing left to recover them
             from.

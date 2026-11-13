@@ -78,10 +78,10 @@ func CutFile(ctx context.Context, s *db.Store, lib config.Library, id string, rn
 	out := CutOutcome{ID: id, Path: rel}
 	src := filepath.Join(lib.Path, filepath.FromSlash(rel))
 
-	// ".mmcut-" is registered in remux.TempPrefixes (internal/remux/sweep.go)
+	// ".tccut-" is registered in remux.TempPrefixes (internal/remux/sweep.go)
 	// so an abandoned one — the process dying between a successful Write and
 	// the commit steps below — is still collected by the maintenance sweep.
-	tmp := filepath.Join(filepath.Dir(src), ".mmcut-"+db.NewID()+filepath.Ext(src))
+	tmp := filepath.Join(filepath.Dir(src), ".tccut-"+db.NewID()+filepath.Ext(src))
 	remuxStart := time.Now()
 	if err := videocut.Write(ctx, src, tmp, rng, restoreRating); err != nil {
 		return out, err
@@ -121,12 +121,12 @@ func CutFileSmart(ctx context.Context, s *db.Store, lib config.Library, id strin
 	out := CutOutcome{ID: id, Path: rel}
 	src := filepath.Join(lib.Path, filepath.FromSlash(rel))
 
-	// ".mmsmartcut-" is registered in remux.TempPrefixes for the same dual
-	// use ".mmcut-"/".mmencode-" already document: internal/smartcut.Write's
+	// ".tcsmartcut-" is registered in remux.TempPrefixes for the same dual
+	// use ".tccut-"/".tcencode-" already document: internal/smartcut.Write's
 	// own scratch segments and Run output temp, and again here as the
 	// hidden scratch name this function renames the finished result onto
 	// the original's exact path from.
-	tmp := filepath.Join(filepath.Dir(src), ".mmsmartcut-"+db.NewID()+filepath.Ext(src))
+	tmp := filepath.Join(filepath.Dir(src), ".tcsmartcut-"+db.NewID()+filepath.Ext(src))
 	remuxStart := time.Now()
 	plan, err := smartcut.Write(ctx, src, tmp, rng, profile, restoreRating, opts)
 	out.Plan = &plan

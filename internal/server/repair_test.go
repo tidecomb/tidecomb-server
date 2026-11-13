@@ -90,7 +90,7 @@ func TestRepairReplayingEditList(t *testing.T) {
 	if flagged, _ := srv.store.EventFileIDs(ctx, "clips", db.EventEditListReplays); flagged[id] {
 		t.Error("edit_list_replays finding not retracted after repair")
 	}
-	if left, _ := filepath.Glob(filepath.Join(lib.Path, ".mmrepair-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(lib.Path, ".tcrepair-*")); len(left) != 0 {
 		t.Errorf("repair left its work copy behind: %v", left)
 	}
 
@@ -204,10 +204,10 @@ func TestRepairTruncated(t *testing.T) {
 	if in, err := mp4tags.Inspect(abs); err != nil || !in.Whole() {
 		t.Errorf("after repair: %+v, %v; want whole", in, err)
 	}
-	if _, err := os.Stat(filepath.Join(lib.Path, ".mm-trash", "cut.mp4")); err != nil {
+	if _, err := os.Stat(filepath.Join(lib.Path, ".tc-trash", "cut.mp4")); err != nil {
 		t.Errorf("original not kept in the trash: %v", err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(lib.Path, ".mmrepair-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(lib.Path, ".tcrepair-*")); len(left) != 0 {
 		t.Errorf("repair left its work copy behind: %v", left)
 	}
 }

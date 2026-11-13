@@ -1567,7 +1567,7 @@ export type StorageStatus = {
   // When the trash was last measured. Absent means never, so the
   // figures should not be presented as current.
   trash_measured?: number;
-  // Same "last measured" story as trash, but for .mm-staging (upload_sweep)
+  // Same "last measured" story as trash, but for .tc-staging (upload_sweep)
   // and resting remux temps (temp_sweep) — both measured by temp_sweep.
   staging_files: number;
   staging_bytes: number;

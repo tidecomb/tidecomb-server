@@ -12,9 +12,9 @@ import (
 // ShuffleFunc is the SQL name of the seeded shuffle ordering function.
 // search.OrderBy renders it into an ORDER BY clause; nothing else should
 // need the literal.
-const ShuffleFunc = "mm_shuffle"
+const ShuffleFunc = "tc_shuffle"
 
-// init registers mm_shuffle(id, seed) with the SQLite driver.
+// init registers tc_shuffle(id, seed) with the SQLite driver.
 //
 // Registration is global and applies to every connection opened
 // afterwards — including the throwaway stores in internal/mtest — so it

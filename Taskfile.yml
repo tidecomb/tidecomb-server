@@ -17,7 +17,7 @@ vars:
   # dev/compose flow never accidentally pushes or pulls from a registry.
   GHCR_IMAGE: ghcr.io/tidecomb/tidecomb-server
   # Repo-local SQLite database for the host-side run/scan:local flow.
-  LOCAL_DB: .data/mm-local.db
+  LOCAL_DB: .data/tc-local.db
   # Its thumbnail cache and log live beside it, not in the per-user cache dir that an
   # installed app uses (and that the old-name guard watches).
   LOCAL_DATA: .data/cache
@@ -49,8 +49,8 @@ tasks:
   build:
     desc: Full build — frontend + binary with embedded dashboard
     # once per invocation: `run` depends on build both directly and through
-    # libs:test, and Task starts deps in parallel, so without this two copies
-    # raced on `ln -sf ... mm` ("ln: mm: File exists").
+    # libs:test, and Task starts deps in parallel, so without this two builds
+    # ran at once.
     run: once
     cmds:
       - task: build:web
@@ -76,7 +76,6 @@ tasks:
     run: once
     cmds:
       - go build -o {{.BINARY}} ./cmd/tidecomb
-      - ln -sf {{.BINARY}} mm
     sources:
       - '**/*.go'
       - go.mod
@@ -220,7 +219,7 @@ tasks:
         cat > dist/release-notes.md <<'NOTES'
         ## Downloads
         - **macOS** — `Tidecomb-{{.VERSION}}-<arch>.dmg` (+ `corresponding-source-{{.VERSION}}.tar.gz`, a GPL/LGPL license obligation named in the DMG's own notice — not optional)
-        - **Windows** — `mm-{{.VERSION}}-windows-<arch>.zip`
+        - **Windows** — `tidecomb-{{.VERSION}}-windows-<arch>.zip`
         - **Linux** — no binary asset here; pull the container image instead:
           ```
           docker pull {{.GHCR_IMAGE}}:{{.VERSION}}
@@ -322,7 +321,7 @@ tasks:
   clean:
     desc: Remove this repo's build artifacts (binary, frontend, macOS app/DMG)
     cmds:
-      - rm -f {{.BINARY}} mm
+      - rm -f {{.BINARY}}
       - rm -rf web/dist web/node_modules
       - rm -rf dist
 
@@ -449,7 +448,7 @@ tasks:
     # the BuildKit cache. This drops both. It does NOT touch tagged images
     # (tidecomb), running/stopped containers, or the ./.data/
     # instance tree (which now holds the SQLite DB + thumbnail cache
-    # under .data/mm-data, bind-mounted rather than in a named volume).
+    # under .data/tc-data, bind-mounted rather than in a named volume).
     cmds:
       - docker image prune -f
       - docker builder prune -f

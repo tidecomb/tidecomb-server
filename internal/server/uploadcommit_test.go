@@ -128,8 +128,8 @@ func TestUploadCommitPlacesByTemplate(t *testing.T) {
 
 // Several fields have no in-file source and fall back to the path: a
 // photo's album is its parent directory, an untagged track's title is its
-// filename. Extraction happens while the bytes are still in .mm-staging
-// under a session id, so without care those record ".mm-staging" and a hex
+// filename. Extraction happens while the bytes are still in .tc-staging
+// under a session id, so without care those record ".tc-staging" and a hex
 // id — and they stick, because a photo is not re-extracted until its stat
 // witness drifts.
 //
@@ -153,7 +153,7 @@ func TestUploadCommitDoesNotLeakStagingIntoMetadata(t *testing.T) {
 	if err := json.Unmarshal([]byte(doc), &f); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(f.Album, ".mm-staging") {
+	if strings.Contains(f.Album, ".tc-staging") {
 		t.Errorf("album = %q; the staging directory leaked into the record", f.Album)
 	}
 	// A photo's album is its parent directory and has no other source, so

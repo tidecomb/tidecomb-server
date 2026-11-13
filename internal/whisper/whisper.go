@@ -385,7 +385,7 @@ func Transcribe(ctx context.Context, mediaPath string, opt Options) (Result, err
 		return Result{}, ErrNoModel
 	}
 
-	dir, err := os.MkdirTemp("", "mm-whisper-")
+	dir, err := os.MkdirTemp("", "tc-whisper-")
 	if err != nil {
 		return Result{}, err
 	}

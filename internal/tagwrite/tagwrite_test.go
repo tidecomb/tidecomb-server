@@ -186,7 +186,7 @@ func TestWriteMOVAlias(t *testing.T) {
 	if after.Mode() != before.Mode() {
 		t.Errorf("mode changed: %v -> %v", before.Mode(), after.Mode())
 	}
-	if _, err := os.Stat(path + ".mmtag.mp4"); !os.IsNotExist(err) {
+	if _, err := os.Stat(path + ".tctag.mp4"); !os.IsNotExist(err) {
 		t.Errorf("alias file should be cleaned up, stat err = %v", err)
 	}
 	entries, _ := os.ReadDir(dir)

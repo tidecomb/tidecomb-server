@@ -203,7 +203,7 @@ type Library struct {
 	TrashFiles    int64 `json:"trash_files"`
 	TrashMeasured int64 `json:"trash_measured,omitempty"`
 	// Cached staging/temp stats, refreshed by temp_sweep. Same reasoning as
-	// the trash fields above: neither .mm-staging nor a remux temp is
+	// the trash fields above: neither .tc-staging nor a remux temp is
 	// indexed, so size can only come from a walk.
 	StagingBytes    int64 `json:"staging_bytes"`
 	StagingFiles    int64 `json:"staging_files"`

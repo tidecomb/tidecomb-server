@@ -192,7 +192,7 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 		defer s.fallbacks.releaseCopy()
 	}
 
-	scratch, err := os.MkdirTemp("", "mm-dl-transcode-*")
+	scratch, err := os.MkdirTemp("", "tc-dl-transcode-*")
 	if err != nil {
 		s.internalError(w, err)
 		return

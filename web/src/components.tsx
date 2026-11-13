@@ -1524,13 +1524,13 @@ export const GRID_SIZES: Record<GridSize, { cls: string; w: number }> = {
 // default. Mirrors config.ValidViews/DefaultViewFor in Go.
 export function loadView(scopeKey: string, def: string | undefined, type?: string): ViewKind {
   const valid = viewsForType(type);
-  const stored = localStorage.getItem(`mm-view:${scopeKey}`);
+  const stored = localStorage.getItem(`tc-view:${scopeKey}`);
   if (stored && valid.includes(stored as ViewKind)) return stored as ViewKind;
   if (def && valid.includes(def as ViewKind)) return def as ViewKind;
   return defaultViewForType(type);
 }
 export function loadGridSize(scopeKey: string): GridSize {
-  const s = localStorage.getItem(`mm-grid-size:${scopeKey}`);
+  const s = localStorage.getItem(`tc-grid-size:${scopeKey}`);
   return s === "s" || s === "m" || s === "l" ? s : "m";
 }
 // loadGridInfo resolves whether a scope's grid tiles show their filename +
@@ -1540,7 +1540,7 @@ export function loadGridSize(scopeKey: string): GridSize {
 // loadGridSize above — and it defaults on, matching what the web grid has
 // always shown.
 export function loadGridInfo(scopeKey: string): boolean {
-  return localStorage.getItem(`mm-grid-info:${scopeKey}`) !== "0";
+  return localStorage.getItem(`tc-grid-info:${scopeKey}`) !== "0";
 }
 
 // MediaGrid is the grid browse view shared by photo and video libraries:
@@ -1954,9 +1954,9 @@ const PLAY_LABELS: Record<string, { random: string; ordered: string }> = {
 export const PLAYABLE_KINDS = Object.keys(PLAY_LABELS);
 
 // Shuffle is a standing preference, not a per-press choice, so it is
-// remembered globally — the same `mm-` prefix and validate-on-read
+// remembered globally — the same `tc-` prefix and validate-on-read
 // fallback as the auto-advance and view keys.
-const SHUFFLE_KEY = "mm-shuffle";
+const SHUFFLE_KEY = "tc-shuffle";
 
 function loadShuffle(): boolean {
   return localStorage.getItem(SHUFFLE_KEY) === "1";
@@ -2268,7 +2268,7 @@ const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
     .map(([k, d]) => [k, d.width!])
 );
 
-const WIDTHS_KEY = "mm-column-widths";
+const WIDTHS_KEY = "tc-column-widths";
 
 function loadWidths(): Record<string, number> {
   try {

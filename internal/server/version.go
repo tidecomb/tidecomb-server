@@ -34,7 +34,7 @@ var capabilities = []string{
 	// do not need this; it exists for shuffling a set that only the
 	// server can enumerate.
 	"search.random",
-	// Delete a file to its library's trash (<library>/.mm-trash/), or
+	// Delete a file to its library's trash (<library>/.tc-trash/), or
 	// unlink it with permanent: POST /api/files/delete[/summary] and
 	// DELETE /api/files/{id}. Purges the index row and collection
 	// membership. Managing what lands there is trash.manage, advertised

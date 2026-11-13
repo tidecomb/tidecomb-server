@@ -61,7 +61,7 @@ scrape_configs:
       - targets: ["media-server.lan:5831"]
     authorization:
       type: Bearer
-      credentials_file: /etc/prometheus/mm-token   # the file holds the token, nothing else
+      credentials_file: /etc/prometheus/tidecomb-token   # the file holds the token, nothing else
 ```
 
 ### By hand

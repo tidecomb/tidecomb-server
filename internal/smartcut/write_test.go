@@ -261,7 +261,7 @@ func boxOffset(t *testing.T, path, want string) int64 {
 	return -1
 }
 
-// scratchLeftBehind reports any ".mmsmartcut-" file still sitting in dir —
+// scratchLeftBehind reports any ".tcsmartcut-" file still sitting in dir —
 // Write's own scratch cleanup must never leave one, or an ordinary crash-
 // free run would grow the library with debris no maintenance sweep is
 // needed to catch (it is dot-prefixed and registered there purely for the
@@ -274,7 +274,7 @@ func scratchLeftBehind(t *testing.T, dir string) []string {
 	}
 	var left []string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".mmsmartcut-") {
+		if strings.HasPrefix(e.Name(), ".tcsmartcut-") {
 			left = append(left, e.Name())
 		}
 	}

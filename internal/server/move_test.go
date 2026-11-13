@@ -356,7 +356,7 @@ func TestMoveRequestErrors(t *testing.T) {
 		want int
 	}{
 		{"bad dest_dir", map[string]any{"selector": sel, "dest_dir": "../escape"}, http.StatusBadRequest},
-		{"dot dest_dir", map[string]any{"selector": sel, "dest_dir": ".mm-trash/x"}, http.StatusBadRequest},
+		{"dot dest_dir", map[string]any{"selector": sel, "dest_dir": ".tc-trash/x"}, http.StatusBadRequest},
 		{"bad on_conflict", map[string]any{"selector": sel, "dest_dir": "x", "on_conflict": "clobber"}, http.StatusBadRequest},
 		{"unknown to_library", map[string]any{"selector": sel, "dest_dir": "x", "to_library": "nope"}, http.StatusNotFound},
 	}
@@ -416,8 +416,8 @@ func TestCleanDestDir(t *testing.T) {
 		{"..", "", true},
 		{"a/../b", "", true},
 		{"/etc/passwd", "", true},
-		{".mm-trash", "", true},
-		{".mm-trash/x", "", true},
+		{".tc-trash", "", true},
+		{".tc-trash/x", "", true},
 		{"a/.hidden/b", "", true},
 		{".config", "", true},
 	}

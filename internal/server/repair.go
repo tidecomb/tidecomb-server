@@ -52,7 +52,7 @@ const (
 // repairTempPrefix names the repair's work copy. Registered in
 // remux.TempPrefixes so temp_sweep collects one a crash left behind — it is
 // as large as the file it copies.
-const repairTempPrefix = ".mmrepair-"
+const repairTempPrefix = ".tcrepair-"
 
 type repairIssue struct {
 	Kind    string `json:"kind"`
@@ -300,7 +300,7 @@ func repairEditList(abs string) (int, error) {
 }
 
 // replaceViaCopy is every in-Go repair's write path: fill writes the new
-// content into a synced ".mmrepair-" temp beside abs, check may modify and
+// content into a synced ".tcrepair-" temp beside abs, check may modify and
 // must approve it, and only then is it renamed over the original, with
 // mode and ownership restored. The original is untouched on any failure,
 // and tagwrite stays the only writer that edits a file in place.
