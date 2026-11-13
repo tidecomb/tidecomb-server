@@ -206,6 +206,10 @@ export function useFullscreen(ref: React.RefObject<HTMLElement | null>) {
 // tier, throttled to one call per animation frame; omitting them is free,
 // which is what lets callers that only need click/drag-to-seek (the
 // chapter editor, the thumbnail-crop picker) pass none of them.
+// A press this close to the handle's centre (px) grabs the handle rather
+// than seeking to the pointer; a little over the ball's radius.
+const GRAB_SLOP_PX = 10;
+
 export function useScrubDrag(
   ref: React.RefObject<HTMLElement | null>,
   duration: number,
@@ -230,6 +234,11 @@ export function useScrubDrag(
   const rafRef = useRef<number | null>(null);
   const pendingRef = useRef<number | null>(null);
   const scrubbingRef = useRef(false);
+  // How far off the handle's centre the press landed, when it landed on
+  // the handle: subtracted from every later position so grabbing the
+  // ball never jumps the playhead by the few pixels between the pointer
+  // and its centre. Zero for a press anywhere else, which seeks there.
+  const grabRef = useRef(0);
 
   const scheduleScrub = (t: number) => {
     pendingRef.current = t;
@@ -264,13 +273,26 @@ export function useScrubDrag(
     timeAt,
     onPointerDown: (e: React.PointerEvent) => {
       if (duration <= 0) return;
+      // Without this a press is also a mousedown, which starts a text
+      // selection; dragging that selection becomes a native drag-and-drop
+      // of the transport's text (the ghost "20s 20s 4:54" image) instead
+      // of a scrub. Nothing here listens for the click it would cancel —
+      // the seek commits on pointerup.
+      e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       scrubbingRef.current = false;
-      setDragTime(timeAt(e.clientX));
+      grabRef.current = 0;
+      const handle = ref.current?.querySelector<HTMLElement>(".scrub-handle");
+      if (handle) {
+        const h = handle.getBoundingClientRect();
+        const off = e.clientX - (h.left + h.width / 2);
+        if (Math.abs(off) <= GRAB_SLOP_PX) grabRef.current = off;
+      }
+      setDragTime(timeAt(e.clientX - grabRef.current));
     },
     onPointerMove: (e: React.PointerEvent) => {
       if (dragTime === null) return;
-      const t = timeAt(e.clientX);
+      const t = timeAt(e.clientX - grabRef.current);
       setDragTime(t);
       if (!scrubbingRef.current) {
         scrubbingRef.current = true;
@@ -280,7 +302,7 @@ export function useScrubDrag(
     },
     onPointerUp: (e: React.PointerEvent) => {
       if (dragTime === null) return;
-      const t = timeAt(e.clientX);
+      const t = timeAt(e.clientX - grabRef.current);
       setDragTime(null);
       cancelScrub();
       onSeek(t);

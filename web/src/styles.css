@@ -848,6 +848,29 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   border-radius: 5px;
   cursor: pointer;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The grab zone, larger than the 10px bar it draws: a press a few pixels
+   off the bar (or on the ball's overhang) used to land on the HUD and
+   start a text selection, which the drag then carried off as a native
+   drag image. Part of the bar, so its events are the bar's; timeAt maps
+   x against the bar's own rect, so the extra height changes nothing
+   about where a press seeks. Stays inside the bar's 8px top margin and
+   the transport's 6px gap below, clear of the buttons. */
+.chapter-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -7px;
+  bottom: -6px;
+}
+/* Nothing in the HUD is text worth selecting, and a stray selection is
+   what turns a missed scrub into a drag of the transport's labels. */
+.player-hud {
+  user-select: none;
+  -webkit-user-select: none;
 }
 .player-offer {
   /* The offer sits in the same amber block as the codec warning, because
@@ -920,16 +943,17 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
 .scrub-handle {
   position: absolute;
   top: 50%;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  margin-top: -6px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  margin-top: -7px;
   background: var(--accent);
   border-radius: 50%;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity 0.12s ease, transform 0.12s ease;
 }
+.chapter-bar.dragging .scrub-handle { transform: scale(1.15); }
 .chapter-bar:hover .scrub-handle,
 .chapter-bar.dragging .scrub-handle,
 /* The three editing surfaces (chapters, thumbnail picker, video cutter)
