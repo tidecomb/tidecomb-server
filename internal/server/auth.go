@@ -12,11 +12,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
+	"github.com/tidecomb/tidecomb-server/internal/metrics"
 	"github.com/tidecomb/tidecomb-server/internal/passwords"
 )
 
@@ -295,6 +297,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, sid st
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	addr := s.clientIP(r)
 	if !s.loginLimiter.allowAddress(addr) {
+		s.metrics.LoginAttempt(metrics.LoginRateLimited)
 		jsonError(w, http.StatusTooManyRequests, "too many login attempts; try again later")
 		return
 	}
@@ -311,6 +314,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// A token attempt counts under the empty username.
 	username := strings.ToLower(body.Username)
 	if !s.loginLimiter.allowAccount(addr, username) {
+		s.metrics.LoginAttempt(metrics.LoginRateLimited)
 		jsonError(w, http.StatusTooManyRequests, "too many login attempts; try again later")
 		return
 	}
@@ -326,7 +330,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			s.checkMissingUser(body.Password, cost)
 		}
 		if err != nil || !u.CheckPassword(body.Password) {
-			s.loginLimiter.failed(addr, username)
+			s.loginFailed(addr, username)
 			jsonError(w, http.StatusUnauthorized, "invalid username or password")
 			return
 		}
@@ -338,12 +342,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// nothing to validate; a session is still handed out so the
 		// SPA flow works the same
 	default:
-		s.loginLimiter.failed(addr, username)
+		s.loginFailed(addr, username)
 		jsonError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 
 	s.loginLimiter.succeeded(addr, username)
+	s.metrics.LoginAttempt(metrics.LoginOK)
 
 	sid, err := s.newSession(r.Context(), userID, "")
 	if err != nil {
@@ -352,6 +357,25 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, r, sid, int(sessionTTL.Seconds()))
 	s.writeSessionInfo(w, r, sid)
+}
+
+// loginFailed records a wrong username, password or token: against the
+// limiter, in tidecomb_login_attempts_total, and, at the moment an address
+// or an account-from-an-address first reaches its limit, as one warning
+// (TC-0183). One line per lockout, not per refused attempt, so an attack
+// cannot flood the log. It names the client address and which limit was
+// reached, never the username: people type passwords into that field.
+func (s *Server) loginFailed(addr, username string) {
+	s.metrics.LoginAttempt(metrics.LoginBadCredentials)
+	accountReached, addressReached := s.loginLimiter.failed(addr, username)
+	switch {
+	case addressReached:
+		slog.Warn("login rate limit reached for an address",
+			"client", addr, "failures", loginAddressMax, "window", loginWindow.String())
+	case accountReached:
+		slog.Warn("login rate limit reached for one account from an address",
+			"client", addr, "failures", loginAccountMax, "window", loginWindow.String())
+	}
 }
 
 // handleLogout revokes the caller's session and clears the cookie.

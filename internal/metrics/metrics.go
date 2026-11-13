@@ -43,6 +43,7 @@ type Registry struct {
 	events       *prometheus.CounterVec
 	tagWrites    *prometheus.CounterVec
 	workRejected *prometheus.CounterVec
+	loginAttempt *prometheus.CounterVec
 	tagWriteTime *prometheus.HistogramVec
 
 	inventory    *inventoryCollector
@@ -167,6 +168,17 @@ const (
 	WorkTranscode = "transcode"
 )
 
+// Login outcomes (TC-0183): a success, a wrong username/password/token, and
+// an attempt refused by the rate limit before any password was checked.
+// Outcome only — never the username or the client address, which are the
+// private and unbounded parts. The ratio of the last two to the first is
+// what an alert on an Internet-exposed server watches.
+const (
+	LoginOK             = "ok"
+	LoginBadCredentials = "bad_credentials"
+	LoginRateLimited    = "rate_limited"
+)
+
 // tagWriteBuckets span an in-place tag edit (milliseconds, dominated by kid3's
 // process startup) and a whole-file copy of a large video (tens of seconds).
 // The HTTP buckets are wrong for both ends of that.
@@ -226,6 +238,11 @@ func New(apiVersion, goVersion string) *Registry {
 		Namespace: Namespace, Subsystem: "work", Name: "rejected_total",
 		Help: "Requests answered 503 because their work budget was full, by class (render, transcode).",
 	}, []string{"class"})
+
+	r.loginAttempt = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: Namespace, Subsystem: "login", Name: "attempts_total",
+		Help: "Sign-in attempts by result (ok, bad_credentials, rate_limited).",
+	}, []string{"result"})
 
 	r.tagWriteTime = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Namespace: Namespace, Subsystem: "tag_write", Name: "duration_seconds",
@@ -303,7 +320,7 @@ func New(apiVersion, goVersion string) *Registry {
 
 	r.reg.MustRegister(
 		r.httpRequests, r.httpDuration, r.httpInFlight, r.buildInfo, r.scrapeErrors,
-		r.events, r.tagWrites, r.tagWriteTime, r.workRejected,
+		r.events, r.tagWrites, r.tagWriteTime, r.workRejected, r.loginAttempt,
 		r.scanRuns, r.scanTime, r.scanFiles, r.scanFailures, r.scanBroken, r.jobRuns, r.jobTime,
 		r.bytesRecv, r.uploads,
 		r.bytesSent,
@@ -407,6 +424,14 @@ func (r *Registry) WorkRejected(class string) {
 		class = "other"
 	}
 	r.workRejected.WithLabelValues(class).Inc()
+}
+
+// LoginAttempt counts one sign-in attempt by result.
+func (r *Registry) LoginAttempt(result string) {
+	if result != LoginOK && result != LoginBadCredentials && result != LoginRateLimited {
+		result = "other"
+	}
+	r.loginAttempt.WithLabelValues(result).Inc()
 }
 
 // TagWrite records one tag write: which path it took, and how long it took.

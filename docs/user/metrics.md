@@ -124,6 +124,18 @@ it survives a restart).
 
 **Media** — `tidecomb_media_bytes_sent_total{library,kind}`.
 
+**Sign-ins** — `tidecomb_login_attempts_total{result}`, where `result` is `ok`,
+`bad_credentials` (a wrong username, password or token) or `rate_limited`
+(refused by the login rate limit before any password was checked). Never the
+username or the client's address. When an address, or one account from an
+address, reaches the rate limit, the server also logs one warning naming that
+address; it does not log each refused attempt after that.
+
+**Busy** — `tidecomb_work_rejected_total{class}`: requests answered 503 ("busy,
+retry shortly") because the thumbnail-render (`render`) or transcode
+(`transcode`) budget was full. Clients retry these; a steady rate means the
+machine is short of capacity for how it is being used.
+
 Plus `tidecomb_build_info`, `tidecomb_scrape_errors_total`, and the standard `go_*` /
 `process_*` collectors.
 
@@ -143,6 +155,13 @@ increase(tidecomb_scan_files_total{outcome="purged"}[1h]) > 0.1 * tidecomb_libra
 # files index and half-play, so without this the first symptom is playback
 # stopping halfway through, months later.
 increase(tidecomb_scan_incomplete_total[1h]) > 0
+
+# Someone is guessing passwords. Worth having on any server reachable from
+# the Internet; tune the threshold to how many people sign in.
+increase(tidecomb_login_attempts_total{result="bad_credentials"}[15m]) > 20
+
+# The login rate limit is turning someone away.
+increase(tidecomb_login_attempts_total{result="rate_limited"}[15m]) > 0
 
 # Maintenance stopped running.
 time() - tidecomb_job_last_success_timestamp_seconds{job="session_sweep"} > 7 * 86400

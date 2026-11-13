@@ -224,6 +224,10 @@ func TestLabelValuesAreBounded(t *testing.T) {
 	r.WorkRejected(WorkRender)
 	r.WorkRejected("some_new_class")
 
+	// Nor an undeclared login result.
+	r.LoginAttempt(LoginBadCredentials)
+	r.LoginAttempt("someone_typed_this")
+
 	out := scrape(t, r)
 	if strings.Contains(out, "something_someone_invented") {
 		t.Error("an undeclared event name became a label value")
@@ -234,6 +238,11 @@ func TestLabelValuesAreBounded(t *testing.T) {
 	if !strings.Contains(out, `tidecomb_work_rejected_total{class="render"} 1`) ||
 		!strings.Contains(out, `tidecomb_work_rejected_total{class="other"} 1`) {
 		t.Errorf("work_rejected series wrong:\n%s", filter(out, "tidecomb_work_rejected_total"))
+	}
+	if strings.Contains(out, "someone_typed_this") ||
+		!strings.Contains(out, `tidecomb_login_attempts_total{result="bad_credentials"} 1`) ||
+		!strings.Contains(out, `tidecomb_login_attempts_total{result="other"} 1`) {
+		t.Errorf("login_attempts series wrong:\n%s", filter(out, "tidecomb_login_attempts_total"))
 	}
 	if strings.Contains(out, "sideways") {
 		t.Error("an undeclared route became a label value")

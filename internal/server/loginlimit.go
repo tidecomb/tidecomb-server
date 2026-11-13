@@ -55,8 +55,12 @@ func (t *failureTable) recent(key string, now time.Time, window time.Duration) [
 	return kept
 }
 
-func (t *failureTable) add(key string, now time.Time, window time.Duration, maxKeys int) {
+// add records a failure for key and reports whether that was the one that
+// brought key to its limit: true once per crossing, since a key at its limit
+// is refused before any further failure is recorded.
+func (t *failureTable) add(key string, now time.Time, window time.Duration, maxKeys int) (reached bool) {
 	list := t.recent(key, now, window)
+	before := len(list)
 	if list == nil && len(t.m) >= maxKeys {
 		for k := range t.m {
 			t.recent(k, now, window)
@@ -70,6 +74,7 @@ func (t *failureTable) add(key string, now time.Time, window time.Duration, maxK
 		list = list[len(list)-t.max:]
 	}
 	t.m[key] = list
+	return before < t.max && len(list) >= t.max
 }
 
 // evictIdlest drops the key whose latest failure is oldest.
@@ -134,13 +139,17 @@ func (l *loginLimiter) allowAccount(addr, username string) bool {
 	return len(l.byAccount.recent(accountKey(addr, username), l.now(), l.window)) < l.byAccount.max
 }
 
-// failed records one failed attempt against both counters.
-func (l *loginLimiter) failed(addr, username string) {
+// failed records one failed attempt against both counters, and reports
+// which of them this attempt brought to its limit (each true once per
+// crossing), so the caller can log the moment a lockout starts rather than
+// every attempt refused during it.
+func (l *loginLimiter) failed(addr, username string) (accountReached, addressReached bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	l.byAccount.add(accountKey(addr, username), now, l.window, l.maxKeys)
-	l.byAddress.add(limitKey(addr), now, l.window, l.maxKeys)
+	accountReached = l.byAccount.add(accountKey(addr, username), now, l.window, l.maxKeys)
+	addressReached = l.byAddress.add(limitKey(addr), now, l.window, l.maxKeys)
+	return accountReached, addressReached
 }
 
 // succeeded clears that account's count from that address, so a person who
