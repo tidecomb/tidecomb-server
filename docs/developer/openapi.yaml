@@ -965,6 +965,15 @@ paths:
 
         Gated by **write access to the library** (per-library admin role),
         not global admin. One scan per library at a time.
+
+        Library scans run **one at a time, server-wide**, in the order they
+        were accepted — whether started here, by a scan-all, or on a
+        schedule. A scan accepted while another runs still returns 202, then
+        reports `state: running`, `phase: queued` until its turn. A queued
+        scan already counts as running: its library refuses a second scan,
+        a delete, and the conversions, transcriptions, encodes and cuts a
+        running scan refuses. A server shutdown ends a queued scan with an
+        `error` and no `result`.
       parameters:
         - $ref: "#/components/parameters/LibraryId"
       requestBody:
@@ -990,7 +999,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            Library path is not mounted, or a scan is already running for it.
+            Library path is not mounted, or a scan is already queued or
+            running for it.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -4976,7 +4986,7 @@ components:
         total: { type: integer, description: "Files planned, for the kinds that report a file count. 0 means unknown/not applicable, not zero work." }
         percent: { type: integer, description: "0-100. For transcribe, whisper's own coarse percentage. For encode/cut, the batch's file-count percentage with a live in-file fraction folded on top where that job actually re-encodes. 0 (and absent from the response) means no percentage is available yet for this job, not 0% progress — the web client's progress bar falls back to an indeterminate/elapsed-time display in that case, never to a stalled-looking empty bar." }
         current_file: { type: string, description: "The file currently being worked on, resolved to a library-relative path. Present only when the caller holds write access on that file's library; a path is never returned to a read-only viewer." }
-        phase: { type: string, enum: [encoding, quality_check, scanning, waiting, scanning_library], description: "Set by encode, similar and scanall. Scanall: waiting while another library scan finishes first, scanning_library while it scans one; its done/total count libraries, not files. Encode: quality_check while the vidqc check runs after the file committed: done is held back and percent is 0 until it ends, so show indeterminate progress (\"Checking quality…\") — vidqc reports none. Similar: always scanning, with no done/total/percent — the scan reports no progress, so show it as indeterminate for its whole run. Absent on other kinds and on older servers." }
+        phase: { type: string, enum: [encoding, quality_check, scanning, waiting, scanning_library, queued], description: "Set by encode, similar, scanall and scan. Scan: queued while it waits for another library's scan to finish (absent once it starts). Scanall: waiting while another library scan finishes first, scanning_library while it scans one; its done/total count libraries, not files. Encode: quality_check while the vidqc check runs after the file committed: done is held back and percent is 0 until it ends, so show indeterminate progress (\"Checking quality…\") — vidqc reports none. Similar: always scanning, with no done/total/percent — the scan reports no progress, so show it as indeterminate for its whole run. Absent on other kinds and on older servers." }
         started_at: { type: integer, description: "Unix seconds." }
         finished_at: { type: integer, description: "Unix seconds. Absent while running." }
         cancellable: { type: boolean, description: "A static fact per kind, not derived per job. False for scan (no cancel machinery exists yet); true for every other kind." }
@@ -6191,11 +6201,14 @@ components:
           enum: [running, idle]
         phase:
           type: string
-          enum: [walking, verify, metadata]
+          enum: [queued, walking, verify, metadata]
           description: |
-            Current pass; absent when idle. `done`/`total` are only
+            Current pass; absent when idle. `queued`: accepted, waiting for
+            another library's scan to finish (scans run one at a time
+            server-wide); show it as "Queued". `done`/`total` are only
             meaningful for `verify` and `metadata` — the walk discovers its
-            own total as it goes and reports zeroes.
+            own total as it goes and reports zeroes. Clients should show an
+            unknown phase as plain "Scanning".
         done: { type: integer }
         total: { type: integer }
         started_at: { type: integer, format: int64, description: "Unix seconds." }

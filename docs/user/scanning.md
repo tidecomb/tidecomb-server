@@ -15,7 +15,18 @@ findings show up.
 | **Rebuild all metadata…** | The **⋯** menu; `tidecomb scan --refresh-all` | All the tags of every file, changed or not | Rarely. It is the slowest; use it when the index seems wrong across the board |
 
 Dashboard scans run in the background. The library row shows progress,
-and closing the tab doesn't stop the scan. Each library can scan on a
+and closing the tab doesn't stop the scan.
+
+Libraries are scanned **one at a time**. Click Scan on several libraries
+and the first one starts; the others show **Queued** and start in turn,
+in the order you clicked. A scheduled scan waits its turn the same way.
+Running them side by side would only make each slower, since they read
+the same drives and write the same index. While a library is queued, it
+can't be converted, encoded, cut or removed, just as while it is
+scanning.
+
+If a scan fails, the library shows **Last scan failed**; hover over it
+for the reason. Scan again once that is fixed. Each library can scan on a
 **schedule** (its page, *Schedule*), which runs the default Scan, never the
 slower two.
 
