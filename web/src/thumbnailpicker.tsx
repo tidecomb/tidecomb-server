@@ -437,62 +437,66 @@ export function ThumbnailPicker({
 
   return (
     <div className="chapter-editor thumbnail-picker">
-      <a className="back" href={backHref} onClick={onBack}>
-        ← Back to details
-      </a>
-      <div className="detail-head">
-        <h2>Pick Thumbnail — {file.title ?? file.path.split("/").pop()}</h2>
-        <label className="thumb-fullframe-toggle">
-          <input
-            type="checkbox"
-            checked={fullFrame}
-            onChange={(e) => {
-              setFullFrame(e.target.checked);
-              setDirty(true);
-            }}
-          />
-          Use full frame (no crop)
-        </label>
-        {!fullFrame && crop && (
-          <div className="thumb-zoom">
-            <button
-              className="raw-btn"
-              onClick={zoomIn}
-              disabled={atMinZoom}
-              title="Zoom in (tighter crop)"
-            >
-              +
-            </button>
-            <button
-              className="raw-btn"
-              onClick={zoomOut}
-              disabled={atMaxZoom}
-              title="Zoom out (show more of the frame)"
-            >
-              −
-            </button>
-          </div>
-        )}
-        <button
-          className="raw-btn primary"
-          onClick={() => setPreviewOpen(true)}
-          disabled={!paused || !dirty || !canEdit || !writable}
-          title={
-            !canEdit
-              ? "Thumbnail picking requires video library write access"
-              : !mounted
-                ? "Library is offline — the file is not available; reconnect the source to edit"
-                : !writable
-                  ? "Library is not writable by the server"
-                  : !paused
-                    ? "Pause the video to preview and save"
-                    : !dirty
-                      ? "Nothing to save yet"
-                      : undefined
-          }
-        >
-          Preview…
-        </button>
+      {/* Pinned like the detail page's header (.detail-sticky) so Back
+          and Save stay reachable when scrolled down. */}
+      <div className="detail-sticky">
+        <a className="back" href={backHref} onClick={onBack}>
+          ← Back to details
+        </a>
+        <div className="detail-head">
+          <h2>Pick Thumbnail — {file.title ?? file.path.split("/").pop()}</h2>
+          <label className="thumb-fullframe-toggle">
+            <input
+              type="checkbox"
+              checked={fullFrame}
+              onChange={(e) => {
+                setFullFrame(e.target.checked);
+                setDirty(true);
+              }}
+            />
+            Use full frame (no crop)
+          </label>
+          {!fullFrame && crop && (
+            <div className="thumb-zoom">
+              <button
+                className="raw-btn"
+                onClick={zoomIn}
+                disabled={atMinZoom}
+                title="Zoom in (tighter crop)"
+              >
+                +
+              </button>
+              <button
+                className="raw-btn"
+                onClick={zoomOut}
+                disabled={atMaxZoom}
+                title="Zoom out (show more of the frame)"
+              >
+                −
+              </button>
+            </div>
+          )}
+          <button
+            className="raw-btn primary"
+            onClick={() => setPreviewOpen(true)}
+            disabled={!paused || !dirty || !canEdit || !writable}
+            title={
+              !canEdit
+                ? "Thumbnail picking requires video library write access"
+                : !mounted
+                  ? "Library is offline — the file is not available; reconnect the source to edit"
+                  : !writable
+                    ? "Library is not writable by the server"
+                    : !paused
+                      ? "Pause the video to preview and save"
+                      : !dirty
+                        ? "Nothing to save yet"
+                        : undefined
+            }
+          >
+            Preview…
+          </button>
+        </div>
       </div>
       {error && <div className="empty">{error}</div>}
       {!isVideo && <div className="empty">A thumbnail can only be picked for video files.</div>}

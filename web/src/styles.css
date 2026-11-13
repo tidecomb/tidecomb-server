@@ -410,9 +410,9 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    column that had no use for it. */
 .detail { padding: 18px 22px; max-width: 1500px; }
 /* Back link + title/action row, pinned so they stay reachable after
-   scrolling down to the Details tab. Also used by the chapter editor and
-   the video cutter (.chapter-editor has the same 18px/22px padding the
-   negative margin below assumes). .content is the scroll container, so
+   scrolling down to the Details tab. Also used by every full-page editor
+   (chapters, cutter, thumbnail picker, subtitles: .chapter-editor has the
+   same 18px/22px padding the negative margin below assumes). .content is the scroll container, so
    top: 0 is the top of the content pane (same mechanism as .browse-bar).
    The negative margin bleeds it over .detail's padding so nothing peeks
    above or beside it once pinned; the opaque background lets the page

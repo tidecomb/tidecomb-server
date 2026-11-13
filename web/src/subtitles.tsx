@@ -392,19 +392,23 @@ export function SubtitleEditor({
 
   return (
     <div className="chapter-editor subtitle-editor">
-      <a className="back" href={backHref} onClick={onBack}>
-        ← Back to details
-      </a>
-      <div className="detail-head">
-        <h2>Edit Subtitles — {file.title ?? file.path.split("/").pop()}</h2>
-        <button
-          className="raw-btn primary"
-          onClick={save}
-          disabled={saving || !dirty || !canEdit || !writable || needsForeignConfirm}
-          title={disabledReason}
-        >
-          {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
-        </button>
+      {/* Pinned like the detail page's header (.detail-sticky) so Back
+          and Save stay reachable when scrolled down. */}
+      <div className="detail-sticky">
+        <a className="back" href={backHref} onClick={onBack}>
+          ← Back to details
+        </a>
+        <div className="detail-head">
+          <h2>Edit Subtitles — {file.title ?? file.path.split("/").pop()}</h2>
+          <button
+            className="raw-btn primary"
+            onClick={save}
+            disabled={saving || !dirty || !canEdit || !writable || needsForeignConfirm}
+            title={disabledReason}
+          >
+            {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
+          </button>
+        </div>
       </div>
       {error && <div className="empty">{error}</div>}
       {!isVideo && <div className="empty">Subtitles can only be edited for video files.</div>}
