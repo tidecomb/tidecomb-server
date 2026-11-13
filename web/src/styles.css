@@ -746,14 +746,16 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
 }
 .photo-zoom button {
   width: 30px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: #fff;
   background: rgba(0, 0, 0, 0.45);
   border: 1px solid rgba(255, 255, 255, 0.18);
 }
 .photo-zoom .photo-fit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   margin-bottom: 4px;
 }
 /* Sits beside the fullscreen button; the offset is that button's width

@@ -416,7 +416,9 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
               appears only once zoomed grows it upward and leaves ＋/− where
               they were — below them, it pushed ＋ out from under a second
               click. Its icon is a reset arrow, not ⤢, which is the
-              fullscreen glyph and was indistinguishable from it. */}
+              fullscreen glyph and was indistinguishable from it. All
+              three are drawn, not typed: the full-width ＋ sat off-centre
+              in most fonts, and one stroke set keeps them matched. */}
           {zoomed && (
             <button
               className="photo-fit"
@@ -424,23 +426,22 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
               title="Fit (0)"
               aria-label="Fit"
             >
-              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  d="M3.5 6.5h6.25a3.25 3.25 0 0 1 0 6.5H6.5M6 3.5 3 6.5l3 3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <ZoomIcon d="M3 6h7.25a3.5 3.5 0 0 1 0 7H6.5M6.5 2.5 3 6l3.5 3.5" />
             </button>
           )}
-          <button onClick={() => zoomAbout(1.4, box.w / 2, box.h / 2)} title="Zoom in (+)">
-            ＋
+          <button
+            onClick={() => zoomAbout(1.4, box.w / 2, box.h / 2)}
+            title="Zoom in (+)"
+            aria-label="Zoom in"
+          >
+            <ZoomIcon d="M8 3v10M3 8h10" />
           </button>
-          <button onClick={() => zoomAbout(1 / 1.4, box.w / 2, box.h / 2)} title="Zoom out (−)">
-            −
+          <button
+            onClick={() => zoomAbout(1 / 1.4, box.w / 2, box.h / 2)}
+            title="Zoom out (−)"
+            aria-label="Zoom out"
+          >
+            <ZoomIcon d="M3 8h10" />
           </button>
         </div>
       )}
@@ -527,5 +528,21 @@ function Minimap({
         }}
       />
     </div>
+  );
+}
+
+/** ZoomIcon draws one of the zoom column's 16px stroke icons. */
+function ZoomIcon({ d }: { d: string }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d={d}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
