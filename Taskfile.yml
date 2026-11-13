@@ -48,12 +48,17 @@ tasks:
   # ---------------------------------------------------------------- build
   build:
     desc: Full build — frontend + binary with embedded dashboard
+    # once per invocation: `run` depends on build both directly and through
+    # libs:test, and Task starts deps in parallel, so without this two copies
+    # raced on `ln -sf ... mm` ("ln: mm: File exists").
+    run: once
     cmds:
       - task: build:web
       - task: build:go
 
   build:web:
     desc: Build the dashboard frontend into web/dist
+    run: once
     dir: web
     cmds:
       - npm install
@@ -68,6 +73,7 @@ tasks:
 
   build:go:
     desc: Build the tidecomb binary (embeds web/dist if present)
+    run: once
     cmds:
       - go build -o {{.BINARY}} ./cmd/tidecomb
       - ln -sf {{.BINARY}} mm
