@@ -139,6 +139,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
   const nativeScale = fullNat.w ? longEdge(fullNat) / longEdge(nat) : 1;
   const maxScale = Math.max(nativeScale * MAX_NATIVE_ZOOM, fit * MAX_FIT_ZOOM);
   const zoomed = !!geom && geom.scale > fit * 1.02;
+  const atMax = !!geom && geom.scale >= maxScale * 0.999;
 
   // The live mirror lets the handlers and the non-passive wheel listener stay
   // stable across renders while still reading current values — the same
@@ -237,6 +238,12 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (!nat.w) return;
+    // The controls overlaid on the photo (zoom column, Inspect, minimap)
+    // are children of this element, so their presses bubble here. Once
+    // zoomed, capturing the pointer for a pan retargets the release to the
+    // viewport and the button's click never fires — which is why ＋ worked
+    // exactly once: the first press came while still at fit.
+    if ((e.target as Element).closest("button, .photo-minimap")) return;
     pointers.current.set(e.pointerId, localPoint(e));
     if (pointers.current.size === 2) pinch.current = pinchState();
     else if (pointers.current.size === 1 && zoomed) {
@@ -439,13 +446,15 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
           )}
           <button
             onClick={() => zoomAbout(1.4, box.w / 2, box.h / 2)}
-            title="Zoom in (+)"
+            disabled={atMax}
+            title={atMax ? "Maximum zoom" : "Zoom in (+)"}
             aria-label="Zoom in"
           >
             <ZoomIcon d="M8 3v10M3 8h10" />
           </button>
           <button
             onClick={() => zoomAbout(1 / 1.4, box.w / 2, box.h / 2)}
+            disabled={!zoomed}
             title="Zoom out (−)"
             aria-label="Zoom out"
           >
