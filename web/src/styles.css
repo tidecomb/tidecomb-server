@@ -409,6 +409,23 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    goes to the media itself rather than being shared with a key/value
    column that had no use for it. */
 .detail { padding: 18px 22px; max-width: 1500px; }
+/* Back link + title/action row, pinned so they stay reachable after
+   scrolling down to the Details tab. .content is the scroll container, so
+   top: 0 is the top of the content pane (same mechanism as .browse-bar).
+   The negative margin bleeds it over .detail's padding so nothing peeks
+   above or beside it once pinned; the opaque background lets the page
+   scroll under it. z-index sits above the player HUD/arrows (2) — the ⋯
+   menu (10) lives inside this stacking context, so it still opens over
+   the video — and below modals (100). No border: unscrolled, the rating
+   line sits directly under the title and a rule would split them. */
+.detail-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  margin: -18px -22px 0;
+  padding: 18px 22px 0;
+}
 .detail .back { margin-bottom: 12px; display: inline-block; }
 .detail h2 { margin: 0 0 4px; }
 .detail .sub { color: var(--text-dim); margin-bottom: 16px; }
