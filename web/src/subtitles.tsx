@@ -1,10 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, chapterTime, MediaFile, preciseTime, SessionInfo, SubtitleTrack } from "./api";
 import { useVideoRecovery } from "./playback";
 import { defaultSubtitleTrack, subtitleLabel, useVolume, VolumeControl } from "./player";
 import { Timeline } from "./waveform";
 import { fileKind, Modal } from "./components";
-import { EditCue, parseSRT, ParseSRTError, renderSRT } from "./srt";
+import {
+  cueIssues,
+  EditCue,
+  insertCueAfter,
+  MAX_CUE_CHARS,
+  MAX_CUE_SECONDS,
+  parseSRT,
+  ParseSRTError,
+  renderSRT,
+  splitCue,
+} from "./srt";
 
 // Seek increments match the other editors: ←/→ skip 20s, shift+←/→ jump
 // 1 min, `,`/`.` nudge 1s.
@@ -15,6 +25,24 @@ const FINE_SECONDS = 1;
 // A new cue's default length, when added at the playhead with no other
 // signal to size it from.
 const DEFAULT_CUE_LEN = 2;
+
+// The cue pane's width is the viewer's to set (a drag handle between the
+// columns), remembered per browser. Cue text is what this editor is for,
+// so the default is wider than the 640px it was fixed at; the clamps keep
+// both columns usable.
+const PANE_W_KEY = "tc-subs-pane-w";
+const PANE_W_DEFAULT = 760;
+const PANE_W_MIN = 420;
+const LEFT_MIN = 360;
+
+function loadPaneW(): number {
+  try {
+    const n = Number(localStorage.getItem(PANE_W_KEY));
+    return n >= PANE_W_MIN ? n : PANE_W_DEFAULT;
+  } catch {
+    return PANE_W_DEFAULT;
+  }
+}
 
 // The once-per-session gate on opening a foreign track (a subtitle track
 // this server did not write — a user's own data). sessionStorage, not
@@ -35,11 +63,11 @@ function activeCueIndex(cues: EditCue[], t: number): number {
 
 // SubtitleEditor is a full-page subtitle authoring view: a video + shared-
 // width waveform + scrub bar on the left, a scrollable cue list (or a
-// raw-SRT text view) on the right, in a fixed two-column split (no
-// draggable dividers — real use found the video pane's default height
-// left most of the column's vertical space unused, and the fix is
-// letting the video pane fill it automatically rather than adding a
-// second control surface for sizing it by hand). Modelled most closely on
+// raw-SRT text view) on the right. The video pane's *height* sizes itself
+// (real use found a hand-sized one left most of the column unused); the
+// split's *width* is a drag handle, because cue text is the primary
+// editing surface and how much room it needs depends on the transcript —
+// speech-to-text can put a paragraph in one cue. Modelled most closely on
 // the video cutter (web/src/videocut.tsx) — the closest existing
 // precedent per the enhance-subtitles item's own stage-4 note — for the
 // video/waveform/scrub-bar column, and on the chapter editor for the
@@ -102,6 +130,41 @@ export function SubtitleEditor({
 
   const [confirmDeleteTrack, setConfirmDeleteTrack] = useState(false);
   const [deletingTrack, setDeletingTrack] = useState(false);
+
+  // Cue pane width. A drag writes the CSS variable straight onto the body
+  // (no React render of every row per pointer move) and commits to state
+  // — which re-measures the growing textareas — only on release.
+  const [paneW, setPaneW] = useState(loadPaneW);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const dragW = useRef<number | null>(null);
+  const clampPaneW = (w: number) => {
+    const total = bodyRef.current?.getBoundingClientRect().width ?? Infinity;
+    return Math.round(Math.max(PANE_W_MIN, Math.min(w, total - LEFT_MIN)));
+  };
+  const commitPaneW = (w: number) => {
+    setPaneW(w);
+    try {
+      localStorage.setItem(PANE_W_KEY, String(w));
+    } catch {
+      // Private window or blocked storage: the width just isn't remembered.
+    }
+  };
+  const onDividerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragW.current = paneW;
+  };
+  const onDividerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const body = bodyRef.current;
+    if (dragW.current === null || !body) return;
+    const w = clampPaneW(body.getBoundingClientRect().right - e.clientX);
+    dragW.current = w;
+    body.style.setProperty("--subs-pane-w", `${w}px`);
+  };
+  const onDividerUp = () => {
+    if (dragW.current !== null) commitPaneW(dragW.current);
+    dragW.current = null;
+  };
 
   useEffect(() => {
     let live = true;
@@ -260,6 +323,57 @@ export function SubtitleEditor({
       setSelectedCueIndex(next.indexOf(newCue));
       return next;
     });
+  };
+
+  // Each row's textarea, so Split can read the caret and a new or split
+  // cue can be focused once it renders.
+  const textRefs = useRef<(HTMLTextAreaElement | null)[]>([]);
+  const focusAfterRender = useRef<number | null>(null);
+  useEffect(() => {
+    const i = focusAfterRender.current;
+    if (i === null) return;
+    focusAfterRender.current = null;
+    const el = textRefs.current[i];
+    if (el) {
+      el.focus();
+      el.setSelectionRange(0, 0);
+    }
+  });
+  const splitAt = (i: number) => {
+    const el = textRefs.current[i];
+    const pos = el ? el.selectionStart : 0;
+    const at = videoRef.current?.currentTime ?? currentTime;
+    setCues((prev) => {
+      const [a, b] = splitCue(prev[i], pos, at);
+      return [...prev.slice(0, i), a, b, ...prev.slice(i + 1)];
+    });
+    setSelectedCueIndex(i);
+    focusAfterRender.current = i + 1;
+  };
+  const insertBelow = (i: number) => {
+    const { cues: next, index } = insertCueAfter(cues, i, duration, DEFAULT_CUE_LEN);
+    setCues(next);
+    setSelectedCueIndex(index);
+    focusAfterRender.current = index;
+  };
+
+  // Long cues: the header's "N long" walks them one at a time, starting
+  // after the selection and wrapping.
+  const longIdx = useMemo(
+    () =>
+      cues.flatMap((c, i) => {
+        const x = cueIssues(c);
+        return x.tooLong || x.tooWordy ? [i] : [];
+      }),
+    [cues]
+  );
+  const nextLong = () => {
+    if (longIdx.length === 0) return;
+    const from = selectedCueIndex ?? -1;
+    const i = longIdx.find((k) => k > from) ?? longIdx[0];
+    setSelectedCueIndex(i);
+    seekTo(cues[i].start);
+    rowRefs.current[i]?.scrollIntoView({ block: "nearest" });
   };
 
   const enterRawMode = () => {
@@ -479,7 +593,11 @@ export function SubtitleEditor({
         isVideo &&
         subs.length > 0 && (
           <>
-            <div className="subtitle-body">
+            <div
+              className="subtitle-body"
+              ref={bodyRef}
+              style={{ "--subs-pane-w": `${paneW}px` } as React.CSSProperties}
+            >
               <div className="subtitle-left">
                 <div className="subtitle-video-pane">
                   <video
@@ -579,6 +697,20 @@ export function SubtitleEditor({
                   </div>
                 </div>
               </div>
+              <div
+                className="subtitle-divider"
+                role="separator"
+                aria-orientation="vertical"
+                title="Drag to resize the cue pane (double-click to reset)"
+                onPointerDown={onDividerDown}
+                onPointerMove={onDividerMove}
+                onPointerUp={onDividerUp}
+                onPointerCancel={onDividerUp}
+                onDoubleClick={() => {
+                  bodyRef.current?.style.removeProperty("--subs-pane-w");
+                  commitPaneW(clampPaneW(PANE_W_DEFAULT));
+                }}
+              />
               <div className="subtitle-right">
                 <div className="subtitle-track-row">
                   {subs.length > 1 ? (
@@ -616,6 +748,18 @@ export function SubtitleEditor({
                 <div className="subtitle-right-head">
                   <span className="muted">
                     {cues.length} cue{cues.length === 1 ? "" : "s"}
+                    {longIdx.length > 0 && (
+                      <>
+                        {" · "}
+                        <button
+                          className="subtitle-long-link"
+                          onClick={nextLong}
+                          title={`Cues over ${MAX_CUE_SECONDS}s or ${MAX_CUE_CHARS} characters — click to go to the next one`}
+                        >
+                          {longIdx.length} long
+                        </button>
+                      </>
+                    )}
                   </span>
                   <button className="raw-btn" onClick={addCueAtPlayhead} title="Add a cue at the playhead">
                     + Add cue
@@ -641,61 +785,107 @@ export function SubtitleEditor({
                   <div className="empty">No cues yet — "+ Add cue" starts one at the playhead.</div>
                 ) : (
                   <ol className="subtitle-rows">
-                    {cues.map((c, i) => (
-                      <li
-                        key={i}
-                        ref={(el) => {
-                          rowRefs.current[i] = el;
-                        }}
-                        className={
-                          (i === selectedCueIndex ? "selected " : "") + (i === activeIdx ? "active" : "")
-                        }
-                        onClick={() => {
-                          setSelectedCueIndex(i);
-                          seekTo(c.start);
-                        }}
-                      >
-                        <button
-                          className="ch-goto"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                    {cues.map((c, i) => {
+                      const x = cueIssues(c);
+                      const selected = i === selectedCueIndex;
+                      return (
+                        <li
+                          key={i}
+                          ref={(el) => {
+                            rowRefs.current[i] = el;
+                          }}
+                          className={(selected ? "selected " : "") + (i === activeIdx ? "active" : "")}
+                          onClick={() => {
+                            setSelectedCueIndex(i);
                             seekTo(c.start);
                           }}
-                          title="Jump to this cue's start"
                         >
-                          {preciseTime(c.start)}
-                        </button>
-                        <span className="subtitle-row-sep">–</span>
-                        <button
-                          className="ch-goto"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            seekTo(c.end);
-                          }}
-                          title="Jump to this cue's end"
-                        >
-                          {preciseTime(c.end)}
-                        </button>
-                        <textarea
-                          className="subtitle-row-text"
-                          value={c.text}
-                          rows={1}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => updateCueText(i, e.target.value)}
-                        />
-                        <button
-                          className="ch-remove"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeCue(i);
-                          }}
-                          aria-label="Delete cue"
-                          title="Delete cue"
-                        >
-                          ×
-                        </button>
-                      </li>
-                    ))}
+                          <div className="subtitle-row-times">
+                            <div>
+                              <button
+                                className="ch-goto"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  seekTo(c.start);
+                                }}
+                                title="Jump to this cue's start"
+                              >
+                                {preciseTime(c.start)}
+                              </button>
+                              <span className="subtitle-row-sep">–</span>
+                              <button
+                                className="ch-goto"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  seekTo(c.end);
+                                }}
+                                title="Jump to this cue's end"
+                              >
+                                {preciseTime(c.end)}
+                              </button>
+                            </div>
+                            <div className="subtitle-row-meta">
+                              <span
+                                className={x.tooLong ? "warn" : undefined}
+                                title={x.tooLong ? `Longer than ${MAX_CUE_SECONDS}s on screen` : "Duration"}
+                              >
+                                {x.duration.toFixed(2)}s
+                              </span>
+                              {x.tooWordy && (
+                                <span className="warn" title={`More than ${MAX_CUE_CHARS} characters`}>
+                                  {" · "}
+                                  {x.chars} ch
+                                </span>
+                              )}
+                            </div>
+                            {selected && (
+                              <div className="subtitle-row-actions">
+                                <button
+                                  className="raw-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    splitAt(i);
+                                  }}
+                                  title="Split this cue at the text cursor; the time splits at the playhead if it is inside the cue"
+                                >
+                                  Split
+                                </button>
+                                <button
+                                  className="raw-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    insertBelow(i);
+                                  }}
+                                  title="Insert an empty cue after this one"
+                                >
+                                  + Below
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          <CueText
+                            ref={(el) => {
+                              textRefs.current[i] = el;
+                            }}
+                            value={c.text}
+                            width={paneW}
+                            onFocus={() => setSelectedCueIndex(i)}
+                            onChange={(t) => updateCueText(i, t)}
+                          />
+                          <button
+                            className="ch-remove"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeCue(i);
+                            }}
+                            aria-label="Delete cue"
+                            title="Delete cue"
+                          >
+                            ×
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </div>
@@ -706,3 +896,35 @@ export function SubtitleEditor({
     </div>
   );
 }
+
+// CueText is a cue's text box, sized to its content so a long cue shows
+// all of its text (and visibly *is* long) instead of scrolling inside one
+// line. It re-measures when the text changes and when the pane's committed
+// width changes, since width is what decides the wrapping.
+const CueText = forwardRef<
+  HTMLTextAreaElement,
+  { value: string; width: number; onFocus: () => void; onChange: (text: string) => void }
+>(function CueText({ value, width, onFocus, onChange }, ref) {
+  const own = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value, width]);
+  return (
+    <textarea
+      ref={(el) => {
+        own.current = el;
+        if (typeof ref === "function") ref(el);
+        else if (ref) ref.current = el;
+      }}
+      className="subtitle-row-text"
+      value={value}
+      rows={1}
+      onClick={(e) => e.stopPropagation()}
+      onFocus={onFocus}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+});

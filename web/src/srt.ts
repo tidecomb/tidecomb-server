@@ -131,3 +131,86 @@ export function renderSRT(cues: EditCue[]): string {
   }
   return blocks.join("\n");
 }
+
+// Long-cue thresholds the cue pane flags (common subtitling guidance: two
+// lines of ~42 characters, on screen no longer than ~7s). Speech-to-text
+// output routinely runs far past both, and a cue that long is both hard to
+// read on screen and the thing the editor's Split exists to fix.
+export const MAX_CUE_SECONDS = 7;
+export const MAX_CUE_CHARS = 84;
+
+export interface CueIssues {
+  // Seconds on screen (end - start).
+  duration: number;
+  // Visible characters, line breaks not counted.
+  chars: number;
+  tooLong: boolean;
+  tooWordy: boolean;
+}
+
+export function cueIssues(c: EditCue): CueIssues {
+  const duration = c.end - c.start;
+  const chars = c.text.replace(/\n/g, "").length;
+  return { duration, chars, tooLong: duration > MAX_CUE_SECONDS, tooWordy: chars > MAX_CUE_CHARS };
+}
+
+// A split only follows the playhead when it sits at least this far inside
+// the cue; nearer an edge it would leave a sliver, so the time cut falls
+// back to the text position instead.
+const SPLIT_EDGE = 0.1;
+
+// splitCue cuts one cue into two. The text is cut at `pos` (the caret in
+// the cue's textarea); a caret at either end carries no intent, so the cut
+// moves to the word boundary nearest the middle. The time is cut at the
+// playhead when it lies inside the cue — the viewer has usually just heard
+// where the sentence breaks — and otherwise in proportion to where the
+// text was cut, which is the best guess speech rate allows.
+export function splitCue(cue: EditCue, pos: number, playhead: number): [EditCue, EditCue] {
+  const text = cue.text;
+  const len = text.length;
+  let at = pos;
+  if (at <= 0 || at >= len) {
+    const mid = len / 2;
+    at = Math.floor(mid);
+    let best = Infinity;
+    for (let k = 1; k < len; k++) {
+      if (/\s/.test(text[k]) && Math.abs(k - mid) < best) {
+        best = Math.abs(k - mid);
+        at = k;
+      }
+    }
+  }
+  const span = cue.end - cue.start;
+  const t =
+    playhead >= cue.start + SPLIT_EDGE && playhead <= cue.end - SPLIT_EDGE
+      ? playhead
+      : cue.start + span * (len > 0 ? at / len : 0.5);
+  return [
+    { start: cue.start, end: t, text: text.slice(0, at).trim() },
+    { start: t, end: cue.end, text: text.slice(at).trim() },
+  ];
+}
+
+// Below this much room before the next cue, an inserted cue takes its
+// default length anyway and overlaps (legal in SRT) — a sliver would be
+// too narrow to grab on the scrub bar to retime it.
+const MIN_INSERT_GAP = 0.5;
+
+// insertCueAfter adds an empty cue starting where cues[i] ends, filling the
+// gap before the next cue up to defaultLen, and returns the new array
+// (sorted by start, as the editor keeps it) with the new cue's index.
+export function insertCueAfter(
+  cues: EditCue[],
+  i: number,
+  duration: number,
+  defaultLen: number
+): { cues: EditCue[]; index: number } {
+  const start = cues[i].end;
+  const cap = duration > 0 ? duration : Infinity;
+  const next = cues[i + 1]?.start ?? Infinity;
+  let end = Math.min(start + defaultLen, next, cap);
+  if (end - start < MIN_INSERT_GAP) end = Math.max(Math.min(start + defaultLen, cap), start + MIN_CUE);
+  const cue: EditCue = { start, end, text: "" };
+  const out = [...cues.slice(0, i + 1), cue, ...cues.slice(i + 1)].sort((a, b) => a.start - b.start);
+  return { cues: out, index: out.indexOf(cue) };
+}
