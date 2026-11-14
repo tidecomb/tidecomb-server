@@ -163,6 +163,13 @@ if [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then
 else
     bad "Contents/Resources/AppIcon.icns is missing (the app would show a generic icon)"
 fi
+for f in StatusIconTemplate.png "StatusIconTemplate@2x.png"; do
+    if [ -f "$APP/Contents/Resources/$f" ]; then
+        pass "menu-bar glyph $f present"
+    else
+        bad "Contents/Resources/$f is missing (the menu bar would fall back to a system symbol)"
+    fi
+done
 for key in CFBundleShortVersionString CFBundleVersion; do
     v="$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist" 2>/dev/null)"
     case "$v" in

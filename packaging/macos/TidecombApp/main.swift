@@ -178,9 +178,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "photo.stack",
-                                   accessibilityDescription: "Tidecomb Server")
-            button.image?.isTemplate = true
+            // The Tidecomb "T" (StatusIconTemplate.png and its @2x, bundled by
+            // build-dmg.sh): black on transparent, so as a template image the
+            // menu bar tints it for light, dark and a highlighted item. The SF
+            // Symbol is only the fallback if the resource is ever missing.
+            let image = Bundle.main.image(forResource: "StatusIconTemplate")
+                ?? NSImage(systemSymbolName: "photo.stack",
+                           accessibilityDescription: nil)
+            image?.isTemplate = true
+            image?.accessibilityDescription = "Tidecomb Server"
+            button.image = image
         }
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Dashboard",
