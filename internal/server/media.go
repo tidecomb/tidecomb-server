@@ -693,6 +693,9 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 				return err
 			}
 			defer release()
+			if mediaKind == config.MediaTypeAudio {
+				return generateAudioArtwork(abs, cache, maxEdge)
+			}
 			return generateImage(abs, cache, t, maxEdge, coverStreamIndex)
 		})
 		generateMs = time.Since(genStart).Milliseconds()
@@ -815,6 +818,30 @@ func generateImage(mediaPath, cachePath string, t float64, maxEdge int, coverStr
 		"render_ms", traceT3.Sub(traceT2).Milliseconds(),
 		"rename_ms", traceT4.Sub(traceT3).Milliseconds())
 	return renameErr
+}
+
+// generateAudioArtwork renders an audio file's embedded picture to a sized
+// JPEG. A file can carry several pictures (front, back, booklet), each a
+// separate attached-picture stream; the first one is drawn, which is the one
+// Apple Music and iTunes show and where taggers put the front cover. It is
+// pinned (0:v:0) rather than left to ffmpeg's default stream choice, so
+// which picture a track shows is a rule of ours, not of an ffmpeg release.
+// Never upscaled: a small cover is served small, because an audio file has
+// no frame to fall back to. Written via a temp file like generateImage.
+func generateAudioArtwork(mediaPath, cachePath string, maxEdge int) error {
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(cachePath), ".img-*.jpg")
+	if err != nil {
+		return err
+	}
+	tmp.Close()
+	defer os.Remove(tmp.Name())
+	if err := ffmpegFrameMap(mediaPath, tmp.Name(), 0, maxEdge, "0:v:0"); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), cachePath)
 }
 
 // renderTimeBasedFrame seeks to t and decodes one frame, falling back to
@@ -1023,12 +1050,22 @@ func renderHeifFull(src, dst string) error {
 // ffmpegFrame extracts one frame (optionally seeking to t) scaled so
 // its width is at most maxEdge.
 func ffmpegFrame(src, dst string, t float64, maxEdge int) error {
+	return ffmpegFrameMap(src, dst, t, maxEdge, "")
+}
+
+// ffmpegFrameMap is ffmpegFrame with the input stream chosen by mapSpec
+// (an ffmpeg -map specifier such as "0:v:0"); empty leaves ffmpeg's own
+// default stream selection.
+func ffmpegFrameMap(src, dst string, t float64, maxEdge int, mapSpec string) error {
 	args := []string{"-v", "error"}
 	if t > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(t, 'f', -1, 64))
 	}
+	args = append(args, "-i", src)
+	if mapSpec != "" {
+		args = append(args, "-map", mapSpec)
+	}
 	args = append(args,
-		"-i", src,
 		"-frames:v", "1",
 		// Fit inside a maxEdge box without ever upscaling. min() on both
 		// axes is what keeps a small source at its own size, and

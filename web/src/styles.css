@@ -1831,6 +1831,13 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   font-size: 12px;
   background: var(--bg);
 }
+/* Audio tiles: album art is square, so the 4:3 crop above would cut a
+   quarter of it; the glyph for a track with no art fills the same square. */
+.photo-grid figure.audio img,
+.photo-grid figure.audio .noimg { aspect-ratio: 1; }
+.noimg-audio svg { width: 38%; max-width: 56px; opacity: 0.45; }
+.cell-thumb .noimg-audio svg { width: 20px; }
+.media-list-thumb.noimg-audio svg { width: 22px; }
 .photo-grid .name {
   display: block;
   white-space: nowrap;

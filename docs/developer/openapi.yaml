@@ -2442,7 +2442,7 @@ paths:
       summary: Thumbnail JPEG (max edge 640px, or ?w=)
       description: >
         On-demand generated (ffmpeg frame / libheif / embedded cover), disk-cached per size.
-        For audio the picture is the file's embedded artwork, fitted inside the width and
+        For audio the picture is the first picture embedded in the file (a file can carry several; the first is the one Apple Music and iTunes show), fitted inside the width and
         never upscaled (a small cover comes back small). An audio file with no embedded
         artwork returns 404; the search result's `has_cover` says which, so a client can skip
         the request and draw its own placeholder. Tidecomb only reads artwork, it never writes it.

@@ -149,3 +149,74 @@ func TestAudioWithoutCoverNeverRenders(t *testing.T) {
 		t.Errorf("pending (unscanned): %d, want it tried and served", rec.Code)
 	}
 }
+
+// synthAudioTwoPictures writes an mp3 with two embedded pictures in file
+// order: the first a first x first red picture, the second a second x second
+// blue one. Which one /thumb draws is the question TC-0187 asks of a file
+// with several.
+func synthAudioTwoPictures(t *testing.T, dir, name string, first, second int) {
+	t.Helper()
+	args := []string{"-v", "error",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+		"-f", "lavfi", "-i", "color=c=red:s=" + strconv.Itoa(first) + "x" + strconv.Itoa(first),
+		"-f", "lavfi", "-i", "color=c=blue:s=" + strconv.Itoa(second) + "x" + strconv.Itoa(second),
+		"-map", "0:a", "-map", "1:v", "-map", "2:v", "-frames:v", "1", "-c:v", "mjpeg",
+		"-metadata:s:v:0", "comment=Cover (front)", "-metadata:s:v:1", "comment=Cover (back)",
+		"-disposition:v", "attached_pic", "-y", filepath.Join(dir, name)}
+	if o, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
+		t.Skipf("synthesizing %s: %v: %s", name, err, o)
+	}
+}
+
+// TestAudioThumbWithSeveralPictures: the picture drawn is the first embedded
+// one, whatever the sizes: neither the largest nor the smallest wins, so the
+// choice is our rule and not an ffmpeg default. Both orders are tried, so a
+// "largest wins" or "smallest wins" implementation fails one of them.
+func TestAudioThumbWithSeveralPictures(t *testing.T) {
+	requireFFmpeg(t)
+	s := mtest.Store(t)
+	ctx := context.Background()
+	libPath := t.TempDir()
+	lib := config.Library{ID: "tracks", Name: "Tracks", Path: libPath, Type: config.MediaTypeAudio}
+	if err := s.CreateLibrary(ctx, &lib); err != nil {
+		t.Fatal(err)
+	}
+	handler, closer := New(Options{Store: s, Token: "secret", ThumbDir: t.TempDir(),
+		Maintenance: MaintenanceOptions{Disabled: true}})
+	t.Cleanup(func() { closer.Close() })
+	got, err := s.GetLibrary(ctx, "tracks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name          string
+		first, second int // edges of the red (first) and blue (second) pictures
+		wantRed       bool
+	}{
+		{"small-first.mp3", 300, 900, true},
+		{"large-first.mp3", 900, 300, true},
+	}
+	for _, c := range cases {
+		synthAudioTwoPictures(t, libPath, c.name, c.first, c.second)
+		f := db.File{ID: db.NewID(), Library: "tracks", Path: c.name, Type: "audio", LastSeen: 1}
+		if err := s.PutFile(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := scan.RefreshFile(ctx, s, *got, f.ID); err != nil {
+			t.Fatal(err)
+		}
+		rec := adminReq(t, handler, "GET", "/api/files/"+f.ID+"/thumb?w=640", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", c.name, rec.Code, rec.Body)
+		}
+		img, _, err := image.Decode(bytes.NewReader(rec.Body.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := img.Bounds()
+		r, _, bl, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA()
+		if (r > bl) != c.wantRed {
+			t.Errorf("%s: drew the wrong picture (%dx%d); want the first embedded one (red)", c.name, b.Dx(), b.Dy())
+		}
+	}
+}

@@ -1168,6 +1168,17 @@ export function Filters({
   );
 }
 
+// musicGlyph stands in for the artwork a track does not have. Drawn in
+// currentColor so it follows the theme, like listIcon below.
+const musicGlyph = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M9 3v11.3A3.5 3.5 0 1 0 11 17.5V8h6V3H9z"
+    />
+  </svg>
+);
+
 // GridThumb renders a media thumbnail with a clean placeholder when
 // generation fails (e.g. library unmounted) instead of the browser's
 // broken-image icon. width requests a specific cached max-edge from the
@@ -1186,14 +1197,22 @@ export function GridThumb({
   // (has_cover) or a video file with no video stream and no cover picture:
   // asking anyway only logs a 404 per tile. See hasNoPicture.
   const noArt = hasNoPicture(file);
-  // A busy server (503) is retried; audio is not probed, since its misses
-  // are almost always "no cover art". See busyretry.ts.
-  const img = useBusyRetry(
-    api.thumbURL(file.id, file.size, undefined, width),
-    () => setFailed(true),
-    file.type !== "audio",
-  );
-  if (failed || noArt) return <div className={joinClass("noimg", className)}>no preview</div>;
+  // A busy server (503) is retried, audio included: a track is only asked
+  // for when its scan found artwork (hasNoPicture above), so a miss is no
+  // longer the normal case and a cold first view of a page of tracks is
+  // exactly when the server is busy. See busyretry.ts.
+  const img = useBusyRetry(api.thumbURL(file.id, file.size, undefined, width), () => setFailed(true));
+  if (failed || noArt) {
+    // A track without artwork is ordinary, not a fault: a quiet glyph, and
+    // no request was made for it, so nothing reaches the console.
+    return file.type === "audio" ? (
+      <div className={joinClass("noimg", "noimg-audio", className)} role="img" aria-label="no artwork">
+        {musicGlyph}
+      </div>
+    ) : (
+      <div className={joinClass("noimg", className)}>no preview</div>
+    );
+  }
   return (
     <img
       className={className}
@@ -1668,7 +1687,11 @@ function MediaGridTile({
   return (
     <figure
       {...{ [SEL_ID_ATTR]: file.id }}
-      className={selection?.isSelected(file.id) ? "selected" : undefined}
+      className={joinClass(
+        selection?.isSelected(file.id) ? "selected" : undefined,
+        // Album art is square; a 4:3 tile would crop a quarter of it away.
+        file.type === "audio" ? "audio" : undefined,
+      )}
       onClick={() => onOpen(file.id, index)}
       title={file.path}
     >
@@ -1720,9 +1743,11 @@ function MediaGridTile({
           <span className="line2">
             {isVideo
               ? formatDuration(file.duration)
-              : file.date
-                ? file.date.slice(0, 10)
-                : "–"}{" "}
+              : file.type === "audio"
+                ? ([file.artist, file.album].filter(Boolean).join(" — ") || "–")
+                : file.date
+                  ? file.date.slice(0, 10)
+                  : "–"}{" "}
             <Stars file={file} />
           </span>
         </figcaption>
@@ -2167,7 +2192,7 @@ const AV = ["video", "audio"];
 const ALL = ["video", "audio", "photo"];
 
 export const COLUMN_DEFS: Record<string, ColumnDef> = {
-  thumb: { label: "Preview", types: ["video", "photo"], width: 72, cellClass: "cell-thumb", render: (f) => <GridThumb file={f} width={160} /> },
+  thumb: { label: "Preview", types: ["video", "photo", "audio"], width: 72, cellClass: "cell-thumb", render: (f) => <GridThumb file={f} width={160} /> },
   rating: { label: "Rating", sortKey: "rating", types: ALL, width: 100, render: (f) => <Stars file={f} /> },
   genre: { label: "Genre", sortKey: "genre", types: AV, width: 90, render: (f) => f.genre ?? "–" },
   artist: { label: "Artist", sortKey: "artist", types: AV, width: 180, render: (f) => f.artist ?? "–" },
