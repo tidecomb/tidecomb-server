@@ -642,6 +642,15 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 		jsonError(w, http.StatusNotFound, "this file has no video stream or cover picture")
 		return
 	}
+	if mediaKind == config.MediaTypeAudio && noEmbeddedArtwork(rec) {
+		// A scanned track with no embedded picture has nothing to draw.
+		// Answering from the record keeps a first view over thousands of
+		// art-less tracks from spawning an ffmpeg run, and taking a
+		// render-gate slot, per tile just to learn what the scan knows
+		// (a failed render is not cached). TC-0187.
+		jsonError(w, http.StatusNotFound, "no embedded artwork")
+		return
+	}
 	afterFileByID := time.Now()
 	abs, err := s.absPath(r.Context(), rec)
 	if err != nil {
@@ -691,8 +700,11 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 			if renderBusy(w, genErr) {
 				return
 			}
-			if mediaKind == config.MediaTypeAudio {
-				// No embedded cover art is normal, not a server error.
+			if mediaKind == config.MediaTypeAudio && rec.Duration == nil {
+				// Not scanned yet, so whether it has art is unknown and the
+				// render was the probe: no embedded cover art is normal,
+				// not a server error. A scanned track that has art and
+				// fails to render is a real error and falls through.
 				jsonError(w, http.StatusNotFound, "no embedded artwork")
 				return
 			}
@@ -1045,6 +1057,15 @@ func ffmpegFrame(src, dst string, t float64, maxEdge int) error {
 		return fmt.Errorf("ffmpeg: %v: %s", err, out)
 	}
 	return nil
+}
+
+// noEmbeddedArtwork reports an audio file whose scan found no embedded
+// picture (db.AudioMeta.HasCover, only ever set when true). Like
+// noVideoStream it applies only once metadata has been extracted, which
+// Duration marks: a file still pending has not been probed and must still be
+// tried.
+func noEmbeddedArtwork(rec *search.Result) bool {
+	return rec.Duration != nil && !rec.HasCover
 }
 
 // noVideoStream reports a video-kind file whose scan found no video stream:
