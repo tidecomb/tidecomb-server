@@ -103,8 +103,8 @@ func TestDefaultColumns(t *testing.T) {
 	if got := DefaultColumns(MediaTypeVideo); len(got) == 0 || got[len(got)-1] != "path" {
 		t.Errorf("video default columns unexpected: %v", got)
 	}
-	if got := DefaultColumns(MediaTypeAudio); len(got) == 0 {
-		t.Error("audio default columns should be non-empty")
+	if got := DefaultColumns(MediaTypeAudio); len(got) < 2 || got[0] != "title" || got[1] != "artist" {
+		t.Errorf("audio default columns must lead with title and artist (the iPhone row shows two): %v", got)
 	}
 	// Photos default to a grid but carry a column set for the list view.
 	if got := DefaultColumns(MediaTypePhoto); len(got) == 0 {
@@ -209,7 +209,7 @@ func TestValidViewsAndDefault(t *testing.T) {
 		def string
 	}{
 		{MediaTypeVideo, "list"},
-		{MediaTypeAudio, "table"},
+		{MediaTypeAudio, "list"},
 		{MediaTypePhoto, "grid"},
 		{MediaTypeMixed, "grid"},
 	}

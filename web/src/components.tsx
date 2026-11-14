@@ -1491,7 +1491,7 @@ export function viewsForType(type?: string): ViewKind[] {
     case "video":
       return ["list", "table", "grid"];
     case "audio":
-      return ["table", "list", "grid"];
+      return ["list", "table", "grid"];
     case "photo":
       return ["grid", "list", "table"];
     case "mixed":
@@ -2222,7 +2222,7 @@ export function defaultColumns(type?: string): string[] {
     case "video":
       return ["rating", "genre", "artist", "title", "duration", "res", "path"];
     case "audio":
-      return ["rating", "genre", "artist", "title", "duration", "bitrate", "path"];
+      return ["title", "artist", "album", "duration", "rating", "genre", "bitrate", "path"];
     case "photo":
       return ["title", "rating", "date", "path"];
     case "mixed":
