@@ -119,6 +119,11 @@ sed -e "s/__SHORT_VERSION__/$SHORT_VERSION/" \
     -e "s/__BUNDLE_VERSION__/$SHORT_VERSION/" \
     "$HERE/Info.plist" > "$CONTENTS/Info.plist"
 
+# App icon (Finder, the DMG, the "About" panel, Login Items). The app is a
+# menu-bar accessory, so it never shows in the Dock. Rebuilt from the same
+# artwork as the client's asset catalog: iconutil -c icns on a 16..1024 px set.
+cp -f "$HERE/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
+
 # License texts for the bundled GPL/LGPL tools (see licenses/README.md).
 cp -f "$HERE/licenses/"*.txt "$CONTENTS/Resources/licenses/" 2>/dev/null || \
     warn "no license texts in packaging/macos/licenses/ — required before distribution."

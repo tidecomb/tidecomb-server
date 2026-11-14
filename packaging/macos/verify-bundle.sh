@@ -158,6 +158,11 @@ if codesign --verify --deep --strict "$APP" 2>/dev/null; then
 else
     bad "code signature invalid"
 fi
+if [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then
+    pass "app icon present"
+else
+    bad "Contents/Resources/AppIcon.icns is missing (the app would show a generic icon)"
+fi
 for key in CFBundleShortVersionString CFBundleVersion; do
     v="$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist" 2>/dev/null)"
     case "$v" in

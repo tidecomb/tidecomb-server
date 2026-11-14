@@ -16,6 +16,8 @@
 	<string>com.tidecomb.server</string>
 	<key>CFBundleExecutable</key>
 	<string>TidecombServer</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
