@@ -14,6 +14,12 @@ findings show up.
 | **Check files for damage…** | The **⋯** menu beside Scan; `tidecomb scan --verify` | A small part (the first and last 64 KiB) of **every** file | After copying a library, restoring a backup, or when a file won't play or looks wrong |
 | **Rebuild all metadata…** | The **⋯** menu; `tidecomb scan --refresh-all` | All the tags of every file, changed or not | Rarely. It is the slowest; use it when the index seems wrong across the board |
 
+**Audio artwork after an upgrade.** Whether a track has embedded artwork is read
+when its tags are read, and a routine scan re-reads only new or changed files. An
+audio library indexed before this was recorded shows no artwork for its existing
+tracks until you run **Rebuild all metadata…** on it once. Tracks added or changed
+afterwards are picked up by the normal scan.
+
 Dashboard scans run in the background. The library row shows progress,
 and closing the tab doesn't stop the scan.
 
