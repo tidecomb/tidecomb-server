@@ -103,6 +103,18 @@ tasks:
     generates:
       - dist/macos/*.dmg
 
+  # The wrapper is built with bare swiftc (no Xcode project, no XCTest), so its
+  # tests are too: a plain executable that compiles the pure-Foundation EnvFile
+  # with a main.swift of checks and exits non-zero on a failure. The AppKit side
+  # (window, restart, rollback) is checked by hand; see TC-0185.
+  macos:test:
+    desc: Unit-test the macOS wrapper's settings-file parser (no app build needed)
+    platforms: [darwin]
+    cmds:
+      - mkdir -p .data
+      - swiftc -o .data/envfile-tests packaging/macos/TidecombApp/EnvFile.swift packaging/macos/TidecombAppTests/main.swift
+      - ./.data/envfile-tests
+
   macos:verify:
     desc: Check a built Tidecomb Server.app is self-contained (no Homebrew dependency)
     platforms: [darwin]
