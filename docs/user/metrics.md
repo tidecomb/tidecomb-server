@@ -75,7 +75,7 @@ curl -H "Authorization: Bearer $TIDECOMB_METRICS_TOKEN" http://localhost:8080/me
 | | How |
 |---|---|
 | **Docker / compose** | Set `TIDECOMB_METRICS_TOKEN` in the environment. No new port and no `EXPOSE`: the endpoint is on the listener you already publish. |
-| **macOS app** | Off unless you launch the server with the variable set; the bundled app does not pass one. |
+| **macOS app** | Menu bar > **Advanced Settings…**, add `TIDECOMB_METRICS_TOKEN=…`, save ([details](deploy-macos.md#advanced-settings)). Prometheus reaches it at the Mac's address on port 8080, which needs **Share on Local Network** on. |
 | **`task run`** | Already on with the token `dev` — `task metrics` scrapes it, `NAME=tidecomb_http task metrics` filters. |
 | **Tests** | Construct the server with `Options{MetricsToken: …}`, or assert against `Registry.Gatherer()` directly, which needs no HTTP and no credential. |
 

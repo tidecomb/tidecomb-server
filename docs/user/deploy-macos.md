@@ -13,8 +13,8 @@ dependency on the machine that installs it**.
 
 Open the DMG and drag `Tidecomb Server.app` to `/Applications`. On launch it
 places a photo-stack icon in the menu bar with **Open Dashboard**, **Share on
-Local Network** and **Quit**; there is no Dock icon or window (it is an
-`LSUIElement` agent app).
+Local Network**, **Advanced Settings…** and **Quit**; there is no Dock icon or
+window (it is an `LSUIElement` agent app).
 
 **On first launch it asks you to create an administrator account.** This is not
 optional: the server refuses to listen on anything but loopback without
@@ -51,6 +51,50 @@ briefly interrupts anything streaming.
 
 Note the app publishes through Apple's Bonjour rather than the server's own
 responder, and therefore always starts `tidecomb serve` with `--announce=false`.
+
+### Advanced settings
+
+The server reads a number of `TIDECOMB_*` environment variables (the
+[container docs](deploy-container.md) and [metrics](metrics.md) name them), and
+an app launched from the Dock has no way to be given any. **Advanced
+Settings…** is that way: a plain text editor over one file,
+
+```
+~/Library/Application Support/tidecomb/server.env
+```
+
+beside `index.db`. One setting per line, `NAME=value`; a line starting with `#`
+is a comment. A new file starts with a commented-out cheat sheet. For example, to
+let Prometheus scrape this Mac (see [metrics](metrics.md#turning-on-metrics)):
+
+```
+TIDECOMB_METRICS_TOKEN=a-long-random-string
+```
+
+The editor checks the text as you type and will not let you save a file that is
+malformed:
+
+- every line is `NAME=value` (spaces around `=` are ignored; one pair of quotes
+  around the value is removed; a `#` inside a value is part of the value, so
+  there are no trailing comments);
+- names start with `TIDECOMB_`, so the file cannot change `PATH` or anything else
+  the app depends on;
+- a name may appear once;
+- `TIDECOMB_ADMIN_USER` and `TIDECOMB_ADMIN_PASSWORD` are refused: they only
+  create the first account and a password does not belong in a file;
+- a name this version of the server does not read is a warning, not an error.
+
+**Save and Restart Server** restarts the server (anything streaming is briefly
+interrupted). The editor cannot know whether the server accepts a *value* — a
+malformed address in `TIDECOMB_TRUSTED_PROXIES`, say — so if the server does not
+come up, the app puts the previous file back, starts the server again, and shows
+the server's own error message. A mistake costs a few seconds, not a server that
+will not start.
+
+The file is created with mode 600 because it can hold a token. Values set here
+win over the same variable in the app's own environment. It is read each time the
+server starts; if you edit it with another editor, quit and reopen the app. A line with a syntax error in a hand-edited file is skipped and
+logged, rather than stopping the server.
 
 ### Where its data lives
 
