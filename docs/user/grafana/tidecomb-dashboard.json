@@ -3090,7 +3090,6 @@
         "sort": 1,
         "multi": true,
         "includeAll": true,
-        "allValue": ".*",
         "current": {
           "selected": true,
           "text": [
@@ -3122,7 +3121,6 @@
         "sort": 1,
         "multi": true,
         "includeAll": true,
-        "allValue": ".*",
         "current": {
           "selected": true,
           "text": [
@@ -3135,7 +3133,8 @@
         "options": [],
         "hide": 0,
         "regex": "",
-        "skipUrlSync": false
+        "skipUrlSync": false,
+        "allValue": ".*"
       },
       {
         "name": "library",
@@ -3154,7 +3153,6 @@
         "sort": 1,
         "multi": true,
         "includeAll": true,
-        "allValue": ".*",
         "current": {
           "selected": true,
           "text": [
@@ -3167,7 +3165,8 @@
         "options": [],
         "hide": 0,
         "regex": "",
-        "skipUrlSync": false
+        "skipUrlSync": false,
+        "allValue": ".*"
       }
     ]
   },
