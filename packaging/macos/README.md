@@ -11,7 +11,11 @@ packaging/macos/
   Info.plist              LSUIElement menu-bar app metadata (__*_VERSION__ substituted)
   entitlements.plist      hardened-runtime entitlements (distribution build only)
   TidecombApp/
-    main.swift            menu-bar wrapper: supervises `tidecomb serve`, Open Dashboard / Quit
+    main.swift            menu-bar wrapper: supervises `tidecomb serve`, menu, restart + rollback
+    EnvFile.swift         parse/validate/merge the user's server.env (Foundation only, unit-tested)
+    AdvancedSettings.swift  the "Advanced Settings…" editor window
+  TidecombAppTests/
+    main.swift            EnvFile checks, run by `task macos:test` (bare swiftc, no XCTest)
   licenses/               bundled-tool license texts (see licenses/README.md)
   build-dmg.sh            assembles the .app and (on macOS) the .dmg
   verify-bundle.sh        checks a built .app is genuinely self-contained

@@ -24,8 +24,14 @@
 //      telling a user to set a flag that would start a conflicting second
 //      responder.
 //
-// Compiled on macOS in Phase 2 (`swiftc`, no Apple account required). See
-// TC-0003.
+//   3. Server settings. The child's environment is the app's own plus an
+//      optional ~/Library/Application Support/tidecomb/server.env (EnvFile.swift),
+//      which "Advanced Settings..." edits (AdvancedSettings.swift). Saving
+//      restarts the server and, if it does not come up, puts the previous file
+//      back (applyEnvFile). See TC-0185.
+//
+// Compiled on macOS in Phase 2 (`swiftc`, no Apple account required): this file
+// plus EnvFile.swift and AdvancedSettings.swift. See TC-0003.
 
 import AppKit
 import Foundation
@@ -123,6 +129,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var server: Process?
     private let advertiser = BonjourAdvertiser()
     private let defaults = UserDefaults.standard
+    private var settingsController: AdvancedSettingsController?
+
+    /// Set while a restart from "Advanced Settings..." is waiting to learn
+    /// whether the server came up. Called once, with nil on success or the
+    /// server's error text; nil here means a normal start, where an early exit
+    /// is fatal.
+    private var startupCheck: ((String?) -> Void)?
 
     /// Buffers the child's stderr so a startup failure can be shown to the user
     /// instead of silently terminating a menu-bar app with no window.
@@ -141,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // clients, and a server only reachable from its own machine would not.
         defaults.register(defaults: [PrefKey.shareOnLocalNetwork: true])
 
+        installEditMenu()
         setupStatusItem()
 
         var seed: (user: String, password: String)?
@@ -177,10 +191,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shareMenuItem.state = sharingEnabled ? .on : .off
         menu.addItem(shareMenuItem)
 
+        menu.addItem(withTitle: "Advanced Settings…",
+                     action: #selector(openAdvancedSettings), keyEquivalent: ",")
+
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Tidecomb",
                      action: #selector(quit), keyEquivalent: "q")
         statusItem.menu = menu
+    }
+
+    /// A menu-bar (accessory) app has no main menu, and without one the standard
+    /// Cmd-C / Cmd-V / Cmd-Z shortcuts do nothing in a text field — which matters
+    /// for pasting a token into the settings editor. These items are never shown
+    /// in the status menu; they only supply the key equivalents.
+    private func installEditMenu() {
+        let main = NSMenu()
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        NSApp.mainMenu = main
     }
 
     // MARK: - First-run admin account
@@ -238,7 +276,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sharingEnabled ? "0.0.0.0:\(serverPort)" : "127.0.0.1:\(serverPort)"
     }
 
-    private func startServer(seed: (user: String, password: String)? = nil) {
+    /// `check`, when given, is told once whether the server came up (nil) or why
+    /// it did not (its stderr), instead of an early exit quitting the app.
+    private func startServer(seed: (user: String, password: String)? = nil,
+                             check: ((String?) -> Void)? = nil) {
+        startupCheck = check
         let serverExe = contentsDir.appendingPathComponent("MacOS/tidecomb-server")
         let helpers = contentsDir.appendingPathComponent("Helpers")
 
@@ -256,7 +298,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Prepend bundled helpers so exec.LookPath("ffmpeg") etc. resolve to
         // the vendored binaries rather than anything on the user's system.
-        var env = ProcessInfo.processInfo.environment
+        // The settings file goes on first, then PATH and the seed, so neither of
+        // those can be overridden from it (EnvFile.parse refuses both anyway).
+        // A line with a syntax error is skipped, not fatal: the file may have
+        // been edited by hand, and an unreadable settings line should not stop
+        // the server from running.
+        let parsed = EnvFile.parse(EnvFile.readText() ?? "")
+        for issue in parsed.errors {
+            NSLog("Tidecomb: server.env line \(issue.line) ignored: \(issue.message)")
+        }
+        var env = EnvFile.environment(merging: parsed, into: ProcessInfo.processInfo.environment)
         let path = env["PATH"] ?? "/usr/bin:/bin"
         env["PATH"] = helpers.path + ":" + path
         if let seed {
@@ -279,6 +330,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // app — but say why first. The common cause is a refused bind.
             DispatchQueue.main.async {
                 guard let self else { return }
+                if let check = self.startupCheck {
+                    // Still starting after a settings change: report, don't quit.
+                    self.startupCheck = nil
+                    check(self.collectedServerError())
+                    return
+                }
                 self.presentFatal("""
                     The Tidecomb server stopped unexpectedly.
 
@@ -295,17 +352,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 defaults.set(true, forKey: PrefKey.didSeedAdmin)
             }
             advertiseWhenReady()
+            if check != nil { confirmStartup() }
         } catch {
-            presentFatal("Could not start the Tidecomb server:\n\(error.localizedDescription)")
+            if let check = startupCheck {
+                startupCheck = nil
+                check("Could not start the server: \(error.localizedDescription)")
+            } else {
+                presentFatal("Could not start the Tidecomb server:\n\(error.localizedDescription)")
+            }
         }
     }
 
-    private func stopServer() {
-        guard let proc = server, proc.isRunning else { return }
+    /// Reports success to `startupCheck` once the server answers. If it exits
+    /// first, the termination handler reports the failure instead and
+    /// `startupCheck` is already nil here, so this does nothing. A server that is
+    /// still running but slow (a big database upgrade) after ~15 s counts as up:
+    /// rolling back a healthy server would be worse than waiting.
+    ///
+    /// `startupCheck` is only ever touched on the main thread; the blocking HTTP
+    /// probe runs on a background queue and hops back with its answer.
+    private func confirmStartup(attempt: Int = 0) {
+        guard startupCheck != nil else { return } // exited, already reported
+        let probe = URL(string: "http://127.0.0.1:\(serverPort)/api/version")!
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let up = (try? Data(contentsOf: probe))?.isEmpty == false
+            DispatchQueue.main.async {
+                guard let self, let check = self.startupCheck else { return }
+                if up || attempt >= 60 { // ~15 s at 250 ms
+                    self.startupCheck = nil
+                    check(nil)
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        self.confirmStartup(attempt: attempt + 1)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stops the child. With `completion`, it runs after the process has really
+    /// exited: a restart that starts the new server straight away races the old
+    /// one for port 8080, and the loser would look like a bad setting.
+    private func stopServer(then completion: (() -> Void)? = nil) {
+        guard let proc = server, proc.isRunning else {
+            server = nil
+            completion?()
+            return
+        }
         proc.terminationHandler = nil
         (proc.standardError as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         proc.terminate()
         server = nil
+        guard let completion else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            proc.waitUntilExit()
+            DispatchQueue.main.async(execute: completion)
+        }
     }
 
     private func collectedServerError() -> String {
@@ -364,6 +466,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         advertiser.stop()
         stopServer()
         startServer()
+    }
+
+    @objc private func openAdvancedSettings() {
+        if let controller = settingsController {
+            controller.present()
+            return
+        }
+        let controller = AdvancedSettingsController(
+            initialText: EnvFile.readText() ?? EnvFile.template,
+            onSave: { [weak self] text in self?.applyEnvFile(text) },
+            onClose: { [weak self] in self?.settingsController = nil })
+        settingsController = controller
+        controller.present()
+    }
+
+    /// Writes the new settings, restarts the server, and puts the old file back
+    /// if the server does not come up. The editor only guarantees the file is
+    /// well-formed; a value the server rejects (a malformed CIDR in
+    /// TIDECOMB_TRUSTED_PROXIES stops startup by design) is only discovered by
+    /// starting it, so this is the check that keeps a typo from leaving the app
+    /// with a server that will never start.
+    private func applyEnvFile(_ text: String) {
+        let previous = EnvFile.readText()
+        do {
+            try EnvFile.write(text)
+        } catch {
+            showAlert("Could not save the settings.", detail: error.localizedDescription)
+            return
+        }
+        advertiser.stop()
+        // Wait for the old server to exit: a new one started at once would race it
+        // for the port, and its bind failure would be mistaken for a bad setting.
+        stopServer { [weak self] in
+            self?.startServer(check: { [weak self] failure in
+                guard let self, let failure else { return } // nil: it came up
+                self.rollBack(to: previous, failure: failure)
+            })
+        }
+    }
+
+    private func rollBack(to previous: String?, failure: String) {
+        var message = "The server did not start with the new settings. The previous settings were restored."
+        do {
+            try EnvFile.restore(previous)
+        } catch {
+            message = "The server did not start with the new settings, and the previous settings could not be put back (\(error.localizedDescription)). Fix or delete \(EnvFile.fileURL.path)."
+        }
+        // The failed process has already exited, so this runs the start
+        // synchronously — before the modal alert below, which would otherwise
+        // hold the restart behind it.
+        advertiser.stop()
+        stopServer { [weak self] in self?.startServer() }
+        showAlert(message, detail: String(failure.suffix(1200)))
+    }
+
+    private func showAlert(_ message: String, detail: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = detail
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     @objc private func quit() {

@@ -139,7 +139,8 @@ fi
 
 # --- Phase 2: compile wrapper, bundle helpers, sign, DMG (macOS) -------------
 log "Compiling menu-bar wrapper (swiftc)"
-swiftc -O -o "$CONTENTS/MacOS/TidecombServer" "$HERE/TidecombApp/main.swift"
+swiftc -O -o "$CONTENTS/MacOS/TidecombServer" \
+  "$HERE/TidecombApp/main.swift" "$HERE/TidecombApp/EnvFile.swift" "$HERE/TidecombApp/AdvancedSettings.swift"
 
 log "Bundling media tools into Contents/Helpers"
 BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
