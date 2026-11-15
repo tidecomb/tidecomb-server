@@ -108,7 +108,7 @@ func TestCollectionCreateValidation(t *testing.T) {
 }
 
 // TestCollectionSyncMaxBitrate covers the cap's three rules: it is a closed
-// enum, it is audio-only, and empty always means "no cap" regardless of
+// enum, it is audio/mixed-only, and empty always means "no cap" regardless of
 // type — both at creation and via PATCH, since the two paths share the
 // same validator.
 func TestCollectionSyncMaxBitrate(t *testing.T) {
@@ -129,6 +129,15 @@ func TestCollectionSyncMaxBitrate(t *testing.T) {
 	}
 	// Create: empty is always fine, even on a type that could never set it.
 	video := createColl(t, h, u1, `{"name":"Clips","type":"video"}`)
+	// Create: a mixed collection can hold audio, so it may carry a cap.
+	if w := jsonReq(t, h, "POST", "/api/collections",
+		`{"name":"Everything","type":"mixed","sync_max_bitrate":"160k"}`, u1); w.Code != http.StatusOK {
+		t.Errorf("valid bitrate on mixed: got %d, want 200 (%s)", w.Code, w.Body)
+	}
+	if w := jsonReq(t, h, "POST", "/api/collections",
+		`{"name":"Snaps","type":"photo","sync_max_bitrate":"128k"}`, u1); w.Code != http.StatusBadRequest {
+		t.Errorf("valid bitrate on photo: got %d, want 400 (%s)", w.Code, w.Body)
+	}
 	// Create: a valid value on an audio collection is accepted and echoed
 	// back.
 	w := jsonReq(t, h, "POST", "/api/collections",

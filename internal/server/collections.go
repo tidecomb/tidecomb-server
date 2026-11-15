@@ -63,7 +63,7 @@ type collectionInfo struct {
 	Description string `json:"description"`
 	// SyncMaxBitrate caps the audio bitrate a device sync downsizes this
 	// collection's files to ("96k"|"128k"|"160k"|"192k"), or "" for no cap.
-	// Meaningful only when Type is "audio" — see syncMaxBitrate.
+	// Meaningful only when Type is "audio" or "mixed" — see syncMaxBitrate.
 	SyncMaxBitrate string `json:"sync_max_bitrate"`
 	// SyncTranscodeVideo controls whether a device sync converts a file its
 	// platform cannot decode ("transcode", the default meant by ""), leaves
@@ -380,9 +380,11 @@ var syncMaxBitrates = []string{"96k", "128k", "160k", "192k"}
 
 // syncMaxBitrate validates a requested sync bitrate cap: it must be empty
 // (no cap) or one of syncMaxBitrates, and a non-empty value is only valid
-// on an audio collection — the sync bitrate cap has no meaning for video or
-// photo members, and silently storing it on a type that never reads it
-// would look like it took effect when it never could.
+// on an audio or mixed collection — a mixed collection can hold audio, and
+// the cap is applied per file (stampSyncVariants gates on each result's own
+// kind), so only its audio members are touched. It has no meaning for a
+// video or photo collection, and silently storing it on a type that never
+// reads it would look like it took effect when it never could.
 func syncMaxBitrate(collType, s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -392,8 +394,8 @@ func syncMaxBitrate(collType, s string) (string, error) {
 		return "", fmt.Errorf("unknown sync_max_bitrate %q (want one of %s, or empty for no cap)",
 			s, strings.Join(syncMaxBitrates, ", "))
 	}
-	if collType != string(config.MediaTypeAudio) {
-		return "", fmt.Errorf("sync_max_bitrate is only valid on an audio collection, not %s", collType)
+	if collType != string(config.MediaTypeAudio) && collType != string(config.MediaTypeMixed) {
+		return "", fmt.Errorf("sync_max_bitrate is only valid on an audio or mixed collection, not %s", collType)
 	}
 	return s, nil
 }

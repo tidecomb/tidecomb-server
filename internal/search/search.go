@@ -427,7 +427,7 @@ type Result struct {
 
 	// VariantExt/VariantSize describe a downsized copy of this file a sync
 	// should fetch instead of the original — populated only by
-	// GET /collections/{id}/items on an audio collection with a
+	// GET /collections/{id}/items on an audio or mixed collection with a
 	// sync_max_bitrate cap, and only for a member whose own Bitrate exceeds
 	// it (internal/synccap.ShouldTranscode). Absent means "sync the
 	// original": no cap applies, this file already fits under it, or its

@@ -1239,7 +1239,7 @@ export function CollectionDetail({
 
       {canEdit && <CollectionColumnsConfig collection={collection} onChanged={onChanged} />}
 
-      {canEdit && collection.type === "audio" && (
+      {canEdit && (collection.type === "audio" || collection.type === "mixed") && (
         <SyncBitrateConfig collection={collection} onChanged={onChanged} />
       )}
 
