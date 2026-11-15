@@ -653,6 +653,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("POST /api/files/{id}/repair", s.auth(s.handleRepair))
 	mux.Handle("PUT /api/files/{id}/thumbnail", s.auth(s.handleThumbnailPick))
 	mux.Handle("GET /api/files/{id}/thumbnail/preview", s.auth(s.handleThumbnailPreview))
+	mux.Handle("PUT /api/files/{id}/artwork", s.auth(s.handleArtworkSet))
 	mux.Handle("GET /api/files/{id}/keyframes", s.auth(s.handleKeyframes))
 	mux.Handle("GET /api/files/{id}/waveform", s.auth(s.handleWaveform))
 	mux.Handle("POST /api/files/{id}/cut", s.auth(s.handleCut))

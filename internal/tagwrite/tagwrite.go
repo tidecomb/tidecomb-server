@@ -307,6 +307,14 @@ var tagCopy = Write
 // dies first, and it keeps the real extension because TagLib picks its writer
 // by name — a temp called ".tctag-123" would be edited by nothing at all.
 func writeViaCopy(path string, f Fields) error {
+	return writeViaCopyStep(path, func(tmp string) error { return tagCopy(tmp, f) })
+}
+
+// writeViaCopyStep is writeViaCopy with the edit as a function: it runs on the
+// copy, and the copy replaces the original only if it returns nil and the copy
+// is still whole. Tag edits and artwork share it, so there is one place that
+// owns "the original survives whatever happened to the copy".
+func writeViaCopyStep(path string, step func(tmp string) error) error {
 	dir := filepath.Dir(path)
 
 	// Captured before, applied after the rename: the temp is created 0600
@@ -333,7 +341,7 @@ func writeViaCopy(path string, f Fields) error {
 	}
 	// The copy carries the tags, the round-trip verify and the truncation
 	// check with it — everything Write does, done where failure is harmless.
-	if err := tagCopy(tmpName, f); err != nil {
+	if err := step(tmpName); err != nil {
 		return err
 	}
 	// Checked again here, and not only inside the write: this is the last
@@ -696,4 +704,54 @@ func readTag(path, frame string) (string, error) {
 	// kid3-cli terminates the value with a newline; a tag's own trailing
 	// whitespace is left intact so it can be compared byte-for-byte.
 	return strings.TrimRight(stdout.String(), "\r\n"), nil
+}
+
+// coverExts are the containers WriteCover is measured on (TC-0187): mp3
+// (ID3 APIC), m4a/m4b (MP4 covr) and flac (PICTURE block). kid3 writes more,
+// and they are refused rather than written unmeasured: ogg/opus carry a
+// base64 block inside a Vorbis comment, wav an ID3 chunk, wma its own frame.
+var coverExts = map[string]bool{".mp3": true, ".m4a": true, ".m4b": true, ".flac": true}
+
+// CoverSupported reports whether WriteCover may write path's artwork, by
+// extension, because it must answer before the file is opened.
+func CoverSupported(path string) bool {
+	return coverExts[strings.ToLower(filepath.Ext(path))]
+}
+
+// WriteCover embeds the image at imagePath as path's artwork, replacing the
+// file's only picture or adding one to a file that has none.
+//
+// **It is the caller's job to refuse a file with several pictures.** kid3's
+// `set picture` is not type-aware: it removes the FIRST picture frame, whatever
+// its type, and appends the new one last, typed "front". Measured 2026-11-14 on
+// kid3-cli 3.10.1 for mp3, m4a and flac: with [back, front] it replaced the
+// back cover and left two front covers; with [other, front, back] it replaced
+// "other". With zero or one picture it does exactly the right thing, and tags,
+// ID3 version (2.3 stays 2.3) and the audio stream (md5 of the decoded audio)
+// are untouched.
+//
+// **Always the protected route** (a copy, tagged, renamed over the original):
+// a picture is far larger than any tag padding, so the write rewrites the file
+// whole, which is exactly the case WriteSafe exists for. verify, when not nil,
+// runs on the tagged copy BEFORE it replaces the original, so a write that did
+// not take effect (kid3 exits 0 and prints nothing even when it wrote nothing)
+// fails without touching the file.
+//
+// imagePath must be a file the server itself created: it goes inside kid3's
+// command string, so a quote, backslash or newline in it is refused.
+func WriteCover(path, imagePath string, verify func(tmp string) error) (Route, error) {
+	if strings.ContainsAny(imagePath, "'\\\"\n\r") {
+		return "", fmt.Errorf("kid3-cli write failed: unusable image path")
+	}
+	cmd := fmt.Sprintf("set picture:'%s' ''", imagePath)
+	err := writeViaCopyStep(path, func(tmp string) error {
+		if err := runKid3(tmp, []string{cmd}); err != nil {
+			return err
+		}
+		if verify != nil {
+			return verify(tmp)
+		}
+		return nil
+	})
+	return RouteCopy, err
 }

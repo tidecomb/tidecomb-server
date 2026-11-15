@@ -18,6 +18,9 @@ var bodyLimits = map[string]int64{
 	"PATCH /api/uploads/{uid}": -1,
 	// A whole export document; the handler applies the same 8 MiB itself.
 	"POST /api/collections/import/match": 8 << 20,
+	// A picture to embed as an audio file's artwork (TC-0187): one image, so
+	// the handler's own cap (maxArtworkBytes) is the limit.
+	"PUT /api/files/{id}/artwork": maxArtworkBytes,
 }
 
 // limitBodies bounds request bodies before any handler runs (TC-0182

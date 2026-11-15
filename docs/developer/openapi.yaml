@@ -2445,7 +2445,7 @@ paths:
         For audio the picture is the first picture embedded in the file (a file can carry several; the first is the one Apple Music and iTunes show), fitted inside the width and
         never upscaled (a small cover comes back small). An audio file with no embedded
         artwork returns 404; the search result's `has_cover` says which, so a client can skip
-        the request and draw its own placeholder. Tidecomb only reads artwork, it never writes it.
+        the request and draw its own placeholder. Artwork is set with `PUT /files/{id}/artwork`.
       parameters:
         - { $ref: "#/components/parameters/FileId" }
         - $ref: "#/components/parameters/ThumbTime"
@@ -2723,6 +2723,58 @@ paths:
         "409": { description: "Mount is read-only.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "The embed failed (the remux did not complete).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "ffmpeg is not installed on the server. Not retryable — an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /files/{id}/artwork:
+    put:
+      tags: [edit]
+      summary: Set an audio file's embedded artwork
+      description: |
+        Requires library write access + writable mount; **audio files only**,
+        and only mp3, m4a/m4b and flac (any other extension is 415, answered
+        before the body is read). The request body is the picture itself, raw
+        (not multipart), as `image/jpeg` or `image/png`.
+
+        This is the one way a picture gets *into* a file, so a separate tool (a
+        tagger, a script) can set artwork through the API. Tidecomb still never
+        fetches, generates, chooses, resizes or re-encodes a picture: **the
+        bytes sent are the bytes embedded**, and the format is sniffed from
+        the content, never from `Content-Type` or a file name. At most 10 MiB
+        and 6000 px on the long edge.
+
+        A file with no picture gains one; a file with one has it replaced (a
+        second call is a replacement, never a second picture). **A file that
+        already carries two or more pictures (front and back cover, booklet) is
+        refused with 409 and not changed**: the writer replaces the first
+        picture whatever its type, so it could not tell which to replace.
+        Tags, rating and the audio itself are untouched. The write goes
+        through a copy and an atomic rename, so it needs free space of about
+        one track on the library's volume.
+
+        Responds with the refreshed file record (`has_cover` true). Clients
+        should build the next `/thumb` URL from the record's new `size`/`mtime`.
+        Two changes inside one second that leave the file the same size can be
+        served the earlier cached thumbnail, because the thumbnail cache is
+        keyed on mtime (whole seconds) and size.
+      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MediaFile" }
+        "400": { description: "Not an audio file, or the picture cannot be read.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Mount is read-only, or the file already carries two or more pictures.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { description: "The format is not one artwork is written to (not mp3, m4a, m4b or flac), or the body is not a JPEG or PNG.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "The picture is over 6000 px on its long edge, or the write did not take effect (the file is unchanged).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "kid3-cli is not installed on the server. Not retryable; an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /files/{id}/thumbnail/preview:
     get:
       tags: [edit]

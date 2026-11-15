@@ -174,10 +174,11 @@ embedded cover art shown when present.
 
 ### Artwork
 
-Tidecomb **shows the artwork that is already inside your audio files and
-never changes it**: it doesn't write, replace, fetch or look up a picture.
-Use a tag editor, or the music app that built your library, to embed
-artwork; the next scan picks it up.
+Tidecomb **shows the artwork that is already inside your audio files**. It
+never fetches, generates or looks up a picture, and it never edits one. Use a
+tag editor, or the music app that built your library, to embed artwork; the
+next scan picks it up. A separate tool can also hand Tidecomb a picture to
+store in a track: see [Setting artwork](#setting-artwork-from-another-tool).
 
 - **Only embedded pictures count.** A `folder.jpg` or `cover.jpg` sitting
   beside the tracks is not used.
@@ -191,6 +192,30 @@ artwork; the next scan picks it up.
 - **A track with no artwork is normal.** It shows a small music note and
   costs nothing: the app knows from the scan and doesn't ask the server
   for a picture it doesn't have.
+
+### Setting artwork from another tool
+
+`PUT /api/files/{id}/artwork` embeds a picture in one track. The request body
+is the picture itself, JPEG or PNG, and the track's library needs write access
+(the API token works):
+
+```sh
+curl -X PUT --data-binary @cover.jpg \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: image/jpeg" \
+  "http://server:8080/api/files/<file-id>/artwork"
+```
+
+- **The picture is embedded exactly as sent.** Tidecomb doesn't resize or
+  re-encode it; a cover is at most 10 MB and 6000 px on its long edge.
+- **mp3, m4a/m4b and flac** tracks only. Other formats are refused.
+- **A track with no picture gains one; a track with one has it replaced.**
+  A track that already holds **two or more** pictures (front and back cover,
+  a booklet) is refused and left alone, because Tidecomb can't tell which one
+  to replace. Tags, rating and the audio are never touched.
+- The file is rewritten through a copy, so the library volume needs free space
+  for about one track while it runs, and the library must be mounted
+  read-write.
+- It sets one track. To cover an album, send the same picture to each track.
 
 Audio libraries open as a list. For a browsable wall of covers, switch the
 library to **Grid** (the view switcher, or the library's default view in
