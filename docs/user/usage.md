@@ -172,6 +172,31 @@ ogg, opus, aac, wav, and wma, expecting the Plex-style
 In the dashboard, audio files play in an inline audio player with
 embedded cover art shown when present.
 
+### Artwork
+
+Tidecomb **shows the artwork that is already inside your audio files and
+never changes it**: it doesn't write, replace, fetch or look up a picture.
+Use a tag editor, or the music app that built your library, to embed
+artwork; the next scan picks it up.
+
+- **Only embedded pictures count.** A `folder.jpg` or `cover.jpg` sitting
+  beside the tracks is not used.
+- **One picture per track.** A file can carry several (front, back,
+  booklet); Tidecomb shows the **first** one, which is the picture Apple
+  Music and iTunes show.
+- **Where it appears:** list rows, grid tiles (square, so the cover isn't
+  cropped), the track page, and, in the iPhone/iPad and Android apps, the
+  lock screen and notification while a track plays. A synced collection
+  keeps its artwork for offline use.
+- **A track with no artwork is normal.** It shows a small music note and
+  costs nothing: the app knows from the scan and doesn't ask the server
+  for a picture it doesn't have.
+
+Audio libraries open as a list. For a browsable wall of covers, switch the
+library to **Grid** (the view switcher, or the library's default view in
+*Settings → Libraries*). A library indexed before artwork was recorded needs
+**Rebuild all metadata** once; see [Scanning](scanning.md).
+
 ## Searching
 
 ```sh
