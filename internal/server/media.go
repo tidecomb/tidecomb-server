@@ -282,7 +282,14 @@ func (s *Server) serveCappedAudio(w http.ResponseWriter, r *http.Request, rec *s
 	defer s.fallbacks.releaseCopy()
 
 	args = append([]string{"-vn", "-map_metadata", "0"}, args...)
-	args = append(args, "-movflags", "frag_keyframe+empty_moov+default_base_moof")
+	// -frag_duration is what makes this a valid file. frag_keyframe cuts a
+	// fragment only at a *video* keyframe, so an audio-only output is one
+	// giant fragment, and on a pipe ffmpeg cannot seek back to write that
+	// fragment's size: the moof is left with size 0 ("to end of file"), which
+	// no player accepts. The bitrate probe still reads it, which is how it
+	// went unnoticed: every mp3-sourced download came out unplayable on the
+	// phone (measured 2026-11-15: 1477 decode errors vs 0 with 1 s fragments).
+	args = append(args, "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "1000000")
 
 	if r.URL.Query().Get("download") != "" {
 		name := strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs)) + "." + synccap.Ext
