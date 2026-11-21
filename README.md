@@ -205,9 +205,6 @@ queue. Neither is distributed through an app store yet.
 
 ## Status
 
-Pre-release, and built primarily for personal use and a few friends — expect
-rough edges, and don't expect a support commitment.
-
 **The server** (Tidecomb Media Server, including the web dashboard) is licensed
 under the GNU Affero General Public License v3.0 (see [LICENSE](LICENSE)) and is
 fully open source. You don't need to buy anything to run it or to use it from a
