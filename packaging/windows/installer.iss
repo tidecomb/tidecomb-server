@@ -1,6 +1,6 @@
 ; Inno Setup script for Tidecomb — NOT currently used for releases.
 ;
-; The plain zip (build-zip.ps1) + cleanup.bat already meets the concrete v1
+; The plain zip (build-zip.sh) + cleanup.bat already meets the concrete v1
 ; requirement (leaves nothing behind on uninstall) without adding Inno Setup
 ; as a second build-tool dependency. This script is kept ready in case a
 ; future tester finds "unzip, read the README, run start.bat" confusing —
@@ -8,7 +8,7 @@
 ; needed."
 ;
 ; To build: install Inno Setup (https://jrsoftware.org/isinfo.php, or
-; `winget install JRSoftware.InnoSetup`), stage a build with build-zip.ps1's
+; `winget install JRSoftware.InnoSetup`), stage a build with build-zip.sh's
 ; staging step (or point [Files] Source at dist\windows\<name>\ directly),
 ; then:
 ;   iscc packaging\windows\installer.iss /DMyAppVersion=0.1.0
@@ -42,7 +42,7 @@ DisableProgramGroupPage=yes
 InfoBeforeFile=NOTICE.txt
 
 [Files]
-; Points at a staged build directory — adjust to wherever build-zip.ps1 (or
+; Points at a staged build directory — adjust to wherever build-zip.sh (or
 ; a shared staging step) leaves tidecomb.exe + bin\ + docs before this runs.
 Source: "stage\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 

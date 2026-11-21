@@ -179,43 +179,36 @@ tasks:
       - rm -rf dist/macos
 
   # --------------------------------------------------------- windows build
-  # Portable tidecomb.exe + bundled-tools zip, built and tested ON a real Windows
-  # machine (unlike the macOS tasks above, this isn't a cross-compile-only
-  # step — Windows resolves DLLs from the exe's own directory, so there's no
-  # separate "stage on any OS, finish on the real OS" split worth having).
-  # Full rationale, tool provenance, and the verification checklist:
-  # packaging/windows/README.md.
+  # Portable tidecomb.exe + bundled-tools zip, built from Linux or macOS: the
+  # server is pure Go (CGO off), so it cross-compiles, and the bundled tools are
+  # prebuilt, SHA-256-pinned Windows downloads staged by fetch-tools.sh. Nothing
+  # here executes a Windows binary. Windows is only needed to TEST the result
+  # (copy the zip over and run verify-bundle.ps1 plus the manual checklist).
+  # Tool provenance and the checklist: packaging/windows/README.md.
   windows:deps:
-    desc: 'Install the Go/Task/Git/Node toolchain + ffmpeg via winget (idempotent), stage ffmpeg into packaging/windows/tools/ffmpeg, then print manual-download steps for the rest'
-    platforms: [windows]
+    desc: 'Download + stage the pinned Windows tools into packaging/windows/tools/ (cached in .cache/windows-tools/)'
     cmds:
-      - powershell -ExecutionPolicy Bypass -File packaging/windows/deps.ps1
+      - ./packaging/windows/fetch-tools.sh
 
   windows:zip:
-    desc: 'Build the portable tidecomb.exe + bundled-tools zip for Windows (VERSION=x.y.z, ARCH=amd64|arm64 to override)'
-    platforms: [windows]
+    desc: 'Build the portable tidecomb.exe + bundled-tools zip for Windows (VERSION=x.y.z to override)'
     deps: [build:web]
     cmds:
-      # -Version must be quoted: unquoted, an unset VERSION renders as nothing
-      # and PowerShell reads the next token (-Arch) as -Version's value
-      # instead, erroring "Missing an argument for parameter 'Version'".
-      # Quoted, VERSION unset becomes an explicit "" that build-zip.ps1's own
-      # `if (-not $Version)` fallback (git describe, then 0.0.0-dev) handles.
-      - powershell -ExecutionPolicy Bypass -File packaging/windows/build-zip.ps1 -Version "{{.VERSION}}" -Arch {{.ARCH | default "amd64"}}
+      - task: windows:deps
+      - VERSION='{{.VERSION}}' ./packaging/windows/build-zip.sh
     generates:
       - dist/windows/*.zip
 
   windows:verify:
-    desc: 'Sanity-check the bundled tools in the newest built zip actually run (not a correctness check — see README)'
-    platforms: [windows]
+    desc: 'Static check of the newest Windows zip (files present, 64-bit PE, CRLF); whether tools RUN needs verify-bundle.ps1 on Windows'
     cmds:
-      - powershell -ExecutionPolicy Bypass -File packaging/windows/verify-bundle.ps1
+      - ./packaging/windows/verify.sh
 
   windows:clean:
-    desc: Remove the built Windows zip and staged tools
-    platforms: [windows]
+    desc: Remove the built Windows zip and staged tools (keeps the download cache)
     cmds:
-      - powershell -Command "Remove-Item -Recurse -Force dist\windows -ErrorAction SilentlyContinue"
+      - chmod -R u+rwX packaging/windows/tools dist/windows 2>/dev/null || true
+      - rm -rf dist/windows packaging/windows/tools
 
   # ---------------------------------------------------------------- release
   # Publishing to GitHub Releases, driven by hand from a maintainer's machine
@@ -319,20 +312,19 @@ tasks:
       - 'echo "Pushed {{.GHCR_IMAGE}}:{{.VERSION}} — collaborators need read:packages to pull"'
 
   release:windows:
-    desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; run on the Windows machine)'
-    platforms: [windows]
+    desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; test it on a Windows machine first)'
     preconditions:
       - sh: '[ -n "{{.VERSION}}" ]'
         msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:windows'
       - sh: 'command -v gh >/dev/null'
-        msg: 'gh is not installed — winget install GitHub.cli && gh auth login'
+        msg: 'gh is not installed (brew install gh / apt install gh, then gh auth login)'
     cmds:
       - task: windows:zip
       - task: windows:verify
       - task: release:ensure
       - >-
         gh release upload v{{.VERSION}}
-        dist/windows/tidecomb-{{.VERSION}}-windows-{{.ARCH | default "amd64"}}.zip
+        dist/windows/tidecomb-{{.VERSION}}-windows-amd64.zip
         --clobber
 
   # ------------------------------------------------------------ disk hygiene
