@@ -36,7 +36,6 @@ and link to (or attach) their corresponding source - the same way
   [ VERSION column intentionally left blank - fill in when tools are
     staged into packaging/windows/tools/ for a real build. ]
 
-This project's own source code has not yet had a license chosen. Access to
-the repository does not grant any right to redistribute this build or its
-contents beyond what's stated here. See the main README.md for the current
-status of that decision.
+Tidecomb's own source code is licensed under the GNU Affero General Public
+License, version 3 or later (see the LICENSE file in the source repository).
+The third-party tools listed above remain under their own licenses.

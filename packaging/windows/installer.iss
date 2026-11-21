@@ -36,9 +36,9 @@ OutputBaseFilename=Tidecomb-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 DisableProgramGroupPage=yes
-; "InfoBefore", not "License" — this project hasn't chosen a license yet
-; (see NOTICE.txt / the main README), so a page that implies EULA acceptance
-; would overstate where things stand. This just shows the notice.
+; "InfoBefore", not "License" — the AGPL asks for no acceptance to run the
+; program, and NOTICE.txt is mostly a list of bundled third-party components,
+; so a page that implies EULA acceptance would be wrong. This just shows the notice.
 InfoBeforeFile=NOTICE.txt
 
 [Files]
