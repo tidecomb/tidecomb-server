@@ -23,6 +23,7 @@ import {
   ScanStatus,
   SCAN_ALL_JOB_ID,
   SessionInfo,
+  VersionInfo,
   PasswordPolicy,
   Settings,
   TranscodeMode,
@@ -151,6 +152,7 @@ export function SettingsPage({
             {LABELS[s]}
           </a>
         ))}
+        <SourceLink />
       </nav>
       <div className="settings-content">
         {active === "users" && (
@@ -177,6 +179,31 @@ export function SettingsPage({
         {active === "setup" && <SetupPage />}
         {active === "account" && <AccountSection />}
       </div>
+    </div>
+  );
+}
+
+// SourceLink offers the server's source code and license. It sits in the nav
+// rather than on Server because Server is admin-only and the AGPL's offer of
+// source is owed to everyone using the server, not just its operator. It
+// renders nothing until /api/version answers (and if it never does), so a
+// failure costs a missing footer, never an error.
+function SourceLink() {
+  const [v, setV] = useState<VersionInfo>();
+  useEffect(() => {
+    let live = true;
+    api.version().then((x) => live && setV(x)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!v?.source_url) return null;
+  return (
+    <div className="settings-nav-source">
+      <a href={v.source_url} target="_blank" rel="noreferrer">
+        Source code
+      </a>
+      {v.license && <span> · {v.license}</span>}
     </div>
   );
 }

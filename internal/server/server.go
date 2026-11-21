@@ -70,6 +70,12 @@ type Options struct {
 	// MetricsToken authorizes GET /metrics and nothing else. Empty leaves the
 	// endpoint absent unless the server is in open loopback mode.
 	MetricsToken string
+	// SourceURL is where this build's corresponding source can be had,
+	// reported by GET /api/version. Empty means DefaultSourceURL. An operator
+	// running a modified build sets it to wherever their changes are published:
+	// the AGPL (section 13) requires offering the modified source to the
+	// network's users, and this is the link they are offered.
+	SourceURL string
 	// Announce configures mDNS advertisement. See AnnounceOptions.
 	Announce AnnounceOptions
 	// Transcode bounds the browser/client transcode fallback. See
@@ -302,6 +308,7 @@ type Server struct {
 
 	metrics      *metrics.Registry
 	metricsToken string
+	sourceURL    string
 
 	// announce is the deployment's ceiling plus the resolved instance/host/
 	// port/TXT to advertise; announceCloser is the live responder handle
@@ -513,6 +520,10 @@ func newServer(o Options) (*Server, http.Handler) {
 		cancel:             cancel,
 	}
 	s.metricsToken = o.MetricsToken
+	s.sourceURL = o.SourceURL
+	if s.sourceURL == "" {
+		s.sourceURL = DefaultSourceURL
+	}
 	s.metrics = metrics.New(APIVersion, runtime.Version())
 	s.renders = newRenderGate(DefaultConvertWorkers(), s.metrics)
 	s.metrics.SetSnapshotSource(newMetricsSource(s).snapshot)

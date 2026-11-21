@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tidecomb/tidecomb-server/internal/discovery"
+	"github.com/tidecomb/tidecomb-server/internal/mtest"
 )
 
 var hexID24 = regexp.MustCompile(`^[0-9a-f]{24}$`)
@@ -98,5 +99,29 @@ func TestVersionServerNameOverride(t *testing.T) {
 	wantName := discovery.InstanceName(host)
 	if v := readVersion(); v.ServerName != wantName {
 		t.Errorf("server_name after clearing = %q, want the host name %q", v.ServerName, wantName)
+	}
+}
+
+// TestVersionOffersSource: the AGPL's offer of source is owed to every user, so
+// /api/version (unauthenticated) carries the license and a source link, and an
+// operator running a modified build can point the link at their own fork.
+func TestVersionOffersSource(t *testing.T) {
+	_, h, _, _ := newTestServer(t)
+	w := request(t, h, "GET", "/api/version", "")
+	var v versionInfo
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.License != License || v.SourceURL != DefaultSourceURL {
+		t.Errorf("license/source_url = %q/%q, want %q/%q", v.License, v.SourceURL, License, DefaultSourceURL)
+	}
+
+	_, h2 := newServer(Options{Store: mtest.Store(t), Token: "secret", ThumbDir: t.TempDir(), SourceURL: "https://example.test/fork"})
+	var v2 versionInfo
+	if err := json.Unmarshal(request(t, h2, "GET", "/api/version", "").Body.Bytes(), &v2); err != nil {
+		t.Fatal(err)
+	}
+	if v2.SourceURL != "https://example.test/fork" {
+		t.Errorf("override not honored: %q", v2.SourceURL)
 	}
 }

@@ -5429,7 +5429,7 @@ components:
 
     VersionInfo:
       type: object
-      required: [service, api_version, capabilities, server_id, server_name]
+      required: [service, api_version, capabilities, server_id, server_name, license, source_url]
       properties:
         service: { type: string, const: "tidecomb" }
         api_version: { type: string, description: "API contract version (semver)." }
@@ -5464,6 +5464,20 @@ components:
             state on. Because it can default to the host name, an operator
             who renames their server to something sensitive has published it
             to anyone who can already reach this unauthenticated endpoint.
+        license:
+          type: string
+          example: "AGPL-3.0-or-later"
+          description: "SPDX identifier of the license the server is distributed under."
+        source_url:
+          type: string
+          format: uri
+          description: >
+            Where this server's source code is published. The AGPL requires
+            offering the source of a modified server to the people using it over
+            a network, so a client should surface this link (an About or Settings
+            screen is enough). It is the upstream repository unless the operator
+            set `--source-url` to point at their own fork. Served here rather than
+            on `/server-info` because that one is admin-only.
 
     LoginRequest:
       type: object

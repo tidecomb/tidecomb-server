@@ -268,7 +268,23 @@ type versionInfo struct {
 	// from) when no override is stored. Two machines can share a host name,
 	// so this is a label for a switcher UI, not an identity — ServerID is.
 	ServerName string `json:"server_name"`
+
+	// License and SourceURL exist for the AGPL (section 13): anyone using a
+	// modified server over a network must be offered its source, and this
+	// endpoint is the one place every user and every client can already
+	// reach without signing in. /api/server-info would not do: it is
+	// admin-only, so most users would never see it. SourceURL is the
+	// operator's to point at their own fork (Options.SourceURL).
+	License   string `json:"license"`
+	SourceURL string `json:"source_url"`
 }
+
+// License is the SPDX identifier the server is distributed under.
+const License = "AGPL-3.0-or-later"
+
+// DefaultSourceURL is the upstream repository, used unless the operator
+// overrides it with --source-url.
+const DefaultSourceURL = "https://github.com/tidecomb/tidecomb-server"
 
 // handleVersion is an unauthenticated handshake endpoint: it lets a client
 // confirm it is talking to a tidecomb server, learn the API contract
@@ -289,6 +305,8 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 		Capabilities: capabilities,
 		ServerID:     id,
 		ServerName:   s.serverName(r.Context()),
+		License:      License,
+		SourceURL:    s.sourceURL,
 	})
 }
 

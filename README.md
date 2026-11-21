@@ -211,6 +211,9 @@ fully open source. You don't need to buy anything to run it or to use it from a
 browser. The AGPL is the GPL plus one condition: if you modify the server and let
 others use it over a network, you must offer them your modified source. Running it
 unmodified, for yourself or others, carries no such obligation.
+If you do run a modified build, point `--source-url` (`$TIDECOMB_SOURCE_URL`) at
+where you publish it; the dashboard's Settings page and `GET /api/version` show
+that link to every user.
 
 Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 

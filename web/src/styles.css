@@ -2117,6 +2117,8 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   border-color: var(--accent);
   background: var(--bg-panel);
 }
+.settings-nav-source { margin-top: 8px; padding: 0 14px; font-size: 12px; color: var(--text-dim); }
+.settings-nav .settings-nav-source a { display: inline; padding: 0; border: 0; font-size: inherit; text-decoration: underline; }
 .settings-content { flex: 1; min-width: 0; }
 .settings-content .admin { padding: 0; }
 

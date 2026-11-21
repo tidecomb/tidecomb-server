@@ -42,6 +42,7 @@ var (
 	serveNice                int
 	serveLogLevel            string
 	serveMetricsToken        string
+	serveSourceURL           string
 	serveWhisperModel        string
 	serveLogFile             string
 	serveTrustedProxies      string
@@ -229,6 +230,7 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 			},
 			ConvertWorkers: serveConvertWorkers,
 			MetricsToken:   serveMetricsToken,
+			SourceURL:      serveSourceURL,
 			WhisperModel:   serveWhisperModel,
 			Announce:       announceOptions(cmd, ln),
 			Transcode:      transcode,
@@ -411,6 +413,10 @@ func init() {
 	serveCmd.Flags().StringVar(&serveAddr, "addr", "127.0.0.1:8080", "listen address")
 	serveCmd.Flags().StringVar(&serveToken, "token", "",
 		"static API token for scripts/automation (also $TIDECOMB_TOKEN); browsers sign in with user accounts")
+	serveCmd.Flags().StringVar(&serveSourceURL, "source-url", envStr("TIDECOMB_SOURCE_URL", ""),
+		"where this build's source is published, shown to users (also $TIDECOMB_SOURCE_URL). "+
+			"Default: the upstream repository. Set it if you run a modified build: the AGPL requires "+
+			"offering your modified source to the people using your server")
 	serveCmd.Flags().StringVar(&serveDataDir, "data-dir", "",
 		"directory for the thumbnail cache (also $TIDECOMB_DATA_DIR; default: user cache dir)")
 	serveCmd.Flags().BoolVar(&serveAnnounce, "announce", false,

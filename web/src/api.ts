@@ -1536,6 +1536,12 @@ export interface EncodeApplyJob {
   phase?: "encoding" | "quality_check";
 }
 
+// VersionInfo is GET /api/version, trimmed to what the dashboard uses.
+export type VersionInfo = {
+  license: string;
+  source_url: string;
+};
+
 // ServerInfo is the Settings > Server view: what an operator needs to answer
 // "is this server healthy" and "why did that not work". Admin-only.
 export type HelperStatus = {
@@ -1796,6 +1802,9 @@ export const api = {
   stopImpersonating: () => post<SessionInfo>("/api/impersonate/stop", {}),
   settings: () => request<Settings>("/api/settings"),
   serverInfo: () => request<ServerInfo>("/api/server-info"),
+  // The unauthenticated handshake; the Settings nav reads license/source_url
+  // from it so every user, not only an admin, is shown where the source is.
+  version: () => request<VersionInfo>("/api/version"),
   // GET /api/jobs, for the Job Queue page's polling — every currently
   // running job across all six registries, filtered to what the caller
   // may see.
