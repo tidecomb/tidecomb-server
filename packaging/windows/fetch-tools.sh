@@ -129,9 +129,12 @@ if [ ! -f "$DCRAW" ]; then
     chmod +x configure config.guess config.sub install-sh missing compile depcomp ltmain.sh
     ./configure --host=x86_64-w64-mingw32 CC="$CC" CXX="$CXX" --disable-shared --enable-static --enable-examples \
       --disable-openmp --disable-zlib --disable-lcms >configure.log 2>&1 || { cat configure.log >&2; exit 1; }
-    make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" >make.log 2>&1 || { tail -30 make.log >&2; exit 1; }
-    # libtool links libstdc++ as an import library even with -static, which leaves a
-    # libstdc++-6.dll dependency; relink by hand, fully static.
+    # Build only the static library and dcraw_emu's object file, not `make all`:
+    # the other example programs are linked with gcc, which does not pull in the C++
+    # runtime on every MinGW (Debian/Ubuntu fail with undefined __cxa_* references).
+    # We link the one program we need ourselves, with g++ and fully static, which
+    # also avoids libtool's libstdc++-6.dll import library.
+    make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" lib/libraw.la samples/bin_dcraw_emu-dcraw_emu.o >make.log 2>&1 || { tail -30 make.log >&2; exit 1; }
     "$CXX" -O2 -static -o dcraw_emu.exe samples/bin_dcraw_emu-dcraw_emu.o lib/.libs/libraw.a -lws2_32
     x86_64-w64-mingw32-strip dcraw_emu.exe
     cp dcraw_emu.exe "$DCRAW.part" )
