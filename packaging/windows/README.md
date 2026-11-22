@@ -59,7 +59,7 @@ set is recorded in `bin\VERSIONS.txt` inside the zip.
 | `exiftool` | EXIF/XMP read; carries metadata onto RAW-converted output | `tools/exiftool/` | exiftool.org's 64-bit Windows zip (hosted on SourceForge): `exiftool(-k).exe` renamed `exiftool.exe`, plus its `exiftool_files/` (bundled perl), which must sit beside it. |
 | `kid3-cli` | audio/video tag + rating writes (Qt/TagLib) | `tools/kid3-cli/` | kid3.kde.org's 64-bit Windows zip (Qt 6), whole tree so the Qt DLLs and `plugins/` stay with it; GUI exe and handbooks dropped. The script fails if `plugins/libtaglibmetadata.dll` is absent: without it kid3-cli runs, exits 0 and writes nothing. |
 | `vips` | JPEG/HEIC encode in the photo-convert pipeline | `tools/vips/` | libvips/build-win64-mxe `vips-dev-x64-all-*.zip`, its inner `bin/` (exe, DLLs and `vips-modules-*/`). |
-| `dcraw_emu` | RAW (CR2 etc.) decode: mandatory, not a fallback (CR2 is a TIFF container, so `vips` alone never reaches a RAW decoder) | `tools/dcraw_emu/` | LibRaw's own `LibRaw-*-Win64.zip`: `bin/dcraw_emu.exe` + `libraw.dll`. **It links the MSVC runtime (`VCRUNTIME140`, `MSVCP140`), which is not bundled**, so a machine without the VC++ redistributable would fail to start it. See "Known gaps". |
+| `dcraw_emu` | RAW (CR2 etc.) decode: mandatory, not a fallback (CR2 is a TIFF container, so `vips` alone never reaches a RAW decoder) | `tools/dcraw_emu/` | **Built from source** (LibRaw's own source tree from the pinned `LibRaw-*-Win64.zip`) with MinGW-w64, fully static, so it imports only Windows system DLLs. LibRaw's prebuilt Windows binary needs the MSVC runtime, which we would have to redistribute or make users install. OpenMP, zlib (deflate DNG only) and LCMS are off; CR2 needs none. Compiled once per LibRaw version (about 20 s) and cached. Needs `x86_64-w64-mingw32-g++` on the build machine. |
 | `czkawka_cli` | perceptual similarity | `tools/czkawka/` | qarmin/czkawka's `windows_czkawka_cli.exe`. **Plain build only**: upstream publishes no `heif_raw_avif` variant for Windows. See "Known gaps". |
 
 Each of these goes in its own subfolder, never merged into a shared one —
@@ -74,7 +74,7 @@ simplification, not a corner being cut.
 ## Build
 
 On the Linux or macOS machine, from the repo root (needs `go`, `node`/`npm`,
-`curl`, `unzip`, `zip`, and `file`):
+`curl`, `unzip`, `zip`, `file`, and MinGW-w64: `brew install mingw-w64` / `apt install g++-mingw-w64-x86-64`):
 
 ```sh
 task windows:zip     # fetches + stages the tools (cached), builds the web UI, cross-compiles, zips
@@ -139,12 +139,10 @@ Only after that: `VERSION=x.y.z task release:windows` on the build machine
   formats (the Dockerfile's comment warns of exactly this). Revalidate when
   upstream adds a Windows variant; until then, say so in the user docs rather
   than leave it unexplained.
-- **`dcraw_emu.exe` needs the VC++ runtime.** The test laptop almost certainly
-  has it installed, which would mask the problem, so check on a clean install
-  or VM before treating RAW conversion as working everywhere. Fix: ship
-  `vcruntime140.dll`, `vcruntime140_1.dll` and `msvcp140.dll` in
-  `bin\dcraw_emu\` (app-local deployment is permitted), or document the
-  redistributable as a prerequisite.
+- **Windows 10 or newer is required.** The static `dcraw_emu.exe` (and the
+  other MinGW tools) import the Universal C Runtime through Windows' own
+  `api-ms-win-crt-*` forwarders, an OS component since Windows 10. Nothing from
+  the VC++ redistributable is bundled or needed.
 
 ## A friendlier installer, if it's ever needed
 

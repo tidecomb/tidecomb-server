@@ -31,7 +31,9 @@ and link to (or attach) their corresponding source - the same way
   LibRaw /     LGPL-2.1 or    libraw.org
   dcraw_emu    CDDL-1.0
                (dual-licensed - confirm which terms apply to the exact
-               binary staged)
+               binary staged. Built from the unmodified LibRaw source
+               release with MinGW-w64, statically linked with the GCC
+               runtime libraries; source: libraw.org)
 
   [ VERSION column intentionally left blank - fill in when tools are
     staged into packaging/windows/tools/ for a real build. ]

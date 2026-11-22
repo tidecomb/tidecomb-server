@@ -109,11 +109,38 @@ extract "$FETCHED" "$WORK/vips"
 stage vips
 cp -R "$WORK/vips/vips-dev-${VIPS_VER%.*}/bin/." "$TOOLS/vips/"
 
-# dcraw_emu: the exe plus libraw.dll; the zip also carries LibRaw's source and samples.
+# dcraw_emu: built from the pinned LibRaw source (the zip carries the full tree)
+# with MinGW-w64, fully static. LibRaw's prebuilt Windows binary needs the MSVC
+# runtime (VCRUNTIME140/MSVCP140), which we would otherwise have to redistribute
+# or make users install. The MinGW build imports only Windows system DLLs. The
+# result is cached by LibRaw version, so this compiles once per upgrade.
+# OpenMP, zlib (deflate-compressed DNG only) and LCMS are off: CR2 needs none.
 fetch libraw "$LIBRAW_URL" "$LIBRAW_SHA" "LibRaw-$LIBRAW_VER-Win64.zip"
-extract "$FETCHED" "$WORK/libraw"
+DCRAW="$CACHE/dcraw_emu-$LIBRAW_VER-mingw64.exe"
+if [ ! -f "$DCRAW" ]; then
+  # Debian/Ubuntu's default MinGW uses Windows threads; the -posix variant matches
+  # Homebrew's (and what upstream expects). Use it when present.
+  CC=x86_64-w64-mingw32-gcc; CXX=x86_64-w64-mingw32-g++
+  command -v "$CC-posix" >/dev/null && command -v "$CXX-posix" >/dev/null && { CC="$CC-posix"; CXX="$CXX-posix"; }
+  command -v "$CXX" >/dev/null || die "dcraw_emu is built from source and needs MinGW-w64 (apt install g++-mingw-w64-x86-64 / brew install mingw-w64)"
+  log "libraw: building dcraw_emu with MinGW (one-time per version)"
+  extract "$FETCHED" "$WORK/libraw"
+  ( cd "$WORK/libraw/LibRaw-$LIBRAW_VER"
+    chmod +x configure config.guess config.sub install-sh missing compile depcomp ltmain.sh
+    ./configure --host=x86_64-w64-mingw32 CC="$CC" CXX="$CXX" --disable-shared --enable-static --enable-examples \
+      --disable-openmp --disable-zlib --disable-lcms >configure.log 2>&1 || { cat configure.log >&2; exit 1; }
+    make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" >make.log 2>&1 || { tail -30 make.log >&2; exit 1; }
+    # libtool links libstdc++ as an import library even with -static, which leaves a
+    # libstdc++-6.dll dependency; relink by hand, fully static.
+    "$CXX" -O2 -static -o dcraw_emu.exe samples/bin_dcraw_emu-dcraw_emu.o lib/.libs/libraw.a -lws2_32
+    x86_64-w64-mingw32-strip dcraw_emu.exe
+    cp dcraw_emu.exe "$DCRAW.part" )
+  mv "$DCRAW.part" "$DCRAW"
+else
+  log "libraw: dcraw_emu cached"
+fi
 stage dcraw_emu
-cp "$WORK/libraw/LibRaw-$LIBRAW_VER/bin/dcraw_emu.exe" "$WORK/libraw/LibRaw-$LIBRAW_VER/bin/libraw.dll" "$TOOLS/dcraw_emu/"
+cp "$DCRAW" "$TOOLS/dcraw_emu/dcraw_emu.exe"
 
 # czkawka_cli: a single exe.
 fetch czkawka "$CZKAWKA_URL" "$CZKAWKA_SHA" "czkawka_cli-$CZKAWKA_VER.exe"
@@ -128,7 +155,7 @@ ffmpeg $FFMPEG_VER (Gyan full build)
 exiftool $EXIFTOOL_VER
 kid3-cli $KID3_VER
 libvips $VIPS_VER (build-win64-mxe, "all")
-LibRaw $LIBRAW_VER (dcraw_emu)
+LibRaw $LIBRAW_VER (dcraw_emu, built with MinGW-w64, static)
 czkawka_cli $CZKAWKA_VER (plain build: no HEIC/CR2)
 EOF
 

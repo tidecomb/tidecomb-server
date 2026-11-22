@@ -35,9 +35,16 @@ check bin/dcraw_emu/dcraw_emu.exe
 check bin/czkawka/czkawka_cli.exe
 
 # Things that make a tool load-and-do-nothing rather than fail loudly.
-for p in bin/kid3-cli/plugins/libtaglibmetadata.dll bin/exiftool/exiftool_files/perl.exe bin/dcraw_emu/libraw.dll start.bat cleanup.bat; do
+for p in bin/kid3-cli/plugins/libtaglibmetadata.dll bin/exiftool/exiftool_files/perl.exe start.bat cleanup.bat; do
   if [ -f "$S$p" ]; then echo "ok       $p"; else echo "MISSING  $p"; fail=1; fi
 done
+# dcraw_emu is built static so it needs no runtime DLLs beside it; a stray import
+# of the MSVC or MinGW C++ runtime would mean the zip needs a redistributable.
+if command -v x86_64-w64-mingw32-objdump >/dev/null; then
+  if x86_64-w64-mingw32-objdump -p "$S"bin/dcraw_emu/dcraw_emu.exe | grep -i -E 'DLL Name: (vcruntime|msvcp|libstdc|libgcc|libwinpthread)'; then
+    echo "DEPENDS  dcraw_emu.exe imports a runtime DLL that is not bundled"; fail=1
+  else echo "ok       dcraw_emu.exe imports only system DLLs"; fi
+fi
 # CRLF on batch files (cmd.exe mis-parses labels in LF-only files).
 for p in start.bat cleanup.bat; do
   grep -q $'\r' "$S$p" 2>/dev/null || { echo "NOT CRLF $p"; fail=1; }
