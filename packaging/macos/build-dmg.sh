@@ -26,11 +26,11 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT"
 
 # "Server" tells it apart from the macOS client, which is "Tidecomb.app"
-# (com.tidecomb.app) and would otherwise share its name and its folder in
-# /Applications. The bundle id never changes: macOS keys permissions to it.
+# (com.tidecomb.mediaclient) and would otherwise share its name and its folder in
+# /Applications. Keep the bundle id stable once released: macOS keys permissions to it.
 APP_NAME="Tidecomb Server"
 BUNDLE="Tidecomb Server.app"
-BUNDLE_ID="com.tidecomb.server"
+BUNDLE_ID="com.tidecomb.mediaserver"
 ARCH="${ARCH:-arm64}"                                   # arm64 (Apple Silicon) first
 VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)}"
 # CFBundleShortVersionString/CFBundleVersion must be period-separated integers

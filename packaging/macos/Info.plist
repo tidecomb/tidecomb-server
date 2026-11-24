@@ -13,7 +13,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Tidecomb Server</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.tidecomb.server</string>
+	<string>com.tidecomb.mediaserver</string>
 	<key>CFBundleExecutable</key>
 	<string>TidecombServer</string>
 	<key>CFBundleIconFile</key>

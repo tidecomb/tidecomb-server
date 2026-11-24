@@ -136,7 +136,9 @@ tasks:
       - |
         # Graceful quit first so the wrapper stops its tidecomb child and releases the
         # DB; then force-clear any stragglers before overwriting the bundle. Quit by
-        # bundle id, which the rename to "Tidecomb Server" did not change.
+        # bundle id: the current one, and the pre-2026-11-24 one (an older install is
+        # still running under it until it is replaced).
+        osascript -e 'quit app id "com.tidecomb.mediaserver"' 2>/dev/null || true
         osascript -e 'quit app id "com.tidecomb.server"' 2>/dev/null || true
         pkill -x TidecombServer 2>/dev/null || true
         pkill -f '/Applications/Tidecomb Server.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
