@@ -131,31 +131,14 @@ Worth knowing before you install it:
 
 ## Install (macOS)
 
-Download the latest `.dmg` from
-[**Releases**](https://github.com/tidecomb/tidecomb-server/releases) — you'll
-need to be signed in to GitHub, since the repo is private — then drag
-**Tidecomb Server.app** to your Applications folder.
+There is no signed and notarized macOS download yet. For now, run the server
+[in a container](docs/user/deploy-container.md), or build the macOS app from
+source ([docs/user/deploy-macos.md](docs/user/deploy-macos.md)). An app you
+build is ad-hoc signed: it opens on the Mac that built it, but macOS blocks it
+if you copy it to another one.
 
-**The first launch will be blocked.** These are pre-release test builds, signed
-only ad-hoc rather than with a paid Apple developer certificate, so macOS
-refuses them until you say otherwise. You'll see *"Apple could not verify
-'Tidecomb Server' is free of malware"* with only a **Move to Trash** button — that
-dialog has no "open anyway" option in it. To get past it:
-
-1. Click **Done** (*not* Move to Trash).
-2. Open **System Settings → Privacy & Security** and scroll down. There's now
-   an **Open Anyway** button next to a note about Tidecomb Server being blocked.
-3. Click it, authenticate, and confirm once more.
-
-If that button doesn't appear, this does the same job from Terminal:
-
-```sh
-xattr -dr com.apple.quarantine "/Applications/Tidecomb Server.app"
-```
-
-You only do this once, per install.
-
-Then launch it. A photo-stack icon appears in the menu bar — there's no Dock
+Drag **Tidecomb Server.app** to your Applications folder and launch it. A
+photo-stack icon appears in the menu bar — there's no Dock
 icon and no window. **It will ask you to create an administrator account, which
 isn't optional**: the server refuses to listen on anything but loopback without
 credentials, so this account is what makes it reachable from your phone at all.
@@ -230,3 +213,7 @@ not to be a business.
 - [docs/user/authentication.md](docs/user/authentication.md) — logging in, roles, API token
 - [docs/user/metrics.md](docs/user/metrics.md) — the Prometheus endpoint
 - [docs/developer/openapi.yaml](docs/developer/openapi.yaml) — the HTTP API (OpenAPI 3.1)
+- [SECURITY.md](SECURITY.md) — reporting a vulnerability
+
+Code comments and commit messages cite ids such as `TC-0123`. They point to the
+maintainer's private design tracker, which isn't published.

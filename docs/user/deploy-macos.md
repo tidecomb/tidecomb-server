@@ -149,7 +149,7 @@ DMGs are published to GitHub Releases with `task release:macos`. The release
 also carries the corresponding-source asset that the bundled GPL/LGPL tools
 oblige us to attach, and testers have to get past Gatekeeper (below).
 
-Builds are **ad-hoc signed** until there is a $99 Apple Developer account:
+Builds are **ad-hoc signed** until Developer ID signing is set up:
 they run on the machine that built them, because a locally built app carries no
 quarantine attribute, but Gatekeeper blocks them on every other Mac. `spctl -a`
 reporting `rejected` is expected, and released builds are marked prerelease for
