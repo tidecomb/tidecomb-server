@@ -24,7 +24,7 @@ type TrimResult struct {
 	Before float64 // the length the file claimed (seconds)
 	After  float64 // the length it now actually has
 	// Trashed is where the original went, relative to the library root
-	// (e.g. ".tc-trash/clips/a.mp4").
+	// (e.g. ".tc-trash/videos/a.mp4").
 	Trashed string
 }
 

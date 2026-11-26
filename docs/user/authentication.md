@@ -76,7 +76,7 @@ curl -H "Authorization: Bearer $TIDECOMB_TOKEN" http://host:8080/api/libraries
 
 The token is compared in constant time and acts as a global admin.
 `GET /api/session` reports who you are:
-`{"ok":true,"username":"mike","admin":false,"roles":{"clips":"viewer"}}`.
+`{"ok":true,"username":"alex","admin":false,"roles":{"videos":"viewer"}}`.
 
 ## Admin API
 

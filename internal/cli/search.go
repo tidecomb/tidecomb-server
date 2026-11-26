@@ -28,7 +28,7 @@ ratings come only from the file's tags.`,
 	Example: `  tidecomb search --genre Drama --min-rating 4
   tidecomb search "road trip"
   tidecomb search --artist smith -o json
-  tidecomb search --missing genre,rating --library clips`,
+  tidecomb search --missing genre,rating --library videos`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		format, err := parseFormat(searchOutput)
 		if err != nil {

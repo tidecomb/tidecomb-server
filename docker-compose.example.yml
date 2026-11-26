@@ -137,6 +137,6 @@ services:
       # Mounts are read-only by default; change :ro to :rw on a library to
       # allow metadata editing from the dashboard (also set PUID/PGID above
       # to the media owner so the container user can write).
-      - /path/to/your/media/clips:/media/clips:ro
+      - /path/to/your/media/videos:/media/videos:ro
       - /path/to/your/media/pictures:/media/pictures:ro
       - /path/to/your/media/music:/media/music:ro

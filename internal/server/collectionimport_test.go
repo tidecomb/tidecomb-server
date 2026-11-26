@@ -10,7 +10,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/db"
 )
 
-// importFixture seeds a second library ("videos", alongside newTestServer's
+// importFixture seeds a second library ("videos2", alongside newTestServer's
 // "clips") and a file in each rung of the priority ladder needs to find,
 // then returns the server plus both library ids.
 func importFixture(t *testing.T) (*Server, http.Handler) {
@@ -18,7 +18,7 @@ func importFixture(t *testing.T) (*Server, http.Handler) {
 	srv, h, _, _ := newTestServer(t)
 	ctx := context.Background()
 
-	lib2 := config.Library{ID: "videos", Name: "Clips 2", Path: t.TempDir(), Type: config.MediaTypeVideo}
+	lib2 := config.Library{ID: "videos2", Name: "Videos 2", Path: t.TempDir(), Type: config.MediaTypeVideo}
 	if err := srv.store.CreateLibrary(ctx, &lib2); err != nil {
 		t.Fatal(err)
 	}
@@ -50,29 +50,29 @@ func importFixture(t *testing.T) (*Server, http.Handler) {
 
 	// Rung 2 subject: moved to a new library and path, but its csig is
 	// unique server-wide.
-	put(db.File{Library: "videos", Path: "new/place.mp4", Size: 77, Csig: "CSIG2"})
+	put(db.File{Library: "videos2", Path: "new/place.mp4", Size: 77, Csig: "CSIG2"})
 
 	// Rung 2 ambiguous: two files sharing one csig, in different
 	// libraries.
 	put(db.File{Library: "clips", Path: "dup/a.mp4", Size: 99, Csig: "DUPCSIG"})
-	put(db.File{Library: "videos", Path: "dup/b.mp4", Size: 99, Csig: "DUPCSIG"})
+	put(db.File{Library: "videos2", Path: "dup/b.mp4", Size: 99, Csig: "DUPCSIG"})
 
 	// Rung 4 subject: same relative path as the export claims, but under
 	// a library id that no longer exists on this server (renamed/
 	// re-created), with no csig in common.
-	put(db.File{Library: "videos", Path: "same/path.mp4", Size: 123, Csig: "OTHERCSIG"})
+	put(db.File{Library: "videos2", Path: "same/path.mp4", Size: 123, Csig: "OTHERCSIG"})
 
 	// Rung 4 ambiguous: the same relative path exists in two libraries,
 	// neither of which is the (nonexistent) library the export names.
 	put(db.File{Library: "clips", Path: "shared/x.mp4", Size: 55})
-	put(db.File{Library: "videos", Path: "shared/x.mp4", Size: 66})
+	put(db.File{Library: "videos2", Path: "shared/x.mp4", Size: 66})
 
 	// Rung 5 subject: only findable by size + an archive field.
 	put(db.File{Library: "clips", Path: "weak/e.mp4", Size: 999, Title: "Weird Title"})
 
 	// Access-control subject: unique csig, but lives in a library the
 	// restricted caller (below) cannot read.
-	put(db.File{Library: "videos", Path: "secret/f.mp4", Size: 321, Csig: "SECRETCSIG"})
+	put(db.File{Library: "videos2", Path: "secret/f.mp4", Size: 321, Csig: "SECRETCSIG"})
 
 	return srv, h
 }
@@ -80,7 +80,7 @@ func importFixture(t *testing.T) (*Server, http.Handler) {
 func TestCollectionImportMatchLadder(t *testing.T) {
 	srv, h := importFixture(t)
 	_ = srv
-	createUser(t, h, `{"username":"full","password":"passphrase1","roles":{"clips":"admin","videos":"admin"}}`)
+	createUser(t, h, `{"username":"full","password":"passphrase1","roles":{"clips":"admin","videos2":"admin"}}`)
 	full := login(t, h, "full", "passphrase1")
 
 	items := []collectionExportItem{
@@ -162,10 +162,10 @@ func TestCollectionImportMatchRespectsLibraryAccess(t *testing.T) {
 	createUser(t, h, `{"username":"restricted","password":"passphrase1","roles":{"clips":"admin"}}`)
 	restricted := login(t, h, "restricted", "passphrase1")
 
-	// Same csig as the "secret" file seeded in videos (unreadable), same
+	// Same csig as the "secret" file seeded in videos2 (unreadable), same
 	// path/library mismatch so rung 1/3 can't short-circuit it either.
 	doc := collectionExport{Items: []collectionExportItem{
-		{Library: "videos", Path: "elsewhere.mp4", Size: 321, Csig: "SECRETCSIG"},
+		{Library: "videos2", Path: "elsewhere.mp4", Size: 321, Csig: "SECRETCSIG"},
 	}}
 	body, err := json.Marshal(doc)
 	if err != nil {

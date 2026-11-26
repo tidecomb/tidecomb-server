@@ -65,7 +65,7 @@ func Rel(libRoot, absSrc string) (string, error) {
 
 // Retire moves absSrc into libRoot's trash, mirroring its library-relative
 // path, and returns the trashed file's path relative to libRoot — e.g.
-// ".tc-trash/clips/2024/beach (2).mp4".
+// ".tc-trash/videos/2024/beach (2).mp4".
 func Retire(libRoot, absSrc string) (string, error) {
 	return RetireTo(filepath.Join(libRoot, Dir), libRoot, absSrc)
 }

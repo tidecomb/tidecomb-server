@@ -154,7 +154,7 @@ it. More detail in [docs/user/deploy-macos.md](docs/user/deploy-macos.md).
 1. **Add a library.** Dashboard → **Settings → Libraries**. Point it at a
    folder and pick a type — `video`, `photo` or `audio`. There is no config
    file; libraries live in the database. (Or from a terminal:
-   `tidecomb library add --id clips --name Clips --path /path/to/media --type video`.)
+   `tidecomb library add --id videos --name Videos --path /path/to/media --type video`.)
 2. **Scan it.** Press Scan on the library row. It runs in the background, shows
    live progress, and closing the tab won't stop it. Later scans are
    incremental — only changed files are re-read — and files you've deleted on

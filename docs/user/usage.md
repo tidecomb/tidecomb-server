@@ -22,9 +22,9 @@ dashboard's Settings > Libraries page. A library has:
 Add / edit / remove from the CLI:
 
 ```sh
-tidecomb library add --id clips --name Clips --path /path/to/media/clips --type video
-tidecomb library edit clips --path /new/path        # only the flags you pass change
-tidecomb library remove clips                       # drops the library and its index rows (files on disk untouched)
+tidecomb library add --id videos --name Videos --path /path/to/media/videos --type video
+tidecomb library edit videos --path /new/path        # only the flags you pass change
+tidecomb library remove videos                      # drops the library and its index rows (files on disk untouched)
 tidecomb library list                               # id, name, type, mounted/missing (status), path
 ```
 
@@ -68,7 +68,7 @@ cache lives separately under `--data-dir` / `$TIDECOMB_DATA_DIR`
 
 ```sh
 tidecomb scan              # all libraries
-tidecomb scan clips        # one library
+tidecomb scan videos       # one library
 ```
 
 Each scan: walks the base path, upserts every video file (by extension:
@@ -229,7 +229,7 @@ tidecomb search --genre Drama --min-rating 4    # criteria filters (AND-combined
 tidecomb search "road trip"                     # full-text (whole words, "phrases", -negation)
 tidecomb search --artist smith -o json          # machine-readable output
 tidecomb search --missing genre,rating          # files lacking key tags
-tidecomb search --library clips --path Vacation --limit 20 --offset 20
+tidecomb search --library videos --path Vacation --limit 20 --offset 20
 ```
 
 - Criteria: `--library`, `--path` (substring), `--genre` / `--album` /
@@ -293,7 +293,7 @@ its results rather than saving them as the dashboard's report:
 
 ```sh
 tidecomb similar photo                    # every library that holds photos
-tidecomb similar video clips archive      # just these two libraries
+tidecomb similar video videos movies      # just these two libraries
 tidecomb similar audio -o json            # machine-readable
 tidecomb similar photo --max-difference 15    # match more loosely (0-40, default 5)
 ```
