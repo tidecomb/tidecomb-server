@@ -27,6 +27,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/discovery"
 	"github.com/tidecomb/tidecomb-server/internal/metrics"
+	"github.com/tidecomb/tidecomb-server/internal/passwords"
 	"github.com/tidecomb/tidecomb-server/internal/search"
 	"github.com/tidecomb/tidecomb-server/internal/similarreport"
 	"github.com/tidecomb/tidecomb-server/internal/telemetry"
@@ -69,6 +70,12 @@ type Options struct {
 	// MetricsToken authorizes GET /metrics and nothing else. Empty leaves the
 	// endpoint absent unless the server is in open loopback mode.
 	MetricsToken string
+	// SourceURL is where this build's corresponding source can be had,
+	// reported by GET /api/version. Empty means DefaultSourceURL. An operator
+	// running a modified build sets it to wherever their changes are published:
+	// the AGPL (section 13) requires offering the modified source to the
+	// network's users, and this is the link they are offered.
+	SourceURL string
 	// Announce configures mDNS advertisement. See AnnounceOptions.
 	Announce AnnounceOptions
 	// Transcode bounds the browser/client transcode fallback. See
@@ -82,6 +89,12 @@ type Options struct {
 	// (--secure-cookies), for when every client reaches the server over
 	// HTTPS but the proxy does not send X-Forwarded-Proto.
 	SecureCookies bool
+	// PasswordPolicy is the --password-policy floor: the weakest policy the
+	// admin may choose. Empty means passwords.Default. See passwordpolicy.go.
+	PasswordPolicy passwords.Policy
+	// NetworkReachable is true when the server listens beyond loopback, for
+	// the Settings hint that a home policy may be too weak. A hint only.
+	NetworkReachable bool
 }
 
 // TranscodeOptions is what a deployment permits the transcode fallback to
@@ -140,10 +153,19 @@ type Server struct {
 	static       fs.FS
 	hasUsers     atomic.Bool // any user accounts exist (auth required even without a token)
 	loginLimiter *loginLimiter
+	// checkMissingUser burns a bcrypt compare at the given cost when the
+	// login username does not exist, so the miss is as slow as a wrong
+	// password. A field so a test can see it ran;
+	// db.CheckPasswordForMissingUser otherwise.
+	checkMissingUser func(password string, cost int)
+	// passwordFloor and networkReachable: see Options.
+	passwordFloor    passwords.Policy
+	networkReachable bool
 	// trustedProxies and secureCookies: see Options and clientip.go.
 	trustedProxies trustedProxies
 	secureCookies  bool
 	scans          *scanner   // in-flight background library scans
+	scanGate       scanGate   // one library scan at a time, FIFO (scanjob.go)
 	converts       *converter // the one in-flight photo conversion pass
 	// installs are in-flight optional-component downloads, one per
 	// component at a time. See setupjob.go.
@@ -227,6 +249,10 @@ type Server struct {
 	// minutes on end (the enhance-subtitles item's finding 7), not the
 	// short CPU burst a hover frame or a thumbnail costs.
 	waveSem chan struct{}
+	// renders bounds the short per-request renders that had no limit:
+	// cold /thumb, /view, /full, /jpeg, subtitles, thumbnail-picker
+	// previews. See rendergate.go.
+	renders *renderGate
 	// waveMu guards waveInFlight.
 	waveMu sync.Mutex
 	// waveInFlight is the set of waveform-cache paths currently being
@@ -282,6 +308,7 @@ type Server struct {
 
 	metrics      *metrics.Registry
 	metricsToken string
+	sourceURL    string
 
 	// announce is the deployment's ceiling plus the resolved instance/host/
 	// port/TXT to advertise; announceCloser is the live responder handle
@@ -403,6 +430,9 @@ func mounted(path string) bool {
 // store is closed, or a scan can outlive the database it is writing to.
 func New(o Options) (http.Handler, io.Closer) {
 	s, h := newServer(o)
+	// Make the dummy hash now, not on the first unknown username, whose
+	// login would otherwise take twice as long as any other.
+	db.CheckPasswordForMissingUser("", s.loginCost(context.Background()))
 	s.startMaintenance()
 	return h, s
 }
@@ -455,23 +485,26 @@ func newServer(o Options) (*Server, http.Handler) {
 	s := &Server{
 		store: o.Store, token: o.Token, dbPath: o.DBPath,
 		thumbDir: o.ThumbDir, dataDir: o.DataDir,
-		static:          o.Static,
-		loginLimiter:    newLoginLimiter(),
-		trustedProxies:  o.TrustedProxies,
-		secureCookies:   o.SecureCookies,
-		scans:           newScanner(),
-		converts:        newConverter(),
-		installs:        newInstaller(),
-		transcribes:     newTranscriber(),
-		transcribeBatch: newTranscribeBatch(),
-		whisperModel:    o.WhisperModel,
-		similarReports:  similarreport.NewStore(similarReportDir(o.DataDir)),
-		similarRuns:     newSimilarRuns(),
-		scanAll:         newScanAllRuns(),
-		fallbacks:       newFallbacks(fallbackDir(o.ThumbDir), o.Transcode.Sessions),
-		encodeApply:     newEncodeApplyBatch(),
-		qc:              newQualityChecker(),
-		cuts:            newCutter(),
+		static:           o.Static,
+		loginLimiter:     newLoginLimiter(),
+		checkMissingUser: db.CheckPasswordForMissingUser,
+		passwordFloor:    o.PasswordPolicy,
+		networkReachable: o.NetworkReachable,
+		trustedProxies:   o.TrustedProxies,
+		secureCookies:    o.SecureCookies,
+		scans:            newScanner(),
+		converts:         newConverter(),
+		installs:         newInstaller(),
+		transcribes:      newTranscriber(),
+		transcribeBatch:  newTranscribeBatch(),
+		whisperModel:     o.WhisperModel,
+		similarReports:   similarreport.NewStore(similarReportDir(o.DataDir)),
+		similarRuns:      newSimilarRuns(),
+		scanAll:          newScanAllRuns(),
+		fallbacks:        newFallbacks(fallbackDir(o.ThumbDir), o.Transcode.Sessions),
+		encodeApply:      newEncodeApplyBatch(),
+		qc:               newQualityChecker(),
+		cuts:             newCutter(),
 
 		fallbackFlagMode:   o.Transcode.Mode,
 		transcodeMaxWidth:  o.Transcode.MaxWidth,
@@ -487,7 +520,12 @@ func newServer(o Options) (*Server, http.Handler) {
 		cancel:             cancel,
 	}
 	s.metricsToken = o.MetricsToken
+	s.sourceURL = o.SourceURL
+	if s.sourceURL == "" {
+		s.sourceURL = DefaultSourceURL
+	}
 	s.metrics = metrics.New(APIVersion, runtime.Version())
+	s.renders = newRenderGate(DefaultConvertWorkers(), s.metrics)
 	s.metrics.SetSnapshotSource(newMetricsSource(s).snapshot)
 	s.events = newEventSink(ctx, o.Store)
 	s.reporter = telemetry.NewReporter(s.events)
@@ -575,7 +613,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("POST /api/files/movconvert/summary", s.auth(s.handleMovConvertSummary))
 	mux.Handle("POST /api/files/dedupe", s.authIngest(s.handleDedupe))
 	// Resumable upload sessions. Create/append/status/abandon touch only
-	// <library>/.mm-staging and are never gated on a running scan; only
+	// <library>/.tc-staging and are never gated on a running scan; only
 	// .../complete, which places the file and indexes it, joins the
 	// scan/convert exclusion. See uploadcommit.go and ingestgate.go.
 	mux.Handle("POST /api/libraries/{id}/uploads", s.authIngest(s.handleUploadCreate))
@@ -626,6 +664,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("POST /api/files/{id}/repair", s.auth(s.handleRepair))
 	mux.Handle("PUT /api/files/{id}/thumbnail", s.auth(s.handleThumbnailPick))
 	mux.Handle("GET /api/files/{id}/thumbnail/preview", s.auth(s.handleThumbnailPreview))
+	mux.Handle("PUT /api/files/{id}/artwork", s.auth(s.handleArtworkSet))
 	mux.Handle("GET /api/files/{id}/keyframes", s.auth(s.handleKeyframes))
 	mux.Handle("GET /api/files/{id}/waveform", s.auth(s.handleWaveform))
 	mux.Handle("POST /api/files/{id}/cut", s.auth(s.handleCut))
@@ -738,7 +777,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	// label is read from http.Request.Pattern, which ServeMux fills in as it
 	// dispatches. See metrics.Instrument. limitBodies sits between them and
 	// keeps that contract (same *Request; it sets Pattern on a refusal).
-	return s, s.metrics.Instrument(limitBodies(mux))
+	return s, s.metrics.Instrument(securityHeaders(limitBodies(mux)))
 }
 
 // libraryInfo is a library with live stats for the dashboard.
@@ -1113,6 +1152,9 @@ func (s *Server) staticHandler() http.Handler {
 		if _, err := fs.Stat(s.static, "index.html"); err != nil {
 			http.Error(w, "frontend not built: run `task build:web` and rebuild tidecomb", http.StatusNotFound)
 			return
+		}
+		if p == "index.html" {
+			setPageCSP(w) // the document only; never assets or media
 		}
 		http.ServeFileFS(w, r, s.static, p)
 	})

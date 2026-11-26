@@ -19,6 +19,14 @@ const (
 	// nothing measurable and could cost a video.
 	SettingAlwaysCopyTagWrites = "always_copy_tag_writes"
 
+	// SettingPasswordPolicy is the admin's password policy (home, standard
+	// or exposed; see internal/passwords), empty when never chosen. It can
+	// only tighten: the policy in force is the stricter of this and the
+	// --password-policy flag, so a deployment file states the least a server
+	// will accept. The mirror image of the narrow-only settings below, and
+	// for the same reason: the flag is the bound an operator can rely on.
+	SettingPasswordPolicy = "password_policy"
+
 	// SettingLogLevel overrides the --log-level flag at runtime. Empty means
 	// "use the flag".
 	//
@@ -546,4 +554,22 @@ func (s *Store) SetJobHistoryEnabled(ctx context.Context, on bool) error {
 // the default rather than as itself.
 func (s *Store) SetJobHistoryDays(ctx context.Context, days int) error {
 	return s.SetSetting(ctx, SettingJobHistoryDays, strconv.Itoa(days))
+}
+
+// PasswordPolicy is the stored password policy name, "" when none was
+// chosen. Unlike most settings here, a read error is returned rather than
+// defaulted: the callers set passwords, and quietly applying a weaker policy
+// because the database hiccuped is the wrong way to fail.
+func (s *Store) PasswordPolicy(ctx context.Context) (string, error) {
+	return s.Setting(ctx, SettingPasswordPolicy)
+}
+
+// SetPasswordPolicy stores the admin's password policy; "" clears it.
+// The caller validates the name.
+func (s *Store) SetPasswordPolicy(ctx context.Context, policy string) error {
+	if policy == "" {
+		_, err := s.db.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", SettingPasswordPolicy)
+		return err
+	}
+	return s.SetSetting(ctx, SettingPasswordPolicy, policy)
 }

@@ -10,7 +10,7 @@ import (
 // rewrite a library underneath it: the scan walk and a conversion pass.
 //
 // Only the *placement* half of a commit needs this. Everything before it
-// happens inside <library>/.mm-staging, which the scan walk skips and no
+// happens inside <library>/.tc-staging, which the scan walk skips and no
 // convert can see, so a 45-minute video upload is never blocked by a
 // scheduled scan — which is the whole point of staging the bytes first.
 //

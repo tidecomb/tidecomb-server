@@ -76,6 +76,7 @@ function jobProgressLabel(j: Job, done: number, total: number, pct: number): str
   const elapsed = `started ${formatElapsed(j.started_at)}`;
   if (j.phase === "quality_check") return `Checking quality… · ${elapsed}`;
   if (j.phase === "scanning") return `Scanning… · ${elapsed}`;
+  if (j.phase === "queued") return `Queued — waiting for another scan · ${elapsed}`;
   if (!total) return elapsed;
   return `${pct}% — ${done} of ${total} · ${elapsed}`;
 }

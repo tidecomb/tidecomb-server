@@ -11,11 +11,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
+	"github.com/tidecomb/tidecomb-server/internal/metrics"
+	"github.com/tidecomb/tidecomb-server/internal/passwords"
 )
 
 const (
@@ -293,6 +297,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, sid st
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	addr := s.clientIP(r)
 	if !s.loginLimiter.allowAddress(addr) {
+		s.metrics.LoginAttempt(metrics.LoginRateLimited)
 		jsonError(w, http.StatusTooManyRequests, "too many login attempts; try again later")
 		return
 	}
@@ -309,6 +314,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// A token attempt counts under the empty username.
 	username := strings.ToLower(body.Username)
 	if !s.loginLimiter.allowAccount(addr, username) {
+		s.metrics.LoginAttempt(metrics.LoginRateLimited)
 		jsonError(w, http.StatusTooManyRequests, "too many login attempts; try again later")
 		return
 	}
@@ -316,12 +322,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var userID string // "" = token session
 	switch {
 	case body.Username != "":
+		cost := s.loginCost(r.Context())
 		u, err := s.store.GetUserByUsername(r.Context(), username)
+		if err != nil {
+			// Same work and same message as a wrong password: response time
+			// must not tell a real username from a made-up one.
+			s.checkMissingUser(body.Password, cost)
+		}
 		if err != nil || !u.CheckPassword(body.Password) {
-			s.loginLimiter.failed(addr, username)
+			s.loginFailed(addr, username)
 			jsonError(w, http.StatusUnauthorized, "invalid username or password")
 			return
 		}
+		s.rehashOnLogin(r.Context(), u, body.Password, cost)
 		userID = u.ID
 	case s.token != "" && tokenEqual(body.Token, s.token):
 		// token session; userID stays empty
@@ -329,12 +342,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// nothing to validate; a session is still handed out so the
 		// SPA flow works the same
 	default:
-		s.loginLimiter.failed(addr, username)
+		s.loginFailed(addr, username)
 		jsonError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 
 	s.loginLimiter.succeeded(addr, username)
+	s.metrics.LoginAttempt(metrics.LoginOK)
 
 	sid, err := s.newSession(r.Context(), userID, "")
 	if err != nil {
@@ -343,6 +357,25 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, r, sid, int(sessionTTL.Seconds()))
 	s.writeSessionInfo(w, r, sid)
+}
+
+// loginFailed records a wrong username, password or token: against the
+// limiter, in tidecomb_login_attempts_total, and, at the moment an address
+// or an account-from-an-address first reaches its limit, as one warning
+// (TC-0183). One line per lockout, not per refused attempt, so an attack
+// cannot flood the log. It names the client address and which limit was
+// reached, never the username: people type passwords into that field.
+func (s *Server) loginFailed(addr, username string) {
+	s.metrics.LoginAttempt(metrics.LoginBadCredentials)
+	accountReached, addressReached := s.loginLimiter.failed(addr, username)
+	switch {
+	case addressReached:
+		slog.Warn("login rate limit reached for an address",
+			"client", addr, "failures", loginAddressMax, "window", loginWindow.String())
+	case accountReached:
+		slog.Warn("login rate limit reached for one account from an address",
+			"client", addr, "failures", loginAccountMax, "window", loginWindow.String())
+	}
 }
 
 // handleLogout revokes the caller's session and clears the cookie.
@@ -437,12 +470,25 @@ func (s *Server) handleImpersonateStop(w http.ResponseWriter, r *http.Request) {
 // is empty (the TIDECOMB_ADMIN_USER / TIDECOMB_ADMIN_PASSWORD bootstrap). It does
 // nothing once any user exists, so a stale env var cannot overwrite a
 // changed password.
-func EnsureAdmin(ctx context.Context, store *db.Store, username, password string) (created bool, err error) {
+//
+// When it does seed, the password must meet the policy in force (floor is
+// --password-policy): a seed that fails it stops startup with the reason,
+// rather than quietly creating an admin weaker than the deployment asked
+// for. Once users exist the seed is ignored, so a policy raised later does
+// not break a server whose environment still carries the old password.
+func EnsureAdmin(ctx context.Context, store *db.Store, username, password string, floor passwords.Policy) (created bool, err error) {
 	n, err := store.CountUsers(ctx)
 	if err != nil || n > 0 {
 		return false, err
 	}
-	hash, err := db.HashPassword(password)
+	policy, err := EffectivePasswordPolicy(ctx, store, floor)
+	if err != nil {
+		return false, err
+	}
+	if err := passwords.Check(policy, strings.ToLower(username), password); err != nil {
+		return false, fmt.Errorf("$TIDECOMB_ADMIN_PASSWORD does not meet the %s password policy: %w", policy, err)
+	}
+	hash, err := db.HashPasswordCost(password, policy.Cost())
 	if err != nil {
 		return false, err
 	}

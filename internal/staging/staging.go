@@ -1,4 +1,4 @@
-// Package staging owns <library>/.mm-staging, where uploaded bytes live
+// Package staging owns <library>/.tc-staging, where uploaded bytes live
 // while they are still incomplete.
 //
 // It is the on-disk half of an upload; the authoritative record of what
@@ -30,12 +30,12 @@ import (
 //     only thing keeping a half-uploaded file out of the index. This is
 //     not tidiness: a partial file has a perfectly VALID csig over its
 //     partial bytes, so indexing one lets a later scan's move detection
-//     rewrite a live record onto it — the same hazard .mm-trash documents.
+//     rewrite a live record onto it — the same hazard .tc-trash documents.
 //   - **The file keeps a real extension.** scan.KindForExt works and
 //     exiftool/ffprobe get what they expect. A ".part" suffix would force
 //     content sniffing, and the CR2 lesson — a CR2 *is* a TIFF, so
 //     sniffing picks the wrong loader — is why that is the wrong trade.
-const Dir = ".mm-staging"
+const Dir = ".tc-staging"
 
 var (
 	// ErrEscapes means the path is not inside the library root.

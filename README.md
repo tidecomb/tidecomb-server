@@ -44,6 +44,15 @@ What that buys you in practice:
   writes them directly, in `.mp4`, `.m4a` and `.m4b`.
 - **Chapter editing**, with a player and timeline. Drop a chapter at the
   playhead, remux with `-c copy` — no re-encode.
+- **Duplicate and near-duplicate cleanup, built in.** *Identical* copies are
+  found from the index alone, with no file reads, so the answer is instant even
+  on a large library. *Similar* media — the same photo resized, a video
+  re-encoded at a lower bitrate, a song ripped twice — shares no bytes, so it is
+  found by perceptual hashing through the optional
+  [Czkawka](https://github.com/qarmin/czkawka) helper. Either way you review
+  the groups in the dashboard and move, organize or delete the extras. Plex and
+  Jellyfin have nothing like it; it is a separate tool you run by hand.
+  See [Finding duplicates](docs/user/usage.md#finding-duplicates).
 - **Subtitle playback and editing.** Text-based tracks (SRT, MP4 `mov_text`,
   ASS) show up with a CC toggle, edit line-by-line or as raw SRT, and tracks
   can be deleted outright — restricted to the MP4-family write path (`.mp4`,
@@ -122,31 +131,14 @@ Worth knowing before you install it:
 
 ## Install (macOS)
 
-Download the latest `.dmg` from
-[**Releases**](https://github.com/tidecomb/tidecomb-server/releases) — you'll
-need to be signed in to GitHub, since the repo is private — then drag
-**Tidecomb.app** to your Applications folder.
+There is no signed and notarized macOS download yet. For now, run the server
+[in a container](docs/user/deploy-container.md), or build the macOS app from
+source ([docs/user/deploy-macos.md](docs/user/deploy-macos.md)). An app you
+build is ad-hoc signed: it opens on the Mac that built it, but macOS blocks it
+if you copy it to another one.
 
-**The first launch will be blocked.** These are pre-release test builds, signed
-only ad-hoc rather than with a paid Apple developer certificate, so macOS
-refuses them until you say otherwise. You'll see *"Apple could not verify
-'Tidecomb' is free of malware"* with only a **Move to Trash** button — that
-dialog has no "open anyway" option in it. To get past it:
-
-1. Click **Done** (*not* Move to Trash).
-2. Open **System Settings → Privacy & Security** and scroll down. There's now
-   an **Open Anyway** button next to a note about Tidecomb being blocked.
-3. Click it, authenticate, and confirm once more.
-
-If that button doesn't appear, this does the same job from Terminal:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Tidecomb.app
-```
-
-You only do this once, per install.
-
-Then launch it. A photo-stack icon appears in the menu bar — there's no Dock
+Drag **Tidecomb Server.app** to your Applications folder and launch it. A
+photo-stack icon appears in the menu bar — there's no Dock
 icon and no window. **It will ask you to create an administrator account, which
 isn't optional**: the server refuses to listen on anything but loopback without
 credentials, so this account is what makes it reachable from your phone at all.
@@ -162,7 +154,7 @@ it. More detail in [docs/user/deploy-macos.md](docs/user/deploy-macos.md).
 1. **Add a library.** Dashboard → **Settings → Libraries**. Point it at a
    folder and pick a type — `video`, `photo` or `audio`. There is no config
    file; libraries live in the database. (Or from a terminal:
-   `tidecomb library add --id clips --name Clips --path /path/to/media --type video`.)
+   `tidecomb library add --id videos --name Videos --path /path/to/media --type video`.)
 2. **Scan it.** Press Scan on the library row. It runs in the background, shows
    live progress, and closing the tab won't stop it. Later scans are
    incremental — only changed files are re-read — and files you've deleted on
@@ -196,12 +188,17 @@ queue. Neither is distributed through an app store yet.
 
 ## Status
 
-Pre-release, and built primarily for personal use and a few friends — expect
-rough edges, and don't expect a support commitment.
-
 **The server** (Tidecomb Media Server, including the web dashboard) is licensed
-under the GNU General Public License v3.0 (see [LICENSE](LICENSE)) and is fully
-open source. You don't need to buy anything to run it or to use it from a browser.
+under the GNU Affero General Public License v3.0 (see [LICENSE](LICENSE)) and is
+fully open source. You don't need to buy anything to run it or to use it from a
+browser. The AGPL is the GPL plus one condition: if you modify the server and let
+others use it over a network, you must offer them your modified source. Running it
+unmodified, for yourself or others, carries no such obligation.
+If you do run a modified build, point `--source-url` (`$TIDECOMB_SOURCE_URL`) at
+where you publish it; the dashboard's Settings page and `GET /api/version` show
+that link to every user.
+
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **The native Android and Apple apps** are a separate codebase, distributed as
 apps rather than published as source. Everything works the same through the web
@@ -216,3 +213,7 @@ not to be a business.
 - [docs/user/authentication.md](docs/user/authentication.md) — logging in, roles, API token
 - [docs/user/metrics.md](docs/user/metrics.md) — the Prometheus endpoint
 - [docs/developer/openapi.yaml](docs/developer/openapi.yaml) — the HTTP API (OpenAPI 3.1)
+- [SECURITY.md](SECURITY.md) — reporting a vulnerability
+
+Code comments and commit messages cite ids such as `TC-0123`. They point to the
+maintainer's private design tracker, which isn't published.

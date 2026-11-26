@@ -61,7 +61,7 @@ scrape_configs:
       - targets: ["media-server.lan:5831"]
     authorization:
       type: Bearer
-      credentials_file: /etc/prometheus/mm-token   # the file holds the token, nothing else
+      credentials_file: /etc/prometheus/tidecomb-token   # the file holds the token, nothing else
 ```
 
 ### By hand
@@ -70,12 +70,40 @@ scrape_configs:
 curl -H "Authorization: Bearer $TIDECOMB_METRICS_TOKEN" http://localhost:8080/metrics
 ```
 
+### Grafana
+
+[`grafana/tidecomb-dashboard.json`](grafana/tidecomb-dashboard.json) is a ready-made
+dashboard for the scrape above: traffic in both directions, request errors and latency,
+sign-ins by result, every library's size, files, online and read-write state, scans and
+integrity (truncated media, failure events), maintenance jobs, and process health. In
+Grafana, **Dashboards > New > Import**, upload the file and pick your Prometheus data source.
+
+It filters on three variables: `Job`, `Server` and `Library`. `Server` is the `deployment`
+label, so give each scrape target one; it is also what makes one query draw a line per server:
+
+```yaml
+    static_configs:
+      - targets: ["media-server.lan:5831"]
+        labels: {deployment: home}
+      - targets: ["laptop.lan:8080"]
+        labels: {deployment: laptop}
+```
+
+One scrape job can cover several servers, but `authorization` belongs to the job, so they
+then share a scrape token. Without a `deployment` label everything still works; the legends
+are just blank. Panels that group by the server's own maintenance-job name use
+`exported_job`, which is what Prometheus renames the label to when it collides with its own
+`job` (the default); with `honor_labels: true` change those queries to `job`.
+
+Several panels are empty on a new server. A counter does not exist until its first event,
+so media, scan and tag-write panels fill in after the first use.
+
 ### Per platform
 
 | | How |
 |---|---|
 | **Docker / compose** | Set `TIDECOMB_METRICS_TOKEN` in the environment. No new port and no `EXPOSE`: the endpoint is on the listener you already publish. |
-| **macOS app** | Off unless you launch the server with the variable set; the bundled app does not pass one. |
+| **macOS app** | Menu bar > **Advanced Settings…**, add `TIDECOMB_METRICS_TOKEN=…`, save ([details](deploy-macos.md#advanced-settings)). Prometheus reaches it at the Mac's address on port 8080, which needs **Share on Local Network** on. |
 | **`task run`** | Already on with the token `dev` — `task metrics` scrapes it, `NAME=tidecomb_http task metrics` filters. |
 | **Tests** | Construct the server with `Options{MetricsToken: …}`, or assert against `Registry.Gatherer()` directly, which needs no HTTP and no credential. |
 
@@ -122,7 +150,20 @@ it survives a restart).
 **Writes and events** — `tidecomb_events_total{event,library}`,
 `tidecomb_tag_write_total{library,route}`, `tidecomb_tag_write_duration_seconds{route}`.
 
-**Media** — `tidecomb_media_bytes_sent_total{library,kind}`.
+**Media** — `tidecomb_media_bytes_sent_total{library,kind}` (served to clients) and
+`tidecomb_media_bytes_received_total{library,kind}` (uploaded into a library).
+
+**Sign-ins** — `tidecomb_login_attempts_total{result}`, where `result` is `ok`,
+`bad_credentials` (a wrong username, password or token) or `rate_limited`
+(refused by the login rate limit before any password was checked). Never the
+username or the client's address. When an address, or one account from an
+address, reaches the rate limit, the server also logs one warning naming that
+address; it does not log each refused attempt after that.
+
+**Busy** — `tidecomb_work_rejected_total{class}`: requests answered 503 ("busy,
+retry shortly") because the thumbnail-render (`render`) or transcode
+(`transcode`) budget was full. Clients retry these; a steady rate means the
+machine is short of capacity for how it is being used.
 
 Plus `tidecomb_build_info`, `tidecomb_scrape_errors_total`, and the standard `go_*` /
 `process_*` collectors.
@@ -143,6 +184,13 @@ increase(tidecomb_scan_files_total{outcome="purged"}[1h]) > 0.1 * tidecomb_libra
 # files index and half-play, so without this the first symptom is playback
 # stopping halfway through, months later.
 increase(tidecomb_scan_incomplete_total[1h]) > 0
+
+# Someone is guessing passwords. Worth having on any server reachable from
+# the Internet; tune the threshold to how many people sign in.
+increase(tidecomb_login_attempts_total{result="bad_credentials"}[15m]) > 20
+
+# The login rate limit is turning someone away.
+increase(tidecomb_login_attempts_total{result="rate_limited"}[15m]) > 0
 
 # Maintenance stopped running.
 time() - tidecomb_job_last_success_timestamp_seconds{job="session_sweep"} > 7 * 86400

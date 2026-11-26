@@ -1239,7 +1239,7 @@ export function CollectionDetail({
 
       {canEdit && <CollectionColumnsConfig collection={collection} onChanged={onChanged} />}
 
-      {canEdit && collection.type === "audio" && (
+      {canEdit && (collection.type === "audio" || collection.type === "mixed") && (
         <SyncBitrateConfig collection={collection} onChanged={onChanged} />
       )}
 
@@ -1914,7 +1914,7 @@ export function CollectionView({
 
   // The view (list/table/grid) this collection browses in — own scope key
   // (`collection:{id}`), same shape as the Apple client's
-  // `mm-view:collection:{uuid}` default, so the two clients' remembered
+  // `tc-view:collection:{uuid}` default, so the two clients' remembered
   // choices are at least named alike. Same precedence chain as a library's:
   // the viewer's remembered choice for this collection, then the
   // collection's own admin-set default_view, then the type default.
@@ -1931,15 +1931,15 @@ export function CollectionView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, coll?.default_view, coll?.type]);
   const onViewChange = (v: ViewKind) => {
-    localStorage.setItem(`mm-view:${scopeKey}`, v);
+    localStorage.setItem(`tc-view:${scopeKey}`, v);
     setView(v);
   };
   const onGridSizeChange = (s: GridSize) => {
-    localStorage.setItem(`mm-grid-size:${scopeKey}`, s);
+    localStorage.setItem(`tc-grid-size:${scopeKey}`, s);
     setGridSize(s);
   };
   const onGridInfoChange = (v: boolean) => {
-    localStorage.setItem(`mm-grid-info:${scopeKey}`, v ? "1" : "0");
+    localStorage.setItem(`tc-grid-info:${scopeKey}`, v ? "1" : "0");
     setShowInfo(v);
   };
 

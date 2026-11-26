@@ -208,8 +208,8 @@ func TestEncodeApplyCancel(t *testing.T) {
 // libDeletable, which folds in id.canWrite.
 func TestEncodeApplyRequiresWriteAccess(t *testing.T) {
 	h, _, id, profileID := encodeApplyServer(t)
-	createUser(t, h, `{"username":"viewer-encode","password":"password9","roles":{"lib":"viewer"}}`)
-	cookie := login(t, h, "viewer-encode", "password9")
+	createUser(t, h, `{"username":"viewer-encode","password":"passphrase9","roles":{"lib":"viewer"}}`)
+	cookie := login(t, h, "viewer-encode", "passphrase9")
 
 	body := `{"selector":{"ids":["` + id + `"]},"profile_id":"` + profileID + `"}`
 	if w := jsonReq(t, h, "POST", "/api/files/encode", "", nil); w.Code != http.StatusUnauthorized {

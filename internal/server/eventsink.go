@@ -35,10 +35,10 @@ const (
 // eventSink writes Signals into library_events, off the request path.
 //
 // Off the request path is a requirement, not a nicety: SQLite has one writer,
-// and busy_timeout does not rescue a transaction that upgrades from read to
-// write while another holds the lock (see photoconvert.reindexMu). A handler
-// that wrote an event inline would be contending for that writer at exactly
-// the moment things are already going wrong.
+// and every write transaction waits for it (BEGIN IMMEDIATE, up to
+// busy_timeout — see db.Open). A handler that wrote an event inline would
+// stall behind a scan or a conversion at exactly the moment things are
+// already going wrong.
 type eventSink struct {
 	store *db.Store
 	ctx   context.Context

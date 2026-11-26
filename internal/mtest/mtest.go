@@ -15,7 +15,7 @@ import (
 // and closes it on cleanup.
 func Store(t *testing.T) *db.Store {
 	t.Helper()
-	s, err := db.Open(filepath.Join(t.TempDir(), "mm-test.db"))
+	s, err := db.Open(filepath.Join(t.TempDir(), "tc-test.db"))
 	if err != nil {
 		t.Fatalf("opening test store: %v", err)
 	}

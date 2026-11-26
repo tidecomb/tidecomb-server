@@ -9,7 +9,7 @@ openapi: 3.1.0
 # and the response shapes in internal/search/search.go and internal/db/doc.go.
 #
 # This is the single source of truth the native mobile clients
-# (media-manager-android, media-manager-apple) are written against.
+# (tidecomb-android, tidecomb-apple) are written against.
 #
 # Scope note: the consumption clients use the endpoints tagged `auth`,
 # `libraries`, `search`, `tree`, and `media`, plus read-only `collections`
@@ -39,7 +39,7 @@ info:
       sent as `Authorization: Bearer <token>`. It authenticates as a **global
       admin**, so it is appropriate for automation, **not** for per-user clients.
     - **deviceToken**: a long-lived per-device credential,
-      `Authorization: Bearer mmd_<id>_<secret>`, minted by a signed-in user at
+      `Authorization: Bearer tcd_<id>_<secret>`, minted by a signed-in user at
       `POST /api/device-tokens`. It exists because neither credential above
       suits a **background** upload: the cookie is 30 days and does not renew,
       and the static token is global admin over everything. A device token is
@@ -234,7 +234,7 @@ paths:
               required: [current, new]
               properties:
                 current: { type: string }
-                new: { type: string, minLength: 8 }
+                new: { $ref: "#/components/schemas/NewPassword" }
       responses:
         "200":
           content:
@@ -669,9 +669,16 @@ paths:
       tags: [settings]
       summary: Read server-wide settings
       description: >
-        Readable by any authenticated caller; changing a setting is global-admin
-        only. A setting the database has never stored is reported at its
-        built-in default, so the response always carries every field.
+        Readable by any authenticated caller, in two halves. Every caller gets
+        the fields the browse and encode views use (server_name,
+        always_copy_tag_writes, backfill_date_from_mtime,
+        default_encoding_profile, job_history_enabled, job_history_days).
+        Only a global admin also gets the operational fields (log_level,
+        log_level_effective, log_file, metrics_*, announce_*, transcode,
+        hover_cache_max_bytes); for anyone else those keys are absent, not
+        zeroed. An admin impersonating a user sees that user's half.
+        Changing a setting is global-admin only. A setting the database has
+        never stored is reported at its built-in default.
       responses:
         "200":
           content:
@@ -757,6 +764,16 @@ paths:
                   description: >
                     Days a finished job is kept (400 outside 1-365). A
                     shorter window trims older rows immediately.
+                password_policy:
+                  type: string
+                  enum: [home, standard, exposed, ""]
+                  description: >
+                    The admin's password policy; "" stops choosing and follows
+                    the --password-policy floor again. A policy weaker than
+                    that floor is refused (400). Existing passwords and
+                    sessions are untouched: new passwords must meet it, and
+                    each account's stored hash moves to the policy's bcrypt
+                    cost at its next successful login.
       responses:
         "200":
           content:
@@ -948,6 +965,15 @@ paths:
 
         Gated by **write access to the library** (per-library admin role),
         not global admin. One scan per library at a time.
+
+        Library scans run **one at a time, server-wide**, in the order they
+        were accepted — whether started here, by a scan-all, or on a
+        schedule. A scan accepted while another runs still returns 202, then
+        reports `state: running`, `phase: queued` until its turn. A queued
+        scan already counts as running: its library refuses a second scan,
+        a delete, and the conversions, transcriptions, encodes and cuts a
+        running scan refuses. A server shutdown ends a queued scan with an
+        `error` and no `result`.
       parameters:
         - $ref: "#/components/parameters/LibraryId"
       requestBody:
@@ -973,7 +999,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            Library path is not mounted, or a scan is already running for it.
+            Library path is not mounted, or a scan is already queued or
+            running for it.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1145,7 +1172,7 @@ paths:
       tags: [libraries]
       summary: What the library's trash holds
       description: |
-        Deleting a file moves it to `<library>/.mm-trash/`, which lives on the
+        Deleting a file moves it to `<library>/.tc-trash/`, which lives on the
         library's own volume — so a delete does not free space until the trash
         is emptied. This reports what is in there and what it costs.
 
@@ -1768,7 +1795,7 @@ paths:
       tags: [edit]
       summary: Delete one file
       description: |
-        Moves the file into its library's trash (`<library>/.mm-trash/`,
+        Moves the file into its library's trash (`<library>/.tc-trash/`,
         mirroring its library-relative path) and removes its index row, its
         collection membership and its recorded scan diagnostics. Requires
         library write access + a live, writable mount.
@@ -1986,6 +2013,7 @@ paths:
           description: "Any non-empty value serves as an attachment instead of inline."
           schema: { type: string }
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200":
           description: The subtitle track, rendered in the requested format.
           content:
@@ -2265,7 +2293,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
-          description: "transcode=video needs a real re-encode and the --transcode-sessions budget (shared with the live HLS fallback) is exhausted. Retry-After: 10 is set; retry later."
+          description: "The --transcode-sessions budget (shared with the live HLS fallback) is exhausted: a `transcode=video` re-encode draws an encode slot; a remux-only `transcode=video` or a `max_bitrate` audio download draws one of its remux slots (4x the encode count). Retry-After: 10 is set; retry later."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2395,6 +2423,7 @@ paths:
         portable and its raw `/stream?download=1` download suffices.
       parameters: [ { $ref: "#/components/parameters/FileId" } ]
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200": { $ref: "#/components/responses/Jpeg" }
         "404": { $ref: "#/components/responses/NotFound" }
         "415":
@@ -2411,7 +2440,12 @@ paths:
     get:
       tags: [media]
       summary: Thumbnail JPEG (max edge 640px, or ?w=)
-      description: On-demand generated (ffmpeg frame / libheif / embedded cover), disk-cached per size. Audio with no cover art returns 404.
+      description: >
+        On-demand generated (ffmpeg frame / libheif / embedded cover), disk-cached per size.
+        For audio the picture is the first picture embedded in the file (a file can carry several; the first is the one Apple Music and iTunes show), fitted inside the width and
+        never upscaled (a small cover comes back small). An audio file with no embedded
+        artwork returns 404; the search result's `has_cover` says which, so a client can skip
+        the request and draw its own placeholder. Artwork is set with `PUT /files/{id}/artwork`.
       parameters:
         - { $ref: "#/components/parameters/FileId" }
         - $ref: "#/components/parameters/ThumbTime"
@@ -2421,6 +2455,7 @@ paths:
           description: "Max-edge width in pixels; allow-listed to bound the cache. Default 640."
           schema: { type: integer, enum: [160, 320, 480, 640], default: 640 }
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200": { $ref: "#/components/responses/Jpeg" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2487,6 +2522,7 @@ paths:
           description: "Max-edge size in pixels; allow-listed to bound the cache. Default 2048."
           schema: { type: integer, enum: [2048, 2560, 3840], default: 2048 }
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200": { $ref: "#/components/responses/Jpeg" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2517,6 +2553,7 @@ paths:
         the file's size on disk.
       parameters: [ { $ref: "#/components/parameters/FileId" } ]
       responses:
+        "503": { $ref: "#/components/responses/Busy" }
         "200":
           description: "The photo. `image/jpeg` for a render or a JPEG original; `image/png` when a PNG original is passed through."
           content:
@@ -2619,7 +2656,7 @@ paths:
       summary: Fix the problems "Repair file" found
       description: |
         Fixes every problem `GET` lists, without re-encoding. The fix is
-        made to a synced copy beside the file (`.mmrepair-*`), checked, and
+        made to a synced copy beside the file (`.tcrepair-*`), checked, and
         renamed over the original, so the original is untouched on any
         failure and the file keeps its record id, tags, rating and
         chapters. Applied in order: `trailing_data` copies everything before
@@ -2630,7 +2667,7 @@ paths:
         `edit_list_replay` removes exact-duplicate edit list entries without
         changing the file size. `truncated` is the one repair that rewrites
         the whole file, so it also keeps the original: retired into the
-        library's `.mm-trash/` (same library-relative path) once the copy
+        library's `.tc-trash/` (same library-relative path) once the copy
         has verified, and named in `repaired[].detail`.
 
         Synchronous. The record is then re-derived from the file and the
@@ -2686,6 +2723,58 @@ paths:
         "409": { description: "Mount is read-only.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "The embed failed (the remux did not complete).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "ffmpeg is not installed on the server. Not retryable — an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /files/{id}/artwork:
+    put:
+      tags: [edit]
+      summary: Set an audio file's embedded artwork
+      description: |
+        Requires library write access + writable mount; **audio files only**,
+        and only mp3, m4a/m4b and flac (any other extension is 415, answered
+        before the body is read). The request body is the picture itself, raw
+        (not multipart), as `image/jpeg` or `image/png`.
+
+        This is the one way a picture gets *into* a file, so a separate tool (a
+        tagger, a script) can set artwork through the API. Tidecomb still never
+        fetches, generates, chooses, resizes or re-encodes a picture: **the
+        bytes sent are the bytes embedded**, and the format is sniffed from
+        the content, never from `Content-Type` or a file name. At most 10 MiB
+        and 6000 px on the long edge.
+
+        A file with no picture gains one; a file with one has it replaced (a
+        second call is a replacement, never a second picture). **A file that
+        already carries two or more pictures (front and back cover, booklet) is
+        refused with 409 and not changed**: the writer replaces the first
+        picture whatever its type, so it could not tell which to replace.
+        Tags, rating and the audio itself are untouched. The write goes
+        through a copy and an atomic rename, so it needs free space of about
+        one track on the library's volume.
+
+        Responds with the refreshed file record (`has_cover` true). Clients
+        should build the next `/thumb` URL from the record's new `size`/`mtime`.
+        Two changes inside one second that leave the file the same size can be
+        served the earlier cached thumbnail, because the thumbnail cache is
+        keyed on mtime (whole seconds) and size.
+      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MediaFile" }
+        "400": { description: "Not an audio file, or the picture cannot be read.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Mount is read-only, or the file already carries two or more pictures.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { description: "The format is not one artwork is written to (not mp3, m4a, m4b or flac), or the body is not a JPEG or PNG.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "The picture is over 6000 px on its long edge, or the write did not take effect (the file is unchanged).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "kid3-cli is not installed on the server. Not retryable; an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /files/{id}/thumbnail/preview:
     get:
       tags: [edit]
@@ -2727,7 +2816,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { description: "The render failed.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "503": { description: "ffmpeg is not installed on the server.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "Busy (`Retry-After` set): every render slot this caller may use is taken — wait and retry. Without `Retry-After`: ffmpeg is not installed on the server, not retryable.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /files/{id}/keyframes:
     get:
@@ -3086,6 +3175,10 @@ paths:
         encoding pass. A server that has run none in this process returns
         an idle job rather than 404. State is in-memory and per-process,
         like a scan's or a conversion's.
+
+        A caller who cannot read every library the pass touches gets the
+        same idle job, as if nothing had run (the Jobs API's visibility
+        rule), so its paths never reach them.
       responses:
         "200":
           content:
@@ -3099,15 +3192,17 @@ paths:
         Stops after the file currently encoding finishes — every file
         already encoded stays encoded, since the commit only ever runs
         once ffmpeg has already fully succeeded on that file. Not
-        admin-gated: any caller with write access on an affected library
-        may start or cancel this pass, matching the Job Queue's own
-        posture (Settings > Job Queue is not admin-only either).
+        admin-gated: a caller with write access on every library the pass
+        touches may cancel it, the same rule as `DELETE /jobs/{id}`
+        (Settings > Job Queue is not admin-only either). A pass the caller
+        cannot see answers with the idle job and is left running.
       responses:
         "200":
           content:
             application/json:
               schema: { $ref: "#/components/schemas/EncodeApplyJob" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /files/encode/summary:
     post:
       tags: [batch]
@@ -3262,7 +3357,7 @@ paths:
         `dest_dir` is validated: an absolute path, a `..` segment, or **any
         dot-prefixed segment** is a `400` — the scan walk skips dot
         directories, so a file moved into one would vanish from the index (and
-        `.mm-trash` would corrupt move detection). `""` means the library root.
+        `.tc-trash` would corrupt move detection). `""` means the library root.
 
         With `to_library` omitted each file moves within its **own** library,
         so a selection spanning libraries still works. Set `to_library` to
@@ -3641,6 +3736,8 @@ paths:
         conversion pass. A server that has converted nothing in this process
         returns an idle job rather than 404 — "nothing is running" is the
         useful answer. State is in-memory and per-process, like a scan's.
+        A caller who cannot read every library the pass touches gets the
+        same idle job.
       responses:
         "200":
           content:
@@ -4008,7 +4105,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  token: { type: string, example: "mmd_2f7a…_9c31…" }
+                  token: { type: string, example: "tcd_2f7a…_9c31…" }
                   detail: { $ref: "#/components/schemas/DeviceToken" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -4152,7 +4249,7 @@ paths:
       summary: Delete the selected files
       description: |
         Move every **planned** file into its library's trash
-        (`<library>/.mm-trash/`, mirroring its library-relative path) and
+        (`<library>/.tc-trash/`, mirroring its library-relative path) and
         remove its index row, its collection membership and its recorded scan
         diagnostics. A name already taken in the trash gets a numeric suffix;
         a delete never overwrites what is already there.
@@ -4265,6 +4362,10 @@ paths:
     patch:
       tags: [users]
       summary: Update user (admin)
+      description: >
+        Any of password, admin, roles. A password must meet the password
+        policy (see NewPassword; 400 with the reason otherwise), and a reset
+        revokes the user's sessions and device tokens.
       requestBody:
         required: true
         content:
@@ -4705,9 +4806,9 @@ components:
       type: http
       scheme: bearer
       description: >
-        Per-device credential, "mmd_<id>_<secret>". Scoped to one library, never
+        Per-device credential, "tcd_<id>_<secret>". Scoped to one library, never
         admin, and limited to the upload routes plus GET /libraries and
-        /files/dedupe. Dispatched on the mmd_ prefix, so it never reaches the
+        /files/dedupe. Dispatched on the tcd_ prefix, so it never reaches the
         static token's comparison.
 
   parameters:
@@ -4745,7 +4846,7 @@ components:
       name: t
       in: query
       required: false
-      description: Seek time in seconds (videos only; ignored for photo/audio). Defaults to the library's thumb_time, then the built-in 5s.
+      description: Seek time in seconds (videos only; ignored for photo/audio), rounded to whole seconds and clamped to the video's duration. Defaults to the library's thumb_time, then the built-in 5s.
       schema: { type: number, minimum: 0 }
 
   responses:
@@ -4757,6 +4858,17 @@ components:
         image/jpeg: { schema: { type: string, format: binary } }
     BadRequest:
       description: Invalid request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Busy:
+      description: >-
+        Busy: every render slot this caller may use is taken (renders are
+        shared server-wide, with a per-user share). Sent after waiting about
+        2 s for one. Retry after `Retry-After` seconds; a cached result never
+        gets this answer.
+      headers:
+        Retry-After: { schema: { type: integer }, description: "Seconds to wait before retrying." }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -4931,7 +5043,7 @@ components:
         total: { type: integer, description: "Files planned, for the kinds that report a file count. 0 means unknown/not applicable, not zero work." }
         percent: { type: integer, description: "0-100. For transcribe, whisper's own coarse percentage. For encode/cut, the batch's file-count percentage with a live in-file fraction folded on top where that job actually re-encodes. 0 (and absent from the response) means no percentage is available yet for this job, not 0% progress — the web client's progress bar falls back to an indeterminate/elapsed-time display in that case, never to a stalled-looking empty bar." }
         current_file: { type: string, description: "The file currently being worked on, resolved to a library-relative path. Present only when the caller holds write access on that file's library; a path is never returned to a read-only viewer." }
-        phase: { type: string, enum: [encoding, quality_check, scanning, waiting, scanning_library], description: "Set by encode, similar and scanall. Scanall: waiting while another library scan finishes first, scanning_library while it scans one; its done/total count libraries, not files. Encode: quality_check while the vidqc check runs after the file committed: done is held back and percent is 0 until it ends, so show indeterminate progress (\"Checking quality…\") — vidqc reports none. Similar: always scanning, with no done/total/percent — the scan reports no progress, so show it as indeterminate for its whole run. Absent on other kinds and on older servers." }
+        phase: { type: string, enum: [encoding, quality_check, scanning, waiting, scanning_library, queued], description: "Set by encode, similar, scanall and scan. Scan: queued while it waits for another library's scan to finish (absent once it starts). Scanall: waiting while another library scan finishes first, scanning_library while it scans one; its done/total count libraries, not files. Encode: quality_check while the vidqc check runs after the file committed: done is held back and percent is 0 until it ends, so show indeterminate progress (\"Checking quality…\") — vidqc reports none. Similar: always scanning, with no done/total/percent — the scan reports no progress, so show it as indeterminate for its whole run. Absent on other kinds and on older servers." }
         started_at: { type: integer, description: "Unix seconds." }
         finished_at: { type: integer, description: "Unix seconds. Absent while running." }
         cancellable: { type: boolean, description: "A static fact per kind, not derived per job. False for scan (no cancel machinery exists yet); true for every other kind." }
@@ -5057,8 +5169,10 @@ components:
     Settings:
       type: object
       description: >
-        Server-wide preferences. Every field is always present: a setting the
-        database has never stored is reported at its built-in default.
+        Server-wide preferences. A setting the database has never stored is
+        reported at its built-in default. Fields marked "Admin only" are
+        present only for a global admin and absent for everyone else; every
+        other field is always present.
       properties:
         always_copy_tag_writes:
           type: boolean
@@ -5084,15 +5198,18 @@ components:
           type: string
           enum: [debug, info, warn, error, ""]
           description: >
+            Admin only (absent otherwise).
             The stored override, empty when the --log-level flag stands.
         log_level_effective:
           type: string
           description: >
+            Admin only (absent otherwise).
             The level actually in force, so a client can show it without
             knowing what the flag was set to.
         log_file:
           type: string
           description: >
+            Admin only (absent otherwise).
             Absolute path of the rotated log file, empty when logging to stderr
             only. Read-only: it is a deployment concern, not a preference, and
             it is reported because "where are the logs" otherwise has a
@@ -5100,16 +5217,18 @@ components:
             well, so `docker logs` and journald are unaffected.
         metrics_enabled:
           type: boolean
-          description: "The operator's switch; can only disable."
+          description: "Admin only (absent otherwise). The operator's switch; can only disable."
         metrics_available:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether the flags permit the endpoint at all, so a client can say
             which of the two is responsible for it being off.
         announce_enabled:
           type: boolean
           default: true
           description: >
+            Admin only (absent otherwise).
             The operator's switch for mDNS advertisement; can only disable.
             Off by choice, not by default — a fresh install starts with this
             true so first-time setup can find the server without a typed-in
@@ -5117,6 +5236,7 @@ components:
         announce_available:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether --announce (and the loopback heuristic) permit this
             server's own mDNS responder to run at all. False on the macOS
             app, which always runs with --announce=false — see
@@ -5124,6 +5244,7 @@ components:
         announce_external:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether some other process advertises this server over mDNS on
             its own — the macOS app, through Apple's Bonjour API rather than
             this server's responder. Independent of announce_available: a
@@ -5132,6 +5253,7 @@ components:
         announce_active:
           type: boolean
           description: >
+            Admin only (absent otherwise).
             Whether this server's own mDNS responder is actually running
             right now — distinct from announce_enabled && announce_available,
             which only say it is permitted to. Starting it can still fail (a
@@ -5140,11 +5262,13 @@ components:
         announce_error:
           type: string
           description: >
+            Admin only (absent otherwise).
             The error from the last failed attempt to start advertising,
             empty when active or never attempted.
         transcode:
           type: object
           description: >
+            Admin only (absent otherwise).
             The transcode fallback's policy and what it is costing right now.
             Grouped because the numbers only mean anything together: a cap says
             nothing about whether it binds until you can see how many sessions
@@ -5232,6 +5356,7 @@ components:
           type: integer
           default: 2147483648
           description: >
+            Admin only (absent otherwise).
             Byte ceiling for the video hover-preview slideshow's frame cache
             (a "hover" kind, distinct from the general thumbnail/render
             cache reported at ServerInfo.thumb_cache), enforced continuously
@@ -5266,16 +5391,45 @@ components:
           description: >
             How many days a finished job is kept. Enforced on read and
             trimmed daily by the history_prune maintenance job.
+        password_policy:
+          type: string
+          enum: [home, standard, exposed]
+          description: >
+            The password policy in force: the stricter of the --password-policy
+            floor and the admin's choice. See NewPassword for what it requires.
+        password_min_length:
+          type: integer
+          description: >
+            The policy's minimum length in characters (8, 12 or 14), for the
+            hint on a form that sets a password.
+        password_policy_floor:
+          type: string
+          enum: [home, standard, exposed]
+          description: >
+            Admin only (absent otherwise). --password-policy: the weakest
+            policy the admin may choose.
+        password_policy_stored:
+          type: string
+          enum: ["", home, standard, exposed]
+          description: >
+            Admin only (absent otherwise). The admin's own choice, empty when
+            following the flag.
+        network_reachable:
+          type: boolean
+          description: >
+            Admin only (absent otherwise). The server listens beyond loopback;
+            the dashboard uses it to suggest a stricter policy than home. A
+            hint, never a restriction.
+      # Always present for every caller; the "Admin only" fields are
+      # present only for a global admin (TC-0182 finding 9).
       required:
-        [always_copy_tag_writes, log_level, log_level_effective, log_file,
-         metrics_enabled, metrics_available, announce_enabled, announce_available,
-         announce_external, announce_active, backfill_date_from_mtime, server_name,
-         hover_cache_max_bytes, default_encoding_profile, job_history_enabled,
-         job_history_days]
+        [always_copy_tag_writes, backfill_date_from_mtime, server_name,
+         default_encoding_profile, job_history_enabled, job_history_days,
+         password_policy, password_min_length]
 
     VersionInfo:
       type: object
-      required: [service, api_version, capabilities, server_id, server_name]
+      required: [service, api_version, capabilities, server_id, server_name, license, source_url]
       properties:
         service: { type: string, const: "tidecomb" }
         api_version: { type: string, description: "API contract version (semver)." }
@@ -5310,6 +5464,20 @@ components:
             state on. Because it can default to the host name, an operator
             who renames their server to something sensitive has published it
             to anyone who can already reach this unauthenticated endpoint.
+        license:
+          type: string
+          example: "AGPL-3.0-or-later"
+          description: "SPDX identifier of the license the server is distributed under."
+        source_url:
+          type: string
+          format: uri
+          description: >
+            Where this server's source code is published. The AGPL requires
+            offering the source of a modified server to the people using it over
+            a network, so a client should surface this link (an About or Settings
+            screen is enough). It is the upstream repository unless the operator
+            set `--source-url` to point at their own fork. Served here rather than
+            on `/server-info` because that one is admin-only.
 
     LoginRequest:
       type: object
@@ -5404,6 +5572,13 @@ components:
         sample_rate: { type: integer, description: "Audio only." }
         channels: { type: integer, description: "Audio only." }
         track: { type: integer, description: "Audio only." }
+        has_cover:
+          type: boolean
+          description: >
+            Audio only: present (always true) when the file has embedded
+            artwork, which is the only cover art an audio file has; absent
+            otherwise. A client can skip asking /files/{id}/thumb for an
+            audio file without it, which would answer 404.
         chapters:
           type: array
           items: { $ref: "#/components/schemas/Chapter" }
@@ -5758,7 +5933,7 @@ components:
             total_size: { type: integer, format: int64 }
             last_scan: { type: integer, format: int64, description: "Unix seconds; omitted if never scanned." }
             next_scan: { type: integer, format: int64, description: "Unix seconds at which the scheduler will next scan this library. Omitted when scan_schedule resolves to \"off\", when the server was started with the scheduler disabled, or when the library has never been scanned — in that last case it runs at the next opportunity rather than at a predictable time. Derived from the last run and the schedule, not stored." }
-            trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.mm-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
+            trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.tc-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
             trash_files: { type: integer, format: int64, description: "Cached file count of this library's trash, measured alongside trash_bytes." }
             trash_measured: { type: integer, format: int64, description: "Unix seconds when trash_bytes/trash_files were last measured. Omitted if never measured." }
 
@@ -5775,7 +5950,7 @@ components:
         query: { type: string, description: "The saved search, as a JSON object of /api/search query params in wire form (e.g. {\"min_rating\":\"5\",\"kind\":\"photo\",\"libraries\":\"a,b\"}). Empty on a static collection. Mutable -- editing the criteria is the point of a saved search." }
         ordered: { type: boolean, description: "Members play/read in position order (else client may shuffle). Always false on a dynamic collection, which has no positions: its order is its saved sort." }
         description: { type: string }
-        sync_max_bitrate: { type: string, enum: ["", "96k", "128k", "160k", "192k"], description: "Maximum audio bitrate a device sync downsizes this collection's files to; empty means no cap (sync at the source bitrate). A source already at or below the cap is served untouched, never re-encoded upward. Only settable on an audio collection -- rejected on any other type. Requires the \"collections.sync_max_bitrate\" capability; absent on older servers, where every collection reads as uncapped." }
+        sync_max_bitrate: { type: string, enum: ["", "96k", "128k", "160k", "192k"], description: "Maximum audio bitrate a device sync downsizes this collection's files to; empty means no cap (sync at the source bitrate). A source already at or below the cap is served untouched, never re-encoded upward. Only settable on an audio or mixed collection (a mixed collection's cap applies to its audio files only) -- rejected on a video or photo collection. Requires the \"collections.sync_max_bitrate\" capability; absent on older servers, where every collection reads as uncapped." }
         sync_transcode_video: { type: string, enum: ["", "transcode", "skip", "original"], description: "A device sync's policy for a file its own platform cannot decode: \"transcode\" (default; empty means the same) converts it at download time via `/files/{id}/stream?transcode=video` so it plays offline with no server to fall back to; \"skip\" leaves it off the device instead; \"original\" is today's behaviour -- download it anyway, even though it will not play there. The per-file decision (which files qualify) is the requesting client's, made from its own platform capability predicate -- this only sets the collection's policy for files that do. Only settable on a video or mixed collection -- rejected on any other type. Requires the \"collections.sync_transcode_video\" capability; absent on older servers, where every collection reads as \"transcode\" but the field never reaches storage on write." }
         default_view: { type: string, enum: ["", "list", "table", "grid"], description: "Layout the dashboard opens this collection in; empty falls back to the per-type default (video→list, audio→table, photo/mixed→grid), exactly as a library's default_view works. Valid on every collection type. Requires the \"collections.default_view\" capability; absent on older servers, where every collection falls back to the type default but the field never reaches storage on write." }
         columns:
@@ -5810,7 +5985,7 @@ components:
         query: { type: string, description: "The saved search, as a JSON object of /api/search query params in wire form (e.g. {\"min_rating\":\"5\",\"kind\":\"photo\",\"libraries\":\"a,b\"}). Empty on a static collection. Mutable -- editing the criteria is the point of a saved search. Required when membership is \"dynamic\", and rejected otherwise." }
         ordered: { type: boolean, default: false, description: "Rejected on a dynamic collection." }
         description: { type: string }
-        sync_max_bitrate: { type: string, enum: ["", "96k", "128k", "160k", "192k"], description: "Maximum audio bitrate a device sync downsizes this collection's files to; empty (the default) means no cap. Only valid when type is \"audio\" -- rejected on any other type." }
+        sync_max_bitrate: { type: string, enum: ["", "96k", "128k", "160k", "192k"], description: "Maximum audio bitrate a device sync downsizes this collection's files to; empty (the default) means no cap. Only valid when type is \"audio\" or \"mixed\" -- rejected on a video or photo collection." }
         sync_transcode_video: { type: string, enum: ["", "transcode", "skip", "original"], description: "A device sync's policy for a file its own platform cannot decode; empty (the default) means \"transcode\". Only valid when type is \"video\" or \"mixed\" -- rejected on any other type." }
         default_view: { type: string, enum: ["", "list", "table", "grid"], description: "Layout the dashboard opens this collection in; empty (the default) falls back to the per-type default. Valid regardless of type." }
         columns:
@@ -5826,7 +6001,7 @@ components:
         query: { type: string, description: "The saved search, as a JSON object of /api/search query params in wire form (e.g. {\"min_rating\":\"5\",\"kind\":\"photo\",\"libraries\":\"a,b\"}). Empty on a static collection. Mutable -- editing the criteria is the point of a saved search. Only valid on a dynamic collection." }
         ordered: { type: boolean }
         description: { type: string }
-        sync_max_bitrate: { type: string, enum: ["", "96k", "128k", "160k", "192k"], description: "Maximum audio bitrate a device sync downsizes this collection's files to; empty means no cap. Only valid on an audio collection -- rejected on any other type (the collection's own, immutable type, not a value in this request)." }
+        sync_max_bitrate: { type: string, enum: ["", "96k", "128k", "160k", "192k"], description: "Maximum audio bitrate a device sync downsizes this collection's files to; empty means no cap. Only valid on an audio or mixed collection -- rejected on a video or photo collection (the collection's own, immutable type, not a value in this request)." }
         sync_transcode_video: { type: string, enum: ["", "transcode", "skip", "original"], description: "A device sync's policy for a file its own platform cannot decode; empty means \"transcode\". Only valid on a video or mixed collection -- rejected on any other type (the collection's own, immutable type, not a value in this request)." }
         default_view: { type: string, enum: ["", "list", "table", "grid"], description: "Layout the dashboard opens this collection in; empty falls back to the per-type default. Valid regardless of type." }
         columns:
@@ -6097,11 +6272,14 @@ components:
           enum: [running, idle]
         phase:
           type: string
-          enum: [walking, verify, metadata]
+          enum: [queued, walking, verify, metadata]
           description: |
-            Current pass; absent when idle. `done`/`total` are only
+            Current pass; absent when idle. `queued`: accepted, waiting for
+            another library's scan to finish (scans run one at a time
+            server-wide); show it as "Queued". `done`/`total` are only
             meaningful for `verify` and `metadata` — the walk discovers its
-            own total as it goes and reports zeroes.
+            own total as it goes and reports zeroes. Clients should show an
+            unknown phase as plain "Scanning".
         done: { type: integer }
         total: { type: integer }
         started_at: { type: integer, format: int64, description: "Unix seconds." }
@@ -6149,7 +6327,7 @@ components:
         from the owning user's roles at each request and then narrowed, so
         revoking the user's access to the library revokes the device's too.
       properties:
-        id: { type: string, description: "The public half of mmd_<id>_<secret>." }
+        id: { type: string, description: "The public half of tcd_<id>_<secret>." }
         user_id: { type: string }
         name: { type: string }
         library: { type: string, description: "The one library this token may upload into." }
@@ -7021,12 +7199,26 @@ components:
         id: { type: string }
         username: { type: string }
 
+    NewPassword:
+      type: string
+      minLength: 8
+      description: >
+        A password being set (user create, admin reset via PATCH
+        /users/{id}, self-service change, and the $TIDECOMB_ADMIN_PASSWORD
+        seed). Must meet the server's password policy, reported as
+        Settings.password_policy / password_min_length: at least 8, 12 or 14
+        characters (home / standard / exposed; counted in characters, not
+        bytes), at most 72 bytes (bcrypt's limit; refused, never truncated),
+        not equal to the username ignoring case, and not on the server's
+        list of common passwords (ignoring case). A refusal is a 400 whose
+        error says which rule failed, meant to be shown to the user.
+
     UserCreate:
       type: object
       required: [username, password]
       properties:
         username: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,31}$" }
-        password: { type: string, minLength: 8 }
+        password: { $ref: "#/components/schemas/NewPassword" }
         admin: { type: boolean }
         roles:
           type: object

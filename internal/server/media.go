@@ -7,6 +7,7 @@ import (
 	_ "image/jpeg" // decode config only, for renderEmbeddedCover's size check
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/hls"
+	"github.com/tidecomb/tidecomb-server/internal/metrics"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 	"github.com/tidecomb/tidecomb-server/internal/scan"
 	"github.com/tidecomb/tidecomb-server/internal/search"
@@ -176,14 +178,21 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 		// --transcode-sessions budget rather than a second, independent
 		// one — see fallbacks.oneShot's own comment for why.
 		if !s.fallbacks.acquireEncode() {
-			w.Header().Set("Retry-After", "10")
-			jsonError(w, http.StatusServiceUnavailable, errFallbackBusy.Error())
+			s.transcodeBusy(w)
 			return
 		}
 		defer s.fallbacks.releaseEncode()
+	} else {
+		// A remux-only rendition still runs ffmpeg over the whole file and
+		// writes a temp copy of it, so it takes a remux slot (TC-0183).
+		if !s.fallbacks.acquireCopy() {
+			s.transcodeBusy(w)
+			return
+		}
+		defer s.fallbacks.releaseCopy()
 	}
 
-	scratch, err := os.MkdirTemp("", "mm-dl-transcode-*")
+	scratch, err := os.MkdirTemp("", "tc-dl-transcode-*")
 	if err != nil {
 		s.internalError(w, err)
 		return
@@ -264,8 +273,23 @@ func (s *Server) serveCappedAudio(w http.ResponseWriter, r *http.Request, rec *s
 	// the front — the only reason muxing to a pipe is possible at all
 	// (Run's ordinary movflags +faststart requires a seekable output) —
 	// and is still a valid, standalone-playable .m4a once saved to disk.
+	// One ffmpeg per request: it takes a remux slot (TC-0183), refused up
+	// front with 503 + Retry-After, which the sync clients wait out.
+	if !s.fallbacks.acquireCopy() {
+		s.transcodeBusy(w)
+		return
+	}
+	defer s.fallbacks.releaseCopy()
+
 	args = append([]string{"-vn", "-map_metadata", "0"}, args...)
-	args = append(args, "-movflags", "frag_keyframe+empty_moov+default_base_moof")
+	// -frag_duration is what makes this a valid file. frag_keyframe cuts a
+	// fragment only at a *video* keyframe, so an audio-only output is one
+	// giant fragment, and on a pipe ffmpeg cannot seek back to write that
+	// fragment's size: the moof is left with size 0 ("to end of file"), which
+	// no player accepts. The bitrate probe still reads it, which is how it
+	// went unnoticed: every mp3-sourced download came out unplayable on the
+	// phone (measured 2026-11-15: 1477 decode errors vs 0 with 1 s fragments).
+	args = append(args, "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "1000000")
 
 	if r.URL.Query().Get("download") != "" {
 		name := strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs)) + "." + synccap.Ext
@@ -294,6 +318,14 @@ func (s *Server) serveCappedAudio(w http.ResponseWriter, r *http.Request, rec *s
 			Err:    err,
 		})
 	}
+}
+
+// transcodeBusy answers a download whose --transcode-sessions budget is
+// full: 503 with Retry-After, which both apps wait out (TC-0183).
+func (s *Server) transcodeBusy(w http.ResponseWriter) {
+	s.metrics.WorkRejected(metrics.WorkTranscode)
+	w.Header().Set("Retry-After", "10")
+	jsonError(w, http.StatusServiceUnavailable, errFallbackBusy.Error())
 }
 
 // countingWriter totals the body bytes written through it.
@@ -529,7 +561,23 @@ func (s *Server) handleDownloadJPEG(w http.ResponseWriter, r *http.Request) {
 	cache := filepath.Join(s.thumbDir,
 		fmt.Sprintf("jpegfull-%s-%d.jpg", rec.ID, info.ModTime().Unix()))
 	if _, err := os.Stat(cache); err != nil {
-		if err := renderHeifFull(abs, cache); err != nil {
+		// A full-resolution HEIC decode: the heaviest render here, so it
+		// draws from the same budget (rendergate.go).
+		err := s.renders.do(r.Context(), cache, func() error {
+			if _, err := os.Stat(cache); err == nil {
+				return nil
+			}
+			release, err := s.renders.acquire(r.Context(), gateKey(caller(r)), renderWait)
+			if err != nil {
+				return err
+			}
+			defer release()
+			return renderHeifFull(abs, cache)
+		})
+		if err != nil {
+			if renderBusy(w, err) {
+				return
+			}
 			s.internalError(w, fmt.Errorf("jpeg for %s: %w", rec.Path, err))
 			return
 		}
@@ -584,9 +632,31 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 				jsonError(w, http.StatusBadRequest, "invalid t parameter")
 				return
 			}
-			t = parsed
+			// Whole seconds, within the clip: t is part of the cache key,
+			// so an arbitrary float forced a fresh render per value — a
+			// way to keep the render budget and the cache busy for nothing
+			// (TC-0183). No client asks for sub-second frames here.
+			t = math.Round(parsed)
+			if rec.Duration != nil && *rec.Duration > 0 && t > *rec.Duration {
+				t = math.Floor(*rec.Duration)
+			}
 			coverStreamIndex = nil
 		}
+	}
+	if mediaKind == config.MediaTypeVideo && noVideoStream(rec) && coverStreamIndex == nil {
+		// Nothing to draw: running ffmpeg would only fail, and that failure
+		// used to surface as a 500 for every tile and hover frame.
+		jsonError(w, http.StatusNotFound, "this file has no video stream or cover picture")
+		return
+	}
+	if mediaKind == config.MediaTypeAudio && noEmbeddedArtwork(rec) {
+		// A scanned track with no embedded picture has nothing to draw.
+		// Answering from the record keeps a first view over thousands of
+		// art-less tracks from spawning an ffmpeg run, and taking a
+		// render-gate slot, per tile just to learn what the scan knows
+		// (a failed render is not cached). TC-0187.
+		jsonError(w, http.StatusNotFound, "no embedded artwork")
+		return
 	}
 	afterFileByID := time.Now()
 	abs, err := s.absPath(r.Context(), rec)
@@ -619,11 +689,32 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 	if _, err := os.Stat(cache); err != nil {
 		cacheHit = false
 		genStart := time.Now()
-		genErr := generateImage(abs, cache, t, maxEdge, coverStreamIndex)
+		// One render per output however many requests ask for it, within
+		// the caller's share of the render budget (rendergate.go).
+		genErr := s.renders.do(r.Context(), cache, func() error {
+			if _, err := os.Stat(cache); err == nil {
+				return nil // a request just ahead of this one rendered it
+			}
+			release, err := s.renders.acquire(r.Context(), gateKey(caller(r)), renderWait)
+			if err != nil {
+				return err
+			}
+			defer release()
+			if mediaKind == config.MediaTypeAudio {
+				return generateAudioArtwork(abs, cache, maxEdge)
+			}
+			return generateImage(abs, cache, t, maxEdge, coverStreamIndex)
+		})
 		generateMs = time.Since(genStart).Milliseconds()
 		if genErr != nil {
-			if mediaKind == config.MediaTypeAudio {
-				// No embedded cover art is normal, not a server error.
+			if renderBusy(w, genErr) {
+				return
+			}
+			if mediaKind == config.MediaTypeAudio && rec.Duration == nil {
+				// Not scanned yet, so whether it has art is unknown and the
+				// render was the probe: no embedded cover art is normal,
+				// not a server error. A scanned track that has art and
+				// fails to render is a real error and falls through.
 				jsonError(w, http.StatusNotFound, "no embedded artwork")
 				return
 			}
@@ -734,6 +825,30 @@ func generateImage(mediaPath, cachePath string, t float64, maxEdge int, coverStr
 		"render_ms", traceT3.Sub(traceT2).Milliseconds(),
 		"rename_ms", traceT4.Sub(traceT3).Milliseconds())
 	return renameErr
+}
+
+// generateAudioArtwork renders an audio file's embedded picture to a sized
+// JPEG. A file can carry several pictures (front, back, booklet), each a
+// separate attached-picture stream; the first one is drawn, which is the one
+// Apple Music and iTunes show and where taggers put the front cover. It is
+// pinned (0:v:0) rather than left to ffmpeg's default stream choice, so
+// which picture a track shows is a rule of ours, not of an ffmpeg release.
+// Never upscaled: a small cover is served small, because an audio file has
+// no frame to fall back to. Written via a temp file like generateImage.
+func generateAudioArtwork(mediaPath, cachePath string, maxEdge int) error {
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(cachePath), ".img-*.jpg")
+	if err != nil {
+		return err
+	}
+	tmp.Close()
+	defer os.Remove(tmp.Name())
+	if err := ffmpegFrameMap(mediaPath, tmp.Name(), 0, maxEdge, "0:v:0"); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), cachePath)
 }
 
 // renderTimeBasedFrame seeks to t and decodes one frame, falling back to
@@ -942,12 +1057,22 @@ func renderHeifFull(src, dst string) error {
 // ffmpegFrame extracts one frame (optionally seeking to t) scaled so
 // its width is at most maxEdge.
 func ffmpegFrame(src, dst string, t float64, maxEdge int) error {
+	return ffmpegFrameMap(src, dst, t, maxEdge, "")
+}
+
+// ffmpegFrameMap is ffmpegFrame with the input stream chosen by mapSpec
+// (an ffmpeg -map specifier such as "0:v:0"); empty leaves ffmpeg's own
+// default stream selection.
+func ffmpegFrameMap(src, dst string, t float64, maxEdge int, mapSpec string) error {
 	args := []string{"-v", "error"}
 	if t > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(t, 'f', -1, 64))
 	}
+	args = append(args, "-i", src)
+	if mapSpec != "" {
+		args = append(args, "-map", mapSpec)
+	}
 	args = append(args,
-		"-i", src,
 		"-frames:v", "1",
 		// Fit inside a maxEdge box without ever upscaling. min() on both
 		// axes is what keeps a small source at its own size, and
@@ -976,4 +1101,23 @@ func ffmpegFrame(src, dst string, t float64, maxEdge int) error {
 		return fmt.Errorf("ffmpeg: %v: %s", err, out)
 	}
 	return nil
+}
+
+// noEmbeddedArtwork reports an audio file whose scan found no embedded
+// picture (db.AudioMeta.HasCover, only ever set when true). Like
+// noVideoStream it applies only once metadata has been extracted, which
+// Duration marks: a file still pending has not been probed and must still be
+// tried.
+func noEmbeddedArtwork(rec *search.Result) bool {
+	return rec.Duration != nil && !rec.HasCover
+}
+
+// noVideoStream reports a video-kind file whose scan found no video stream:
+// a container (often .mkv) holding only audio. Only once metadata has been
+// extracted, which Duration marks: a file still pending has no codec
+// recorded yet either, and must still be tried. Such a file has nothing to
+// render a frame from, so a poster is possible only from an embedded cover
+// (serveImage checks CoverStream separately) and a hover slideshow never.
+func noVideoStream(rec *search.Result) bool {
+	return rec.Duration != nil && rec.VideoCodec == nil
 }

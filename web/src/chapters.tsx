@@ -250,27 +250,31 @@ export function ChapterEditor({
 
   return (
     <div className="chapter-editor">
-      <a className="back" href={backHref} onClick={onBack}>
-        ← Back to details
-      </a>
-      <div className="detail-head">
-        <h2>Chapters — {file.title ?? file.path.split("/").pop()}</h2>
-        <button
-          className="raw-btn primary"
-          onClick={save}
-          disabled={saving || !dirty || !canEdit || !writable}
-          title={
-            !canEdit
-              ? "Chapter editing requires video library write access"
-              : !mounted
-                ? "Library is offline — the file is not available; reconnect the source to edit"
-                : !writable
-                  ? "Library is not writable by the server"
-                  : undefined
-          }
-        >
-          {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
-        </button>
+      {/* Pinned like the detail page's header (.detail-sticky) so Back
+          and Save stay reachable when scrolled down. */}
+      <div className="detail-sticky">
+        <a className="back" href={backHref} onClick={onBack}>
+          ← Back to details
+        </a>
+        <div className="detail-head">
+          <h2>Chapters — {file.title ?? file.path.split("/").pop()}</h2>
+          <button
+            className="raw-btn primary"
+            onClick={save}
+            disabled={saving || !dirty || !canEdit || !writable}
+            title={
+              !canEdit
+                ? "Chapter editing requires video library write access"
+                : !mounted
+                  ? "Library is offline — the file is not available; reconnect the source to edit"
+                  : !writable
+                    ? "Library is not writable by the server"
+                    : undefined
+            }
+          >
+            {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
+          </button>
+        </div>
       </div>
       {error && <div className="empty">{error}</div>}
       {!isVideo && <div className="empty">Chapters can only be edited for video files.</div>}

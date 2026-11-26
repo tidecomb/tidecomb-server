@@ -166,7 +166,7 @@ export function useAudioSession(
       ? createPortal(
           <audio
             ref={elRef}
-            key="mm-audio"
+            key="tc-audio"
             src={api.streamURL(session.file.id)}
             controls
             autoPlay={session.started}

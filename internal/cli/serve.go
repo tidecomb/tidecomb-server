@@ -21,6 +21,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/discovery"
 	"github.com/tidecomb/tidecomb-server/internal/nice"
+	"github.com/tidecomb/tidecomb-server/internal/passwords"
 	"github.com/tidecomb/tidecomb-server/internal/server"
 	"github.com/tidecomb/tidecomb-server/internal/telemetry"
 	"github.com/tidecomb/tidecomb-server/web"
@@ -41,10 +42,12 @@ var (
 	serveNice                int
 	serveLogLevel            string
 	serveMetricsToken        string
+	serveSourceURL           string
 	serveWhisperModel        string
 	serveLogFile             string
 	serveTrustedProxies      string
 	serveSecureCookies       bool
+	servePasswordPolicy      string
 )
 
 // shutdownGrace bounds how long in-flight requests get to finish once a signal
@@ -112,6 +115,10 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 		if err != nil {
 			return err
 		}
+		passwordFloor, err := passwordFloorOption()
+		if err != nil {
+			return err
+		}
 		transcodeW, transcodeH, err := transcodeCeiling(serveTranscodeMaxHeight)
 		if err != nil {
 			return err
@@ -151,6 +158,13 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 
 		ctx := cmd.Context()
 
+		if mode, err := store.JournalMode(ctx); err != nil {
+			slog.Warn("reading the database journal mode", "err", err)
+		} else if mode != "wal" {
+			slog.Warn("database is not in WAL mode; concurrent writes may fail with \"database is locked\" — keep the database on a local filesystem",
+				"journal_mode", mode, "path", dbPath)
+		}
+
 		// The stored level overrides the flag, so an admin can raise it from
 		// Settings during an incident without restarting the server they are
 		// diagnosing. Only when set: an unset setting leaves the flag alone.
@@ -164,7 +178,7 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 			}
 		}
 		if user, pass := os.Getenv("TIDECOMB_ADMIN_USER"), os.Getenv("TIDECOMB_ADMIN_PASSWORD"); user != "" && pass != "" {
-			created, err := server.EnsureAdmin(ctx, store, user, pass)
+			created, err := server.EnsureAdmin(ctx, store, user, pass, passwordFloor)
 			if err != nil {
 				return fmt.Errorf("seeding admin user: %w", err)
 			}
@@ -216,11 +230,15 @@ from $TIDECOMB_ADMIN_USER / $TIDECOMB_ADMIN_PASSWORD.`,
 			},
 			ConvertWorkers: serveConvertWorkers,
 			MetricsToken:   serveMetricsToken,
+			SourceURL:      serveSourceURL,
 			WhisperModel:   serveWhisperModel,
 			Announce:       announceOptions(cmd, ln),
 			Transcode:      transcode,
 			TrustedProxies: trusted,
 			SecureCookies:  secureCookies,
+
+			PasswordPolicy:   passwordFloor,
+			NetworkReachable: !loopbackAddr(serveAddr),
 		})
 		// Registered after openStore's `defer store.Close()`, so LIFO stops
 		// background work *first*. The reverse order lets a scheduled scan
@@ -395,6 +413,10 @@ func init() {
 	serveCmd.Flags().StringVar(&serveAddr, "addr", "127.0.0.1:8080", "listen address")
 	serveCmd.Flags().StringVar(&serveToken, "token", "",
 		"static API token for scripts/automation (also $TIDECOMB_TOKEN); browsers sign in with user accounts")
+	serveCmd.Flags().StringVar(&serveSourceURL, "source-url", envStr("TIDECOMB_SOURCE_URL", ""),
+		"where this build's source is published, shown to users (also $TIDECOMB_SOURCE_URL). "+
+			"Default: the upstream repository. Set it if you run a modified build: the AGPL requires "+
+			"offering your modified source to the people using your server")
 	serveCmd.Flags().StringVar(&serveDataDir, "data-dir", "",
 		"directory for the thumbnail cache (also $TIDECOMB_DATA_DIR; default: user cache dir)")
 	serveCmd.Flags().BoolVar(&serveAnnounce, "announce", false,
@@ -473,7 +495,27 @@ func init() {
 		"always mark the session cookie Secure (also $TIDECOMB_SECURE_COOKIES). Only when "+
 			"every client reaches the server over HTTPS: browsers drop a Secure cookie on "+
 			"plain HTTP. Not needed when a trusted proxy sends X-Forwarded-Proto")
+	serveCmd.Flags().StringVar(&servePasswordPolicy, "password-policy",
+		envStr("TIDECOMB_PASSWORD_POLICY", ""),
+		"the weakest password policy allowed: home (8 characters), standard (12) or exposed (14) "+
+			"(also $TIDECOMB_PASSWORD_POLICY; default home). Every policy also refuses common "+
+			"passwords and the username. Settings > Server can choose a stricter policy, never a "+
+			"weaker one. Applies to passwords set from now on, including the "+
+			"$TIDECOMB_ADMIN_PASSWORD seed, which stops startup if it falls short")
 	rootCmd.AddCommand(serveCmd)
+}
+
+// passwordFloorOption resolves --password-policy. Like proxyOptions, a value
+// that does not parse stops the server rather than running weaker than asked.
+func passwordFloorOption() (passwords.Policy, error) {
+	if servePasswordPolicy == "" {
+		return passwords.Default, nil
+	}
+	p, err := passwords.Parse(servePasswordPolicy)
+	if err != nil {
+		return "", fmt.Errorf("--password-policy / $TIDECOMB_PASSWORD_POLICY: %w", err)
+	}
+	return p, nil
 }
 
 // proxyOptions resolves --trusted-proxies and --secure-cookies (and their

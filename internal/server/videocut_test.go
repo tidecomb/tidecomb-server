@@ -158,9 +158,9 @@ func TestCutInPlaceReplacesFileAndRetiresOriginal(t *testing.T) {
 		t.Errorf("file at the original path (%d bytes) should be smaller than before the cut (%d bytes)", len(after), len(before))
 	}
 
-	trashed := filepath.Join(filepath.Dir(abs), ".mm-trash", "cut.mp4")
+	trashed := filepath.Join(filepath.Dir(abs), ".tc-trash", "cut.mp4")
 	if _, err := os.Stat(trashed); err != nil {
-		t.Errorf("original should be retired into .mm-trash: %v", err)
+		t.Errorf("original should be retired into .tc-trash: %v", err)
 	}
 }
 
@@ -221,8 +221,8 @@ func TestCutSaveAsNewLeavesOriginalUntouched(t *testing.T) {
 // endpoint has.
 func TestCutForbiddenWithoutWriteAccess(t *testing.T) {
 	h, _, id := testServer(t)
-	createUser(t, h, `{"username":"cutviewer","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "cutviewer", "password1")
+	createUser(t, h, `{"username":"cutviewer","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "cutviewer", "passphrase1")
 
 	w := jsonReq(t, h, "POST", "/api/files/"+id+"/cut", `{"start":0,"end":1}`, viewer)
 	if w.Code != http.StatusForbidden {

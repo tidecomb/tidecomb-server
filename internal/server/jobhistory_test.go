@@ -138,8 +138,8 @@ func TestFailedScheduledScanRecorded(t *testing.T) {
 // HTTP by a logged-in user is attributed to them once it finishes.
 func TestScanStartedOverHTTPIsAttributed(t *testing.T) {
 	srv, h, _, _ := newTestServer(t)
-	createUser(t, h, `{"username":"carol","password":"password9","roles":{"clips":"admin"}}`)
-	cookie := login(t, h, "carol", "password9")
+	createUser(t, h, `{"username":"carol","password":"passphrase9","roles":{"clips":"admin"}}`)
+	cookie := login(t, h, "carol", "passphrase9")
 	if w := jsonReq(t, h, "POST", "/api/libraries/clips/scan", `{"mode":"pending"}`, cookie); w.Code != http.StatusAccepted {
 		t.Fatalf("scan: %d %s", w.Code, w.Body)
 	}
@@ -170,8 +170,8 @@ func TestJobHistoryAccessAndClear(t *testing.T) {
 	srv.recordJob(db.JobHistory{JobID: "scan:vault", Kind: "scan", State: db.JobStateCompleted,
 		Library: "vault", StartedAt: time.Now().Unix(), FinishedAt: time.Now().Unix()})
 
-	createUser(t, h, `{"username":"viewer-h","password":"password9","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer-h", "password9")
+	createUser(t, h, `{"username":"viewer-h","password":"passphrase9","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer-h", "passphrase9")
 	resp := jobsAs(t, h, viewer)
 	if len(resp.History) != 2 { // the encode and the install; never the vault scan
 		t.Fatalf("viewer history = %+v", resp.History)
@@ -192,8 +192,8 @@ func TestJobHistoryAccessAndClear(t *testing.T) {
 
 	// A library admin clears the encode, but not the install (global-admin
 	// only, like cancelling one) nor the vault scan they cannot see.
-	createUser(t, h, `{"username":"libadmin-h","password":"password9","roles":{"clips":"admin"}}`)
-	libAdmin := login(t, h, "libadmin-h", "password9")
+	createUser(t, h, `{"username":"libadmin-h","password":"passphrase9","roles":{"clips":"admin"}}`)
+	libAdmin := login(t, h, "libadmin-h", "passphrase9")
 	if got := jobsAs(t, h, libAdmin).History; len(got) != 2 || got[1].Summary == nil && got[0].Summary == nil {
 		t.Errorf("library admin should see the encode's summary: %+v", got)
 	}
@@ -405,28 +405,28 @@ func TestJobHistoryLogAccess(t *testing.T) {
 	row := finishEncodeWithLog(t, srv, h, []string{"secret/path.mp4"}, time.Second)
 	path := "/api/jobs/history/" + strconv.FormatInt(row.ID, 10) + "/log"
 
-	createUser(t, h, `{"username":"viewer-l","password":"password9","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer-l", "password9")
+	createUser(t, h, `{"username":"viewer-l","password":"passphrase9","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer-l", "passphrase9")
 	if got := jobsAs(t, h, viewer).History; len(got) != 1 || !got[0].HasLog {
 		t.Fatalf("viewer should see the row and its has_log: %+v", got)
 	}
 	if w := jsonReq(t, h, "GET", path, "", viewer); w.Code != http.StatusNotFound {
 		t.Errorf("viewer: got %d, want 404", w.Code)
 	}
-	createUser(t, h, `{"username":"stranger-l","password":"password9","roles":{}}`)
-	stranger := login(t, h, "stranger-l", "password9")
+	createUser(t, h, `{"username":"stranger-l","password":"passphrase9","roles":{}}`)
+	stranger := login(t, h, "stranger-l", "passphrase9")
 	if w := jsonReq(t, h, "GET", path, "", stranger); w.Code != http.StatusNotFound {
 		t.Errorf("no access to clips: got %d, want 404", w.Code)
 	}
-	createUser(t, h, `{"username":"libadmin-l","password":"password9","roles":{"clips":"admin"}}`)
-	libAdmin := login(t, h, "libadmin-l", "password9")
+	createUser(t, h, `{"username":"libadmin-l","password":"passphrase9","roles":{"clips":"admin"}}`)
+	libAdmin := login(t, h, "libadmin-l", "passphrase9")
 	if w := jsonReq(t, h, "GET", path, "", libAdmin); w.Code != http.StatusOK || w.Body.String() != "secret/path.mp4" {
 		t.Errorf("library admin: %d %q", w.Code, w.Body)
 	}
 
-	createUser(t, h, `{"username":"boss-l","password":"password1","admin":true}`)
-	boss := login(t, h, "boss-l", "password1")
-	viewerID := createUser(t, h, `{"username":"viewer-l2","password":"password1","roles":{"clips":"admin"}}`)
+	createUser(t, h, `{"username":"boss-l","password":"passphrase1","admin":true}`)
+	boss := login(t, h, "boss-l", "passphrase1")
+	viewerID := createUser(t, h, `{"username":"viewer-l2","password":"passphrase1","roles":{"clips":"admin"}}`)
 	if w := jsonReq(t, h, "POST", "/api/users/"+viewerID+"/impersonate", "", boss); w.Code != http.StatusOK {
 		t.Fatalf("impersonate: %d %s", w.Code, w.Body)
 	}

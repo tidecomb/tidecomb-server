@@ -61,6 +61,8 @@ web/dist/*
 # later by deleting these two lines.
 /CLAUDE.md
 /.claude/rules/
+# Private maintainer rules (workflow, tracker pointers); never committed.
+/CLAUDE.local.md
 # Per-machine compose overrides (docker compose substitutes from this
 # automatically). Machine-specific by definition, so never committed.
 .env

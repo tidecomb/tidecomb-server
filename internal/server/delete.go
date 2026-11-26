@@ -54,7 +54,7 @@ type deleteResult struct {
 }
 
 // deleteOne is the single destructive act behind all three delete
-// endpoints. It takes the file off disk — into <library>/.mm-trash
+// endpoints. It takes the file off disk — into <library>/.tc-trash
 // mirroring its library-relative path, or unlinked when permanent — and
 // then removes its index row, its collection membership and its recorded
 // diagnostics. dest is the library-relative trash path, empty when the
@@ -190,7 +190,7 @@ func (s *Server) buildDeletePlan(ctx context.Context, id identity, files []db.Fi
 		}
 		// These endpoints operate on indexed files, and the trash is never
 		// indexed, so a record pointing into it is a bug rather than a
-		// request. Refusing also stops .mm-trash/.mm-trash from nesting.
+		// request. Refusing also stops .tc-trash/.tc-trash from nesting.
 		if _, err := trash.Rel(st.lib.Path, abs); errors.Is(err, trash.ErrAlreadyTrashed) {
 			it.Status = delAlreadyTrashed
 			items = append(items, it)

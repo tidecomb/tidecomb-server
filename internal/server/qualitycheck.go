@@ -7,7 +7,7 @@
 //   - The check runs after the commit, against the retired original (in
 //     place) or the untouched source (save-as-new), never before it: a
 //     check held between the remux and the commit would leave the finished
-//     encode in a .mmencode- temp file that remux.TempPrefixes sweeps away
+//     encode in a .tcencode- temp file that remux.TempPrefixes sweeps away
 //     if the server dies mid-check.
 //   - A check never decides the encode's fate. Failed, cancelled or
 //     skipped, it is reported in the summary's quality_check and in the

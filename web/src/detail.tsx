@@ -54,9 +54,9 @@ const TAG_FIELDS: (keyof MediaFile)[] = [
 //
 // It is remembered globally rather than per library — it describes how
 // you like to work through a queue, not a property of the media. Same
-// `mm-` prefix and validate-on-read fallback as the view/grid-size keys.
-export const AUTO_KEY = "mm-autoadvance";
-const DWELL_KEY = "mm-dwell";
+// `tc-` prefix and validate-on-read fallback as the view/grid-size keys.
+export const AUTO_KEY = "tc-autoadvance";
+const DWELL_KEY = "tc-dwell";
 const DWELL_CHOICES = [3, 5, 10, 30];
 const DEFAULT_DWELL = 5;
 // How long the pointer must sit still before fullscreen chrome fades.
@@ -600,9 +600,304 @@ export function FileDetail({
 
   return (
     <div className="detail">
-      <a className="back" href={backHref} onClick={onBack}>
-        ← {backLabel}
-      </a>
+      {/* Pinned to the top of the scrolling .content pane so Back and the
+          actions stay reachable from the Details tab far below the media. */}
+      <div className="detail-sticky">
+        <a className="back" href={backHref} onClick={onBack}>
+          ← {backLabel}
+        </a>
+        <div className="detail-head">
+          <h2>{file.title ?? file.path.split("/").pop()}</h2>
+          {canEdit &&
+            (writable ? (
+              <button className="raw-btn" onClick={() => setShowEdit(true)}>
+                Edit Metadata
+              </button>
+            ) : (
+              <button className="raw-btn" disabled title={disabledEditTitle}>
+                Edit Metadata
+              </button>
+            ))}
+          <button className="raw-btn" onClick={() => setShowAddColl(true)}>
+            Add to Collection
+          </button>
+          {isVideo &&
+            canEdit &&
+            (writable ? (
+              <button
+                className="raw-btn"
+                onClick={() => {
+                  window.location.hash = chaptersHref ?? `#/file/${id}/chapters`;
+                }}
+              >
+                Edit Chapters
+              </button>
+            ) : (
+              <button className="raw-btn" disabled title={disabledEditTitle}>
+                Edit Chapters
+              </button>
+            ))}
+          {isVideo &&
+            canEdit &&
+            (writable ? (
+              <button
+                className="raw-btn"
+                onClick={() => {
+                  window.location.hash = thumbnailHref ?? `#/file/${id}/thumbnail`;
+                }}
+              >
+                Pick Thumbnail
+              </button>
+            ) : (
+              <button className="raw-btn" disabled title={disabledEditTitle}>
+                Pick Thumbnail
+              </button>
+            ))}
+          {isVideo &&
+            canEdit &&
+            (writable ? (
+              <button
+                className="raw-btn"
+                onClick={() => {
+                  window.location.hash = cutHref ?? `#/file/${id}/cut`;
+                }}
+              >
+                Cut Video
+              </button>
+            ) : (
+              <button className="raw-btn" disabled title={disabledEditTitle}>
+                Cut Video
+              </button>
+            ))}
+          <MenuButton label="More actions">
+            {(close) => (
+              <>
+                <MenuItem
+                  label="Download"
+                  disabled={!mounted}
+                  description={!mounted ? disabledEditTitle : undefined}
+                  onClick={() => {
+                    close();
+                    // The server marks the response as an attachment, so this
+                    // downloads the raw file rather than navigating the page.
+                    window.location.href = api.downloadURL(id);
+                  }}
+                />
+                {isPhoto && isHeic && (
+                  <MenuItem
+                    label="Download JPG"
+                    disabled={!mounted}
+                    description={!mounted ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      window.location.href = api.jpegURL(id);
+                    }}
+                  />
+                )}
+                {hasSubtitles && (
+                  <MenuItem
+                    label="Download Subtitles"
+                    disabled={!mounted}
+                    description={!mounted ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      // v1: the default track only (server prefers the one
+                      // it wrote, else the first one), as VTT. No per-track
+                      // submenu yet for a file with more than one — narrow
+                      // on purpose, revisit if that turns out to matter.
+                      window.location.href = api.subtitlesURL(id, undefined, "vtt", true);
+                    }}
+                  />
+                )}
+                {isVideo && canEdit && hasSubtitles && (
+                  <MenuItem
+                    label="Edit Subtitles"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      window.location.hash = subtitlesHref ?? `#/file/${id}/subtitles`;
+                    }}
+                  />
+                )}
+                {canEdit && (
+                  <MenuItem
+                    label="Rename"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowRename(true);
+                    }}
+                  />
+                )}
+                {canEdit && moveTargets.length > 0 && (
+                  <MenuItem
+                    label="Move to folder…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowMove(true);
+                    }}
+                  />
+                )}
+                {canEdit && libHasStructure && (
+                  <MenuItem
+                    label="Organize…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowOrganize(true);
+                    }}
+                  />
+                )}
+                {/* Converting re-encodes the photo and retires the original
+                    into the trash, so it takes the byte-touching gate
+                    (writable AND mounted), not just the editor's. */}
+                {canEdit &&
+                  convertTargets.map((f) => (
+                    <MenuItem
+                      key={f}
+                      label={`Convert to ${FORMAT_LABELS[f]}…`}
+                      disabled={!(writable && mounted)}
+                      description={!(writable && mounted) ? disabledEditTitle : undefined}
+                      onClick={() => {
+                        close();
+                        setConvertTo(f);
+                      }}
+                    />
+                  ))}
+                {/* .mov cannot carry an embedded thumbnail cover at all —
+                    ffmpeg's "mov" muxer flavor silently drops it — so
+                    converting to .mp4 first is the only way a .mov file
+                    ever gets a picked thumbnail; an .mkv usually holds an
+                    .mp4's own streams in another wrapper. Video/audio
+                    stream-copied, never re-encoded (convert.LosslessSource
+                    on the server); the byte-touching gate (writable AND
+                    mounted), same as the photo Convert action above. */}
+                {canEdit && isVideo && /\.(mov|mkv)$/i.test(file.path) && (
+                  <MenuItem
+                    label="Convert to MP4…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowMovConvert(true);
+                    }}
+                  />
+                )}
+                {/* Re-encodes the video's picture to h265 against a stored
+                    profile (video cutter item stage 5), so it takes the same
+                    byte-touching gate as Convert to MP4 above, plus a video
+                    file — an encoding profile has no meaning for audio or
+                    photos. Any video container is accepted (non-MP4 ones
+                    land as .mp4); embedded cover art still shows the
+                    action, and the pass names the reason per file rather
+                    than the client trying to duplicate the check (same
+                    posture as Transcribe below). */}
+                {canEdit && isVideo && (
+                  <MenuItem
+                    label="Encode…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowEncodeApply(true);
+                    }}
+                  />
+                )}
+                {canEdit && (
+                  <MenuItem
+                    label="Refresh metadata from file…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowRefresh(true);
+                    }}
+                  />
+                )}
+                {canEdit && (
+                  <MenuItem
+                    label="Validate (check for damage)…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowValidate(true);
+                    }}
+                  />
+                )}
+                {/* Fixes known structural problems (docs/user/repair.md) on a
+                    copy that replaces the file — never a re-encode. The dialog
+                    checks the file live, so it also answers "is anything
+                    wrong?" for a file Validate never flagged. */}
+                {canEdit && (isVideo || isAudio) && (
+                  <MenuItem
+                    label="Repair file…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowRepair(true);
+                    }}
+                  />
+                )}
+                {/* Writes the tags the index still holds back into the file —
+                    for a file replaced by one another app stripped. The
+                    confirm says when it is useful: only before anything
+                    re-reads the file. The result is one synchronous request,
+                    shown in its own modal the moment OK is clicked. */}
+                {canEdit && (
+                  <MenuItem
+                    label="Set file metadata from database…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      if (!window.confirm(RESTORE_META_CONFIRM)) return;
+                      setRestoreMeta({ running: true });
+                      api
+                        .restoreMetadata(id)
+                        .then((result) => setRestoreMeta({ result }))
+                        .catch((e) => setRestoreMeta({ error: String(e.message ?? e) }));
+                    }}
+                  />
+                )}
+                {/* Whisper writes a mov_text track, which only an MP4-family
+                    container can hold — the same set kind derives video/audio
+                    from. A photo has no audio track, so it never offers this.
+                    An unsupported container (.avi, .mkv, …) still shows the
+                    action; the server names the remedy in its refusal rather
+                    than the client trying to duplicate that check. */}
+                {canEdit && (isVideo || isAudio) && (
+                  <MenuItem
+                    label="Transcribe speech to text…"
+                    disabled={!(writable && mounted)}
+                    description={!(writable && mounted) ? disabledEditTitle : undefined}
+                    onClick={() => {
+                      close();
+                      setShowTranscribe(true);
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </MenuButton>
+          {canEdit &&
+            (writable && mounted ? (
+              <button className="raw-btn danger" onClick={() => setShowDelete(true)}>
+                Delete
+              </button>
+            ) : (
+              <button className="raw-btn danger" disabled title={disabledEditTitle}>
+                Delete
+              </button>
+            ))}
+        </div>
+      </div>
       {!mounted && (
         <div className="warning">
           This library is <b>offline</b> — its source is not mounted. Playback,
@@ -610,297 +905,6 @@ export function FileDetail({
           still shown. Reconnect the source to restore full access.
         </div>
       )}
-      <div className="detail-head">
-        <h2>{file.title ?? file.path.split("/").pop()}</h2>
-        {canEdit &&
-          (writable ? (
-            <button className="raw-btn" onClick={() => setShowEdit(true)}>
-              Edit Metadata
-            </button>
-          ) : (
-            <button className="raw-btn" disabled title={disabledEditTitle}>
-              Edit Metadata
-            </button>
-          ))}
-        <button className="raw-btn" onClick={() => setShowAddColl(true)}>
-          Add to Collection
-        </button>
-        {isVideo &&
-          canEdit &&
-          (writable ? (
-            <button
-              className="raw-btn"
-              onClick={() => {
-                window.location.hash = chaptersHref ?? `#/file/${id}/chapters`;
-              }}
-            >
-              Edit Chapters
-            </button>
-          ) : (
-            <button className="raw-btn" disabled title={disabledEditTitle}>
-              Edit Chapters
-            </button>
-          ))}
-        {isVideo &&
-          canEdit &&
-          (writable ? (
-            <button
-              className="raw-btn"
-              onClick={() => {
-                window.location.hash = thumbnailHref ?? `#/file/${id}/thumbnail`;
-              }}
-            >
-              Pick Thumbnail
-            </button>
-          ) : (
-            <button className="raw-btn" disabled title={disabledEditTitle}>
-              Pick Thumbnail
-            </button>
-          ))}
-        {isVideo &&
-          canEdit &&
-          (writable ? (
-            <button
-              className="raw-btn"
-              onClick={() => {
-                window.location.hash = cutHref ?? `#/file/${id}/cut`;
-              }}
-            >
-              Cut Video
-            </button>
-          ) : (
-            <button className="raw-btn" disabled title={disabledEditTitle}>
-              Cut Video
-            </button>
-          ))}
-        <MenuButton label="More actions">
-          {(close) => (
-            <>
-              <MenuItem
-                label="Download"
-                disabled={!mounted}
-                description={!mounted ? disabledEditTitle : undefined}
-                onClick={() => {
-                  close();
-                  // The server marks the response as an attachment, so this
-                  // downloads the raw file rather than navigating the page.
-                  window.location.href = api.downloadURL(id);
-                }}
-              />
-              {isPhoto && isHeic && (
-                <MenuItem
-                  label="Download JPG"
-                  disabled={!mounted}
-                  description={!mounted ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    window.location.href = api.jpegURL(id);
-                  }}
-                />
-              )}
-              {hasSubtitles && (
-                <MenuItem
-                  label="Download Subtitles"
-                  disabled={!mounted}
-                  description={!mounted ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    // v1: the default track only (server prefers the one
-                    // it wrote, else the first one), as VTT. No per-track
-                    // submenu yet for a file with more than one — narrow
-                    // on purpose, revisit if that turns out to matter.
-                    window.location.href = api.subtitlesURL(id, undefined, "vtt", true);
-                  }}
-                />
-              )}
-              {isVideo && canEdit && hasSubtitles && (
-                <MenuItem
-                  label="Edit Subtitles"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    window.location.hash = subtitlesHref ?? `#/file/${id}/subtitles`;
-                  }}
-                />
-              )}
-              {canEdit && (
-                <MenuItem
-                  label="Rename"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowRename(true);
-                  }}
-                />
-              )}
-              {canEdit && moveTargets.length > 0 && (
-                <MenuItem
-                  label="Move to folder…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowMove(true);
-                  }}
-                />
-              )}
-              {canEdit && libHasStructure && (
-                <MenuItem
-                  label="Organize…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowOrganize(true);
-                  }}
-                />
-              )}
-              {/* Converting re-encodes the photo and retires the original
-                  into the trash, so it takes the byte-touching gate
-                  (writable AND mounted), not just the editor's. */}
-              {canEdit &&
-                convertTargets.map((f) => (
-                  <MenuItem
-                    key={f}
-                    label={`Convert to ${FORMAT_LABELS[f]}…`}
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setConvertTo(f);
-                    }}
-                  />
-                ))}
-              {/* .mov cannot carry an embedded thumbnail cover at all —
-                  ffmpeg's "mov" muxer flavor silently drops it — so
-                  converting to .mp4 first is the only way a .mov file
-                  ever gets a picked thumbnail; an .mkv usually holds an
-                  .mp4's own streams in another wrapper. Video/audio
-                  stream-copied, never re-encoded (convert.LosslessSource
-                  on the server); the byte-touching gate (writable AND
-                  mounted), same as the photo Convert action above. */}
-              {canEdit && isVideo && /\.(mov|mkv)$/i.test(file.path) && (
-                <MenuItem
-                  label="Convert to MP4…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowMovConvert(true);
-                  }}
-                />
-              )}
-              {/* Re-encodes the video's picture to h265 against a stored
-                  profile (video cutter item stage 5), so it takes the same
-                  byte-touching gate as Convert to MP4 above, plus a video
-                  file — an encoding profile has no meaning for audio or
-                  photos. Any video container is accepted (non-MP4 ones
-                  land as .mp4); embedded cover art still shows the
-                  action, and the pass names the reason per file rather
-                  than the client trying to duplicate the check (same
-                  posture as Transcribe below). */}
-              {canEdit && isVideo && (
-                <MenuItem
-                  label="Encode…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowEncodeApply(true);
-                  }}
-                />
-              )}
-              {canEdit && (
-                <MenuItem
-                  label="Refresh metadata from file…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowRefresh(true);
-                  }}
-                />
-              )}
-              {canEdit && (
-                <MenuItem
-                  label="Validate (check for damage)…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowValidate(true);
-                  }}
-                />
-              )}
-              {/* Fixes known structural problems (docs/user/repair.md) on a
-                  copy that replaces the file — never a re-encode. The dialog
-                  checks the file live, so it also answers "is anything
-                  wrong?" for a file Validate never flagged. */}
-              {canEdit && (isVideo || isAudio) && (
-                <MenuItem
-                  label="Repair file…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowRepair(true);
-                  }}
-                />
-              )}
-              {/* Writes the tags the index still holds back into the file —
-                  for a file replaced by one another app stripped. The
-                  confirm says when it is useful: only before anything
-                  re-reads the file. The result is one synchronous request,
-                  shown in its own modal the moment OK is clicked. */}
-              {canEdit && (
-                <MenuItem
-                  label="Set file metadata from database…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    if (!window.confirm(RESTORE_META_CONFIRM)) return;
-                    setRestoreMeta({ running: true });
-                    api
-                      .restoreMetadata(id)
-                      .then((result) => setRestoreMeta({ result }))
-                      .catch((e) => setRestoreMeta({ error: String(e.message ?? e) }));
-                  }}
-                />
-              )}
-              {/* Whisper writes a mov_text track, which only an MP4-family
-                  container can hold — the same set kind derives video/audio
-                  from. A photo has no audio track, so it never offers this.
-                  An unsupported container (.avi, .mkv, …) still shows the
-                  action; the server names the remedy in its refusal rather
-                  than the client trying to duplicate that check. */}
-              {canEdit && (isVideo || isAudio) && (
-                <MenuItem
-                  label="Transcribe speech to text…"
-                  disabled={!(writable && mounted)}
-                  description={!(writable && mounted) ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    setShowTranscribe(true);
-                  }}
-                />
-              )}
-            </>
-          )}
-        </MenuButton>
-        {canEdit &&
-          (writable && mounted ? (
-            <button className="raw-btn danger" onClick={() => setShowDelete(true)}>
-              Delete
-            </button>
-          ) : (
-            <button className="raw-btn danger" disabled title={disabledEditTitle}>
-              Delete
-            </button>
-          ))}
-      </div>
       {showDelete && (
         <DeleteModal
           selector={{ ids: [id] }}

@@ -49,8 +49,15 @@ import (
 //
 // ⚠️ Changing this string orphans every track already written: an existing
 // transcript would start reading as a foreign one, and re-transcribing
-// would refuse rather than replace. It is effectively permanent.
-const HandlerName = "media-manager transcript"
+// would refuse rather than replace. It changed once, in the rename
+// (TC-0181), and the maintainer's existing tracks were re-saved under it.
+// Recognise ownership through IsOurs.
+const HandlerName = "Tidecomb transcript"
+
+// IsOurs reports whether a track's handler name marks it as written here.
+func IsOurs(handler string) bool {
+	return handler == HandlerName
+}
 
 // UnknownLanguage is mov's code for "not stated". It is what an
 // unrecognised or absent language becomes, and it is also what ffmpeg
@@ -421,7 +428,7 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 		return fmt.Errorf("%w: %d (file has %d subtitle track(s))", ErrTrackNotFound, track, len(tech.Subtitles))
 	}
 	existing := tech.Subtitles[track]
-	if existing.Handler != HandlerName && !opt.AllowForeign {
+	if !IsOurs(existing.Handler) && !opt.AllowForeign {
 		return fmt.Errorf("%w (track %d, %s)", ErrForeignSubtitles, track, existing.Codec)
 	}
 
@@ -537,7 +544,7 @@ func inspect(path string) (ours bool, err error) {
 		return false, fmt.Errorf("subwrite: inspecting %s: %w", filepath.Base(path), err)
 	}
 	for _, s := range tech.Subtitles {
-		if s.Handler != HandlerName {
+		if !IsOurs(s.Handler) {
 			return false, fmt.Errorf("%w (track %d, %s)", ErrForeignSubtitles, s.Index, s.Codec)
 		}
 		ours = true

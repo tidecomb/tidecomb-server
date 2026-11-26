@@ -31,6 +31,7 @@ const (
 // counts (it discovers its own total as it goes), so it is a label only;
 // the two long passes report done/total via scan.MetaOptions.OnProgress.
 const (
+	phaseQueued  = "queued"  // accepted, waiting for scanGate (another scan is running)
 	phaseWalking = "walking" // file sync: added/updated/moved/purged
 )
 
@@ -60,7 +61,11 @@ type scanHistorySummary struct {
 }
 
 // scanner tracks the current or most recent scan of each library. One scan
-// per library at a time; different libraries may scan concurrently.
+// per library at a time. Different libraries' scans are all registered at
+// once but run one at a time through scanGate; a scan waiting there is
+// already "running" (phase queued), so every guard that asks
+// scans.running(id) treats its library as busy from the moment it is
+// accepted.
 type scanner struct {
 	mu     sync.Mutex
 	jobs   map[string]*scanJob
@@ -142,7 +147,7 @@ func (m *scanner) snapshot() []jobView {
 // view is this job in the shared job-queue shape — snapshot's copy of a
 // running scan, and the base of its history row once it finishes.
 func (j *scanJob) view(lib string) jobView {
-	return jobView{
+	v := jobView{
 		ID:        "scan:" + lib,
 		Kind:      "scan",
 		Title:     "Library scan",
@@ -153,6 +158,13 @@ func (j *scanJob) view(lib string) jobView {
 		Percent:   percentOf(int64(j.Done), int64(j.Total)),
 		StartedAt: j.StartedAt,
 	}
+	// Only "queued" crosses into the shared shape. The scan's other phases
+	// are its own vocabulary, and jobView.Phase values carry meaning to
+	// clients (similar's "scanning" is an indeterminate bar).
+	if j.Phase == phaseQueued {
+		v.Phase = phaseQueued
+	}
+	return v
 }
 
 // setPhase records which pass the job is in, resetting the counters (the
@@ -221,8 +233,25 @@ func (m *scanner) finish(library string, res *scanResult, err error) {
 //
 // The HTTP handler calls this on its own goroutine; the scheduler calls it
 // inline, which is what serializes background maintenance.
+//
+// Every scan, whoever started it, waits its turn at scanGate first, so
+// library scans run one at a time server-wide (TC-0184). Each one's metadata
+// phase runs scanJobs extractors, usually against the same drive, and the
+// per-library Scan buttons sit side by side and invite several clicks; side
+// by side the scans only contend for the disk and the database's one writer.
+// The gate covers the whole scan, walk and metadata alike, because the
+// metadata phase is the heavy part.
 func (s *Server) run(ctx context.Context, lib config.Library, mode scan.SelectMode) error {
 	id := lib.ID
+	s.scans.setPhase(id, phaseQueued)
+	if err := s.scanGate.acquire(ctx); err != nil {
+		// Shut down before its turn came: nothing was walked, and there is
+		// nothing to report about the library itself.
+		s.scans.finish(id, nil, err)
+		return err
+	}
+	defer s.scanGate.release()
+
 	out := &scanResult{}
 	// Measured around the whole pass, walk and metadata phase alike, because
 	// that is the number an operator compares against the window they gave it.
@@ -290,4 +319,62 @@ func (s *Server) run(ctx context.Context, lib config.Library, mode scan.SelectMo
 	s.metrics.ScanIncomplete(id, out.MetaIncomplete)
 	s.scans.finish(id, out, nil)
 	return nil
+}
+
+// scanGate lets one library scan run at a time, server-wide, in the order
+// they arrived. Strict FIFO rather than a sync.Mutex (which promises no
+// order), so scans start in the order the Scan buttons were clicked.
+//
+// The waiters are pending work held only in memory: a restart forgets them,
+// as it forgets every live job, and a library left waiting is simply not
+// scanned (the scan pipeline converges on the next run).
+type scanGate struct {
+	mu      sync.Mutex
+	busy    bool
+	waiters []chan struct{}
+}
+
+// acquire blocks until it is this caller's turn, or ctx ends first.
+func (g *scanGate) acquire(ctx context.Context) error {
+	g.mu.Lock()
+	if !g.busy {
+		g.busy = true
+		g.mu.Unlock()
+		return nil
+	}
+	turn := make(chan struct{})
+	g.waiters = append(g.waiters, turn)
+	g.mu.Unlock()
+
+	select {
+	case <-turn:
+		return nil
+	case <-ctx.Done():
+	}
+	g.mu.Lock()
+	for i, w := range g.waiters {
+		if w == turn {
+			g.waiters = append(g.waiters[:i], g.waiters[i+1:]...)
+			g.mu.Unlock()
+			return ctx.Err()
+		}
+	}
+	g.mu.Unlock()
+	// release handed us the turn as ctx ended: pass it on rather than
+	// leaving the gate held by nobody.
+	g.release()
+	return ctx.Err()
+}
+
+// release ends the current turn, handing it to the next waiter if any.
+func (g *scanGate) release() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.waiters) == 0 {
+		g.busy = false
+		return
+	}
+	next := g.waiters[0]
+	g.waiters = g.waiters[1:]
+	close(next)
 }

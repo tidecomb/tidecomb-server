@@ -12,10 +12,10 @@ import (
 // product builds its work file under. Centralized here because the sweeper
 // has to recognize all of them and Run only creates three: `.chapmeta-` is
 // written directly by internal/chapterwrite (the ffmpeg metadata input for
-// a chapter edit) and `.mmtag-` by internal/tagwrite (the copy a resizing
-// tag write is applied to), neither through Run. `.mmcut-` is written
+// a chapter edit) and `.tctag-` by internal/tagwrite (the copy a resizing
+// tag write is applied to), neither through Run. `.tccut-` is written
 // twice over by the video cutter's write path: once as Run's own
-// ffmpeg-output temp (internal/videocut.Write's Prefix "mmcut"), and again
+// ffmpeg-output temp (internal/videocut.Write's Prefix "tccut"), and again
 // as the hidden scratch file internal/scan.CutFile renames the finished
 // cut onto the original's exact path from — either one left behind by a
 // crash mid-cut is still swept.
@@ -23,24 +23,24 @@ import (
 // A new prefix belongs in this list. One that is missing is not a small
 // leak: the same leading dot that keeps a temp out of the index also keeps
 // it out of a file manager's default view, so nothing will ever surface it.
-// `.mmtag-` is the case in point — it arrived with the protected tag write
+// `.tctag-` is the case in point — it arrived with the protected tag write
 // on 2026-08-15, was not registered here, and its temps are the size of the
 // media file they copy. `.movconvert-` (internal/scan/movconvert.go's own
-// Prefix) turned out to be the same bug, found while adding `.mmcut-`: it
+// Prefix) turned out to be the same bug, found while adding `.tccut-`: it
 // shipped with the mov-convert action and was never added here either.
-// `.mmencode-` (video cutter item stage 5) is `.mmcut-`'s own dual use
+// `.tcencode-` (video cutter item stage 5) is `.tccut-`'s own dual use
 // again, one layer up the stack: internal/scan.ApplyProfileFile's Run
 // output temp and the hidden scratch name it renames the finished encode
-// onto the original's path from. `.mmsmartcut-` (stage 7, smart cut) is
+// onto the original's path from. `.tcsmartcut-` (stage 7, smart cut) is
 // wider still: internal/smartcut.Write creates several of these per cut
 // (head/middle/tail MPEG-TS segments, a concat list, the joined TS) as
 // flat files beside the source — never inside a dot-prefixed
 // subdirectory, which this sweep would skip whole and never clean — plus
 // Run's own output temp and the hidden scratch rename, exactly like
-// `.mmcut-`/`.mmencode-` above.
+// `.tccut-`/`.tcencode-` above.
 //
 // `.subout-`, `.subedit-` and `.thumbembed-` (job-queue item stage 1,
-// 2026-09-13) are the fourth recurrence of the exact `.mmtag-`/
+// 2026-09-13) are the fourth recurrence of the exact `.tctag-`/
 // `.movconvert-` bug above, caught while planning that item rather than by
 // this list catching itself: internal/subwrite.Write (writing a new
 // transcript track), internal/subwrite.WriteTrack (editing an existing
@@ -48,18 +48,18 @@ import (
 // Run with no Dst — an in-place rewrite — so `Spec.dst()` returns Src and
 // their temps land beside the library file being edited rather than in
 // scratch space. Each is Run's own output temp only; none of the three has
-// a second hidden-scratch-rename half the way `.mmcut-`/`.mmencode-`/
-// `.mmsmartcut-` do.
+// a second hidden-scratch-rename half the way `.tccut-`/`.tcencode-`/
+// `.tcsmartcut-` do.
 //
 // `.subdel-` (subtitle track delete, subwrite.DeleteTrack) is the same
 // no-Dst in-place shape as `.subedit-` — caught by
 // TestTempPrefixesCoverEveryDstlessSpecLiteral rather than by this list
 // missing it silently, which is the whole point of that test.
 var TempPrefixes = []string{
-	".convert-", ".chapout-", ".tagnorm-", ".chapmeta-", ".mmtag-",
-	".movconvert-", ".mmcut-", ".mmencode-", ".mmsmartcut-",
+	".convert-", ".chapout-", ".tagnorm-", ".chapmeta-", ".tctag-",
+	".movconvert-", ".tccut-", ".tcencode-", ".tcsmartcut-",
 	".subout-", ".subedit-", ".subdel-", ".thumbembed-",
-	".mmrepair-", // internal/server/repair.go's work copy, not via Run
+	".tcrepair-", // internal/server/repair.go's work copy, not via Run
 }
 
 // MinOrphanAge is the default age below which a temp is assumed live.
@@ -121,7 +121,7 @@ func SweepOrphans(root string, olderThan time.Duration) (SweepResult, error) {
 		if entry.IsDir() {
 			// Same rule as the scan walk: never descend into a dot
 			// directory. That is what keeps the sweep out of the
-			// library's own .mm-trash, whose contents are files a user
+			// library's own .tc-trash, whose contents are files a user
 			// deliberately kept, not debris.
 			if strings.HasPrefix(name, ".") && path != root {
 				return filepath.SkipDir

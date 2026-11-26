@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# Verify that a built Tidecomb.app is genuinely self-contained.
+# Verify that a built Tidecomb Server.app is genuinely self-contained.
 #
 # The failure mode this exists to catch: the bundle works perfectly on the
 # build machine because Homebrew is installed, and breaks on every other Mac.
 # A valid code signature does NOT imply that — the 2026-08-06 build signed
 # cleanly while libheif could not load libde265 at all.
 #
-# Usage: ./packaging/macos/verify-bundle.sh [path/to/Tidecomb.app]
+# Usage: ./packaging/macos/verify-bundle.sh [path/to/Tidecomb Server.app]
 
 set -uo pipefail
 
-APP="${1:-dist/macos/Tidecomb.app}"
+APP="${1:-dist/macos/Tidecomb Server.app}"
 [ -d "$APP" ] || { echo "no such app bundle: $APP" >&2; exit 1; }
 APP="$(cd "$APP" && pwd)"
 HELPERS="$APP/Contents/Helpers"
@@ -101,13 +101,13 @@ elif ! env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" \
     bad "cannot round-trip a tag: bundled ffmpeg could not synthesize a test file"
 else
     env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" kid3-cli \
-        -c 'set title "mm-selftest"' -c 'set rating 80' -c save \
+        -c 'set title "tc-selftest"' -c 'set rating 80' -c save \
         "$TMP/probe.m4a" </dev/null >/dev/null 2>&1
     back="$(env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" kid3-cli \
         -c get "$TMP/probe.m4a" </dev/null 2>&1)"
     hint="no metadata plugin in Helpers/kid3/PlugIns?"
     roundtrip=1
-    case "$back" in *mm-selftest*) ;;
+    case "$back" in *tc-selftest*) ;;
         *) bad "kid3-cli wrote no title back ($hint)"; roundtrip=0 ;;
     esac
     # The 'rate' atom is what carries stars, and it is written by a different
@@ -158,6 +158,18 @@ if codesign --verify --deep --strict "$APP" 2>/dev/null; then
 else
     bad "code signature invalid"
 fi
+if [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then
+    pass "app icon present"
+else
+    bad "Contents/Resources/AppIcon.icns is missing (the app would show a generic icon)"
+fi
+for f in StatusIconTemplate.png "StatusIconTemplate@2x.png"; do
+    if [ -f "$APP/Contents/Resources/$f" ]; then
+        pass "menu-bar glyph $f present"
+    else
+        bad "Contents/Resources/$f is missing (the menu bar would fall back to a system symbol)"
+    fi
+done
 for key in CFBundleShortVersionString CFBundleVersion; do
     v="$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist" 2>/dev/null)"
     case "$v" in

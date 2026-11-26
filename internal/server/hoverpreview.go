@@ -47,7 +47,8 @@ func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if !lib.HoverPreviewEnabled() || fileKind(rec, lib) != config.MediaTypeVideo || rec.Duration == nil {
+	if !lib.HoverPreviewEnabled() || fileKind(rec, lib) != config.MediaTypeVideo || rec.Duration == nil ||
+		noVideoStream(rec) {
 		jsonError(w, http.StatusNotFound, "no hover-preview frame for this file")
 		return
 	}
@@ -94,6 +95,12 @@ func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), hoverRenderTimeout)
 		defer cancel()
 		if err := renderHoverFrame(ctx, abs, cache, t, maxEdge); err != nil {
+			// The client left (the pointer moved to another tile, which
+			// cancels its unfinished frames): nothing failed and nobody is
+			// listening. Only a render that broke on its own is an error.
+			if r.Context().Err() != nil {
+				return
+			}
 			s.internalError(w, fmt.Errorf("hover preview for %s: %w", rec.Path, err))
 			return
 		}

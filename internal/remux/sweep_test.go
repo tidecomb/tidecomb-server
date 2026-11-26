@@ -94,9 +94,9 @@ func TestSweepOrphans(t *testing.T) {
 // trashed name could coincidentally match a temp prefix.
 func TestSweepOrphansSkipsDotDirectories(t *testing.T) {
 	root := t.TempDir()
-	trashed := filepath.Join(root, ".mm-trash", "Album", ".convert-old.mp4")
+	trashed := filepath.Join(root, ".tc-trash", "Album", ".convert-old.mp4")
 	write(t, trashed, 100*24*time.Hour)
-	alsoTrashed := filepath.Join(root, ".mm-trash", "song.m4a")
+	alsoTrashed := filepath.Join(root, ".tc-trash", "song.m4a")
 	write(t, alsoTrashed, 100*24*time.Hour)
 
 	res, err := SweepOrphans(root, 24*time.Hour)
@@ -107,7 +107,7 @@ func TestSweepOrphansSkipsDotDirectories(t *testing.T) {
 		t.Errorf("removed %d entries from inside a dot directory, want 0", res.Removed)
 	}
 	if !exists(trashed) || !exists(alsoTrashed) {
-		t.Error("the sweep descended into .mm-trash")
+		t.Error("the sweep descended into .tc-trash")
 	}
 }
 
@@ -118,7 +118,7 @@ func TestSweepOrphansSkipsDotDirectories(t *testing.T) {
 // cannot silently start eating uploads.
 func TestSweepOrphansSkipsUploadStaging(t *testing.T) {
 	root := t.TempDir()
-	staged := filepath.Join(root, ".mm-staging", "0123456789abcdef01234567.mp4")
+	staged := filepath.Join(root, ".tc-staging", "0123456789abcdef01234567.mp4")
 	write(t, staged, 100*24*time.Hour)
 
 	res, err := SweepOrphans(root, 24*time.Hour)
@@ -129,7 +129,7 @@ func TestSweepOrphansSkipsUploadStaging(t *testing.T) {
 		t.Errorf("removed %d staged uploads, want 0", res.Removed)
 	}
 	if !exists(staged) {
-		t.Error("the sweep deleted an in-flight upload from .mm-staging")
+		t.Error("the sweep deleted an in-flight upload from .tc-staging")
 	}
 }
 

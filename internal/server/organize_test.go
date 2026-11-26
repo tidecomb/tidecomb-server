@@ -231,8 +231,8 @@ func TestOrganizeForbidden(t *testing.T) {
 	h, _, libPath, ids := organizeServer(t)
 
 	// A viewer-only user on the library (created via the admin API).
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"music":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"music":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 
 	body := `{"selector":{"ids":["` + ids["hello"] + `"]}}`
 	w := jsonReq(t, h, "POST", "/api/files/organize", body, cookie)

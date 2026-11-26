@@ -22,9 +22,9 @@ type ExtractOptions struct {
 	// NameRel is the library-relative path that path-derived metadata is
 	// taken from, for a file that is not yet where it belongs. Ingest
 	// passes the client's declared filename: the bytes are read out of
-	// .mm-staging under a session id, and a photo's album (its parent
+	// .tc-staging under a session id, and a photo's album (its parent
 	// directory) or an untagged track's title (its filename) taken from
-	// there would be recorded as ".mm-staging" and a hex session id.
+	// there would be recorded as ".tc-staging" and a hex session id.
 	//
 	// Empty means "wherever the file actually is", which is what a scan
 	// wants.

@@ -188,6 +188,13 @@ type fallbacks struct {
 	// same machine, and a deployment that said "one at a time" meant that
 	// literally, not "one live viewer, plus as many downloads as ask".
 	oneShot int
+	// oneShotCopy is oneShot's counterpart for the cheap class: one-shot
+	// runs that do no video re-encode — a remux-only ?transcode=video
+	// download and a ?max_bitrate= audio download (media.go). They draw
+	// from the remux allowance (maxEncode*copySessionMultiple) beside live
+	// copy sessions, never from the encode slots, so a phone syncing music
+	// cannot keep a viewer's video from starting (TC-0183).
+	oneShotCopy int
 	// sweeping guards against starting more than one expiry goroutine. The
 	// sweep starts with the first session rather than at boot, so a server
 	// nobody ever asks for a fallback runs no extra goroutine.
@@ -231,6 +238,7 @@ func (f *fallbacks) room(encodes bool) bool {
 		}
 	}
 	enc += f.oneShot
+	cp += f.oneShotCopy
 	if encodes {
 		return enc < f.maxEncode
 	}
@@ -256,6 +264,25 @@ func (f *fallbacks) releaseEncode() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.oneShot--
+}
+
+// acquireCopy reserves one remux-allowance slot for a one-shot job that
+// re-encodes no video (oneShotCopy). Pairs with releaseCopy exactly as
+// acquireEncode pairs with releaseEncode.
+func (f *fallbacks) acquireCopy() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.room(false) {
+		return false
+	}
+	f.oneShotCopy++
+	return true
+}
+
+func (f *fallbacks) releaseCopy() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.oneShotCopy--
 }
 
 // has reports whether key already has a live session, so the work that
@@ -315,6 +342,7 @@ func (f *fallbacks) counts() (encoding, copying int) {
 		}
 	}
 	encoding += f.oneShot
+	copying += f.oneShotCopy
 	return encoding, copying
 }
 

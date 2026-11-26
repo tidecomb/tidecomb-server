@@ -117,8 +117,10 @@ export interface ScanStatus {
   library: string;
   mode: ScanMode;
   state: "running" | "idle";
-  // phase names the current pass ("walking" | "verify" | "metadata");
-  // done/total are only meaningful for the last two.
+  // phase names the current pass ("queued" | "walking" | "verify" |
+  // "metadata"); done/total are only meaningful for the last two. "queued"
+  // means accepted but waiting: the server runs one library scan at a time
+  // (TC-0184), and a queued scan already counts as running.
   phase?: string;
   done: number;
   total: number;
@@ -460,6 +462,27 @@ export interface MediaFile {
   track?: number;
   chapters?: Chapter[];
   subtitles?: SubtitleTrack[];
+  // has_cover is set (only ever true) on an audio file with embedded
+  // artwork, the only cover art an audio file has. Absent means none, so
+  // a client need not ask /thumb for it and get a 404.
+  has_cover?: boolean;
+  // cover_stream is set on a video file with an embedded cover picture
+  // (the stream index the server renders its poster from).
+  cover_stream?: number;
+}
+
+// noVideoStream: a video-kind file the scan found no video stream in (an
+// audio-only .mkv, say). Only once scanned (duration known): a file still
+// pending has no codec recorded yet either. The server answers 404 for its
+// hover frames, and for its poster unless it has a cover picture
+// (hasNoPicture), so the dashboard does not ask.
+export function noVideoStream(f: MediaFile): boolean {
+  return f.type === "video" && f.duration !== undefined && !f.video_codec;
+}
+
+export function hasNoPicture(f: MediaFile): boolean {
+  if (f.type === "audio") return !f.has_cover;
+  return noVideoStream(f) && f.cover_stream === undefined;
 }
 
 export interface SearchParams {
@@ -1280,8 +1303,16 @@ function post<T>(url: string, body: unknown, method = "POST"): Promise<T> {
 // machine actually wants.
 export type TranscodeMode = "full" | "copy" | "off";
 
-// Settings are server-wide preferences, readable by anyone signed in and
-// writable only by a global admin.
+// PasswordPolicy is the server's password policy, weakest first: minimum
+// 8, 12 and 14 characters; every one refuses common passwords and the
+// username.
+export type PasswordPolicy = "home" | "standard" | "exposed";
+
+// Settings are server-wide preferences, writable only by a global admin.
+// Anyone signed in reads them, but the operational fields (announce_*,
+// transcode, hover_cache_max_bytes, and the log/metrics fields this type does
+// not model) are sent to a global admin only and are absent otherwise, hence
+// optional here; only the admin Server page reads them.
 export type Settings = {
   // always_copy_tag_writes routes every tag write through a copy, rather than
   // only the writes that would resize the file. Protection against a torn
@@ -1298,15 +1329,15 @@ export type Settings = {
   // which is what announce_external is
   // for: true there, so the UI can tell "nothing advertises this server"
   // apart from "something else does, outside this setting entirely".
-  announce_enabled: boolean;
-  announce_available: boolean;
-  announce_external: boolean;
+  announce_enabled?: boolean;
+  announce_available?: boolean;
+  announce_external?: boolean;
   // announce_active is whether this server's own responder is actually
   // running right now, distinct from announce_enabled && announce_available
   // (which only say it is permitted to). discovery.Advertise can still fail
   // — a firewall, or another process already holding UDP 5353 — and
   // announce_error carries that failure's message when it does.
-  announce_active: boolean;
+  announce_active?: boolean;
   announce_error?: string;
   // backfill_date_from_mtime has the scan write a date tag derived from a
   // file's own modification time into any file it extracts that has none.
@@ -1325,7 +1356,7 @@ export type Settings = {
   // operator's narrowing, and `stored` is their own choice — empty when
   // they have not narrowed anything, so the UI can say "following the
   // flag" rather than pretending they picked the flag's value.
-  transcode: {
+  transcode?: {
     mode: TranscodeMode;
     available: TranscodeMode;
     stored: TranscodeMode | "";
@@ -1356,7 +1387,7 @@ export type Settings = {
   // and by the weekly cache-eviction job alike. How much of it is actually
   // in use is reported separately, at ServerInfo.hover_cache — this is the
   // preference, that is the measurement.
-  hover_cache_max_bytes: number;
+  hover_cache_max_bytes?: number;
   // default_encoding_profile is the id of the encoding profile (see
   // EncodingProfile below) a bulk-apply action pre-selects, empty when
   // none is set. The profiles themselves live at GET /api/encoding-profiles,
@@ -1366,6 +1397,17 @@ export type Settings = {
   // jobs at all, and for how many days (1–365).
   job_history_enabled: boolean;
   job_history_days: number;
+  // password_policy is the policy in force (the stricter of the server's
+  // --password-policy floor and the admin's choice) and password_min_length
+  // its minimum, for the hint on any form that sets a password. Sent to
+  // every signed-in user.
+  password_policy: PasswordPolicy;
+  password_min_length: number;
+  // Admin only: the flag's floor, the admin's stored choice ("" = following
+  // the flag), and whether the server listens beyond loopback (the hint).
+  password_policy_floor?: PasswordPolicy;
+  password_policy_stored?: PasswordPolicy | "";
+  network_reachable?: boolean;
 };
 
 // EncodingProfile is a server-level, named recipe for re-encoding a video:
@@ -1494,6 +1536,12 @@ export interface EncodeApplyJob {
   phase?: "encoding" | "quality_check";
 }
 
+// VersionInfo is GET /api/version, trimmed to what the dashboard uses.
+export type VersionInfo = {
+  license: string;
+  source_url: string;
+};
+
 // ServerInfo is the Settings > Server view: what an operator needs to answer
 // "is this server healthy" and "why did that not work". Admin-only.
 export type HelperStatus = {
@@ -1527,7 +1575,7 @@ export type StorageStatus = {
   // When the trash was last measured. Absent means never, so the
   // figures should not be presented as current.
   trash_measured?: number;
-  // Same "last measured" story as trash, but for .mm-staging (upload_sweep)
+  // Same "last measured" story as trash, but for .tc-staging (upload_sweep)
   // and resting remux temps (temp_sweep) — both measured by temp_sweep.
   staging_files: number;
   staging_bytes: number;
@@ -1617,7 +1665,8 @@ export type Job = {
   // Set only by encode: "quality_check" while its vidqc check runs, when
   // done is held back and percent is 0 — show indeterminate progress.
   // "scanning" for a similar-media run, which reports no progress at all.
-  phase?: "encoding" | "quality_check" | "scanning";
+  // "queued" for a library scan waiting for another to finish (TC-0184).
+  phase?: "encoding" | "quality_check" | "scanning" | "queued";
 };
 
 // JobHistoryEntry is one finished job, kept for the server's retention
@@ -1753,6 +1802,9 @@ export const api = {
   stopImpersonating: () => post<SessionInfo>("/api/impersonate/stop", {}),
   settings: () => request<Settings>("/api/settings"),
   serverInfo: () => request<ServerInfo>("/api/server-info"),
+  // The unauthenticated handshake; the Settings nav reads license/source_url
+  // from it so every user, not only an admin, is shown where the source is.
+  version: () => request<VersionInfo>("/api/version"),
   // GET /api/jobs, for the Job Queue page's polling — every currently
   // running job across all six registries, filtered to what the caller
   // may see.
@@ -1817,7 +1869,13 @@ export const api = {
   },
   // transcode_mode is a patch-only key: it narrows Settings.transcode, and
   // is not a field of it. "" clears the narrowing and follows the flag.
-  updateSettings: (patch: Partial<Settings> & { transcode_mode?: TranscodeMode | "" }) =>
+  updateSettings: (
+    patch: Omit<Partial<Settings>, "password_policy"> & {
+      transcode_mode?: TranscodeMode | "";
+      // "" stops choosing and follows the --password-policy floor again.
+      password_policy?: PasswordPolicy | "";
+    },
+  ) =>
     post<Settings>("/api/settings", patch, "PATCH"),
   // ---- video encoding profiles ----
   encodingProfiles: () => request<{ profiles: EncodingProfile[] }>("/api/encoding-profiles"),

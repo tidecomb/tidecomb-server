@@ -296,8 +296,8 @@ func TestMoveWrongKind(t *testing.T) {
 
 func TestMoveForbidden(t *testing.T) {
 	h, _, libPath, id := photoLibServer(t)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"photos":"viewer"}}`)
-	cookie := login(t, h, "viewer1", "password1")
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"photos":"viewer"}}`)
+	cookie := login(t, h, "viewer1", "passphrase1")
 
 	body := `{"selector":{"ids":["` + id + `"]},"dest_dir":"2026"}`
 	w := jsonReq(t, h, "POST", "/api/files/move", body, cookie)
@@ -356,7 +356,7 @@ func TestMoveRequestErrors(t *testing.T) {
 		want int
 	}{
 		{"bad dest_dir", map[string]any{"selector": sel, "dest_dir": "../escape"}, http.StatusBadRequest},
-		{"dot dest_dir", map[string]any{"selector": sel, "dest_dir": ".mm-trash/x"}, http.StatusBadRequest},
+		{"dot dest_dir", map[string]any{"selector": sel, "dest_dir": ".tc-trash/x"}, http.StatusBadRequest},
 		{"bad on_conflict", map[string]any{"selector": sel, "dest_dir": "x", "on_conflict": "clobber"}, http.StatusBadRequest},
 		{"unknown to_library", map[string]any{"selector": sel, "dest_dir": "x", "to_library": "nope"}, http.StatusNotFound},
 	}
@@ -393,8 +393,8 @@ func TestMoveForbiddenToLibrary(t *testing.T) {
 	}
 	h := newMoveServer(t, s)
 	// A user who can write the source but only read the destination.
-	createUser(t, h, `{"username":"u2","password":"password2","roles":{"photos":"admin","photos2":"viewer"}}`)
-	cookie := login(t, h, "u2", "password2")
+	createUser(t, h, `{"username":"u2","password":"passphrase2","roles":{"photos":"admin","photos2":"viewer"}}`)
+	cookie := login(t, h, "u2", "passphrase2")
 
 	body := `{"selector":{"ids":["` + a.ID + `"]},"dest_dir":"2026","to_library":"photos2"}`
 	w := jsonReq(t, h, "POST", "/api/files/move", body, cookie)
@@ -416,8 +416,8 @@ func TestCleanDestDir(t *testing.T) {
 		{"..", "", true},
 		{"a/../b", "", true},
 		{"/etc/passwd", "", true},
-		{".mm-trash", "", true},
-		{".mm-trash/x", "", true},
+		{".tc-trash", "", true},
+		{".tc-trash/x", "", true},
 		{"a/.hidden/b", "", true},
 		{".config", "", true},
 	}

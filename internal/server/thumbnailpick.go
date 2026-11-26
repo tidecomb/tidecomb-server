@@ -266,7 +266,15 @@ func (s *Server) handleThumbnailPreview(w http.ResponseWriter, r *http.Request) 
 		jsonError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	// One uncached ffmpeg frame grab per request: a render slot
+	// (rendergate.go).
+	release, err := s.renders.acquire(r.Context(), gateKey(caller(r)), renderWait)
+	if err != nil {
+		renderBusy(w, err)
+		return
+	}
 	data, err := thumbembed.Preview(r.Context(), abs, t, crop)
+	release()
 	if err != nil {
 		jsonError(w, http.StatusUnprocessableEntity, err.Error())
 		return

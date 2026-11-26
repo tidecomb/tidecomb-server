@@ -1,7 +1,7 @@
 # Bundled-tool license texts
 
 `build-dmg.sh` copies every `*.txt` in this directory into
-`Tidecomb.app/Contents/Resources/licenses/`. Shipping these is a
+`Tidecomb Server.app/Contents/Resources/licenses/`. Shipping these is a
 **distribution requirement** for the GPL/LGPL media tools bundled in the app
 (see `TC-0003` → Licensing).
 

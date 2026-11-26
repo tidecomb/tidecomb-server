@@ -362,7 +362,9 @@ func (s *Server) handleTranscribeBatch(w http.ResponseWriter, r *http.Request) {
 // one is running, the same posture handleConvertStatus takes.
 func (s *Server) handleTranscribeBatchStatus(w http.ResponseWriter, r *http.Request) {
 	job, ok := s.transcribeBatch.status()
-	if !ok {
+	// A pass the caller cannot see (canSeeJob, as the Jobs API) reads as
+	// idle (TC-0182 finding 6).
+	if !ok || !canSeeJob(caller(r), job.Libraries) {
 		writeJSON(w, transcribeBatchJob{State: transBatchStateIdle})
 		return
 	}
@@ -373,22 +375,24 @@ func (s *Server) handleTranscribeBatchStatus(w http.ResponseWriter, r *http.Requ
 // required on every library the pass is touching — there is no single
 // file to check against, as the interactive cancel checks, since one pass
 // can span several libraries with different callers holding different
-// roles on each.
+// roles on each. That is canCancelJob, shared with DELETE /api/jobs/{id};
+// a pass the caller cannot see answers idle and is left alone.
 func (s *Server) handleTranscribeBatchCancel(w http.ResponseWriter, r *http.Request) {
-	job, ok := s.transcribeBatch.status()
-	if ok && job.State == transBatchStateRunning {
-		id := caller(r)
-		for _, lib := range job.Libraries {
-			if !id.canWrite(lib) {
-				jsonError(w, http.StatusForbidden, "write access required")
-				return
-			}
+	id := caller(r)
+	if job, ok := s.transcribeBatch.status(); ok {
+		if !canSeeJob(id, job.Libraries) {
+			writeJSON(w, transcribeBatchJob{State: transBatchStateIdle})
+			return
+		}
+		if job.State == transBatchStateRunning && !canCancelJob(id, "transcribebatch", job.Libraries) {
+			jsonError(w, http.StatusForbidden, "write access required")
+			return
 		}
 	}
 	if s.transcribeBatch.cancel() {
 		slog.Info("transcription batch cancelled")
 	}
-	job, ok = s.transcribeBatch.status()
+	job, ok := s.transcribeBatch.status()
 	if !ok {
 		job = transcribeBatchJob{State: transBatchStateIdle}
 	}

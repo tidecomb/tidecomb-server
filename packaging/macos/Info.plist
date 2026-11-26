@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Bundle metadata for Tidecomb.app. LSUIElement makes it a menu-bar
+  Bundle metadata for Tidecomb Server.app. LSUIElement makes it a menu-bar
   ("accessory") app with no Dock icon; CFBundleExecutable is the Swift
   wrapper (packaging/macos/TidecombApp), which supervises the bundled
   `tidecomb serve`. build-dmg.sh substitutes the __*_VERSION__ placeholders.
@@ -9,13 +9,15 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>Tidecomb</string>
+	<string>Tidecomb Server</string>
 	<key>CFBundleDisplayName</key>
-	<string>Tidecomb</string>
+	<string>Tidecomb Server</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.tidecomb.server</string>
+	<string>com.tidecomb.mediaserver</string>
 	<key>CFBundleExecutable</key>
-	<string>Tidecomb</string>
+	<string>TidecombServer</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -37,7 +39,7 @@
 	  registration is silently dropped.
 	-->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Tidecomb uses your local network so the Tidecomb apps on your phone and tablet can find this server and stream from it.</string>
+	<string>Tidecomb Server uses your local network so the Tidecomb apps on your phone and tablet can find this server and stream from it.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_tidecomb._tcp</string>

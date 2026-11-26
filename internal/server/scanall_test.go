@@ -123,8 +123,8 @@ func TestScanAllRejectsBadRequests(t *testing.T) {
 		t.Errorf("unknown library: got %d, want 404", w.Code)
 	}
 
-	createUser(t, h, `{"username":"viewer2","password":"password1","roles":{"clips":"viewer"}}`)
-	viewer := login(t, h, "viewer2", "password1")
+	createUser(t, h, `{"username":"viewer2","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	viewer := login(t, h, "viewer2", "passphrase1")
 	if w := jsonReq(t, h, "POST", "/api/libraries/scan", `{"libraries":["clips"]}`, viewer); w.Code != http.StatusForbidden {
 		t.Errorf("viewer: got %d, want 403", w.Code)
 	}

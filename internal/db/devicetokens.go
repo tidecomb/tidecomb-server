@@ -166,10 +166,9 @@ func (s *Store) SweepDeviceTokens(ctx context.Context, now int64) (int, error) {
 // statement.
 //
 // ⚠️ It must never be called per request. An upload is one PATCH per 8 MiB,
-// and SQLite has a single writer whose busy_timeout does not rescue a
-// transaction upgrading from read to write (see photoconvert.reindexMu and
-// eventsink.go). Writing here on the request path would put a contended
-// write in front of every chunk of every upload. The server coalesces in
+// and SQLite has a single writer that every write transaction waits for, up
+// to busy_timeout (see Open and eventsink.go). Writing here on the request
+// path would put a contended write in front of every chunk of every upload. The server coalesces in
 // memory and flushes from the sweep instead.
 func (s *Store) TouchDeviceTokens(ctx context.Context, seen map[string]int64) error {
 	if len(seen) == 0 {
@@ -202,7 +201,7 @@ func (s *Store) DeleteUserDeviceTokens(ctx context.Context, userID string) error
 }
 
 // ParseDeviceToken splits a presented credential into its id and secret.
-// The wire format is mmd_<id>_<secret>: the id is public and identifies
+// The wire format is tcd_<id>_<secret>: the id is public and identifies
 // which hash to compare against, so a lookup never has to scan the table.
 func ParseDeviceToken(raw string) (id, secret string, ok bool) {
 	rest, found := strings.CutPrefix(raw, DeviceTokenPrefix)
@@ -218,4 +217,4 @@ func ParseDeviceToken(raw string) (id, secret string, ok bool) {
 
 // DeviceTokenPrefix marks a credential as a device token so the server can
 // dispatch on it before anything else looks at the Authorization header.
-const DeviceTokenPrefix = "mmd_"
+const DeviceTokenPrefix = "tcd_"

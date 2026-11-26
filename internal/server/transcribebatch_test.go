@@ -186,8 +186,8 @@ func TestTranscribeBatchCancelRequiresWriteAccess(t *testing.T) {
 	if _, started := srv.transcribeBatch.begin(context.Background(), 1, []string{"lib"}, jobActor{}); !started {
 		t.Fatal("could not claim the slot")
 	}
-	createUser(t, h, `{"username":"viewer4","password":"password4","roles":{"lib":"viewer"}}`)
-	cookie := login(t, h, "viewer4", "password4")
+	createUser(t, h, `{"username":"viewer4","password":"passphrase4","roles":{"lib":"viewer"}}`)
+	cookie := login(t, h, "viewer4", "passphrase4")
 	w := jsonReq(t, h, "DELETE", "/api/files/transcribe", "", cookie)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("viewer DELETE = %d, want 403; body %s", w.Code, w.Body)
@@ -223,8 +223,8 @@ func TestTranscribeRefusesFileBeingBatched(t *testing.T) {
 // own access test for the start/summary/status trio.
 func TestTranscribeBatchRequiresWriteAccess(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"viewer5","password":"password5","roles":{"clips":"viewer"}}`)
-	cookie := login(t, h, "viewer5", "password5")
+	createUser(t, h, `{"username":"viewer5","password":"passphrase5","roles":{"clips":"viewer"}}`)
+	cookie := login(t, h, "viewer5", "passphrase5")
 
 	body := `{"selector":{"ids":["nonexistent"]}}`
 	if w := jsonReq(t, h, "POST", "/api/files/transcribe", "", nil); w.Code != http.StatusUnauthorized {

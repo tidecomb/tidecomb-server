@@ -23,29 +23,32 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, Chapter, chapterTime, MediaFile, SearchParams, SubtitleTrack } from "./api";
+import { api, Chapter, chapterTime, hasNoPicture, MediaFile, SearchParams, SubtitleTrack } from "./api";
 import type { AudioControl } from "./popup";
 import { useHlsFallback } from "./hlsfallback";
 import { useVideoRecovery } from "./playback";
+import { Minimap, ZERO, ZOOM_STEP, ZoomControls, minimapSize, useZoomPan, type Size } from "./zoom";
 
 const SKIP_SECONDS = 20;
 const MINUTE_SECONDS = 60;
+/** The video zoom ceiling, as a multiple of fit. */
+const VIDEO_MAX_ZOOM = 8;
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-// Transport preferences persist client-side, `mm-` prefixed and validated
+// Transport preferences persist client-side, `tc-` prefixed and validated
 // on read with a fallback, like the view/grid-size keys in App.tsx.
 // Persisting matters more here than it looks: Player is keyed by file id
 // and so remounts on every queue step, and a volume that reset itself at
 // each item would be unusable.
-const VOLUME_KEY = "mm-volume";
-const MUTED_KEY = "mm-muted";
-const RATE_KEY = "mm-rate";
+const VOLUME_KEY = "tc-volume";
+const MUTED_KEY = "tc-muted";
+const RATE_KEY = "tc-rate";
 // Only on/off persists, not which track: most files have at most one, and
 // a raw index would not mean the same thing from one file to the next —
 // closer to how a real player remembers "captions on" than to remembering
 // a specific track number. defaultSubtitleTrack (below) picks the actual
 // track fresh on every file, preferring the one this server wrote.
-const SUBTITLE_KEY = "mm-subtitles";
+const SUBTITLE_KEY = "tc-subtitles";
 
 function loadVolume(): number {
   const n = Number(localStorage.getItem(VOLUME_KEY));
@@ -206,6 +209,10 @@ export function useFullscreen(ref: React.RefObject<HTMLElement | null>) {
 // tier, throttled to one call per animation frame; omitting them is free,
 // which is what lets callers that only need click/drag-to-seek (the
 // chapter editor, the thumbnail-crop picker) pass none of them.
+// A press this close to the handle's centre (px) grabs the handle rather
+// than seeking to the pointer; a little over the ball's radius.
+const GRAB_SLOP_PX = 10;
+
 export function useScrubDrag(
   ref: React.RefObject<HTMLElement | null>,
   duration: number,
@@ -230,6 +237,11 @@ export function useScrubDrag(
   const rafRef = useRef<number | null>(null);
   const pendingRef = useRef<number | null>(null);
   const scrubbingRef = useRef(false);
+  // How far off the handle's centre the press landed, when it landed on
+  // the handle: subtracted from every later position so grabbing the
+  // ball never jumps the playhead by the few pixels between the pointer
+  // and its centre. Zero for a press anywhere else, which seeks there.
+  const grabRef = useRef(0);
 
   const scheduleScrub = (t: number) => {
     pendingRef.current = t;
@@ -264,13 +276,26 @@ export function useScrubDrag(
     timeAt,
     onPointerDown: (e: React.PointerEvent) => {
       if (duration <= 0) return;
+      // Without this a press is also a mousedown, which starts a text
+      // selection; dragging that selection becomes a native drag-and-drop
+      // of the transport's text (the ghost "20s 20s 4:54" image) instead
+      // of a scrub. Nothing here listens for the click it would cancel —
+      // the seek commits on pointerup.
+      e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       scrubbingRef.current = false;
-      setDragTime(timeAt(e.clientX));
+      grabRef.current = 0;
+      const handle = ref.current?.querySelector<HTMLElement>(".scrub-handle");
+      if (handle) {
+        const h = handle.getBoundingClientRect();
+        const off = e.clientX - (h.left + h.width / 2);
+        if (Math.abs(off) <= GRAB_SLOP_PX) grabRef.current = off;
+      }
+      setDragTime(timeAt(e.clientX - grabRef.current));
     },
     onPointerMove: (e: React.PointerEvent) => {
       if (dragTime === null) return;
-      const t = timeAt(e.clientX);
+      const t = timeAt(e.clientX - grabRef.current);
       setDragTime(t);
       if (!scrubbingRef.current) {
         scrubbingRef.current = true;
@@ -280,7 +305,7 @@ export function useScrubDrag(
     },
     onPointerUp: (e: React.PointerEvent) => {
       if (dragTime === null) return;
-      const t = timeAt(e.clientX);
+      const t = timeAt(e.clientX - grabRef.current);
       setDragTime(null);
       cancelScrub();
       onSeek(t);
@@ -567,6 +592,55 @@ export const Player = forwardRef<
 ) {
   const ref = useRef<HTMLVideoElement>(null);
 
+  // --- zoom --------------------------------------------------------------
+  // The photo viewer's zoom/pan (zoom.tsx), applied to the <video> element
+  // itself. The element keeps its normal layout at fit and letterboxes
+  // (object-fit is contain for video), so the zoomable picture is the
+  // contain-fitted rect inside the element's box, not the box: fit is then
+  // always 1, and clamping keeps the picture, not the black bars, covering
+  // the viewport. Player is keyed by file id, so a queue step starts at fit
+  // with no extra code.
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [vid, setVid] = useState<Size>(ZERO);
+  const readVid = (v: HTMLVideoElement) => {
+    if (v.videoWidth && v.videoHeight && (v.videoWidth !== vid.w || v.videoHeight !== vid.h)) {
+      setVid({ w: v.videoWidth, h: v.videoHeight });
+    }
+  };
+  const natOf = useCallback(
+    (box: Size): Size => {
+      if (!vid.w || !box.w || !box.h) return ZERO;
+      const s = Math.min(box.w / vid.w, box.h / vid.h);
+      return { w: vid.w * s, h: vid.h * s };
+    },
+    [vid.w, vid.h]
+  );
+  // 8x fit, whatever the source — a phone-camera "8x", so a 1x clip can be
+  // magnified like a telephoto one, and a 4K frame on a 1440p screen has
+  // room past its own 1:1 (about 2.6x there). Never less than 1:1 of the
+  // stream, so a very high-resolution video in a small window can still
+  // reach its native pixels. Unlike the photo's ceiling this does not risk
+  // a giant raster layer: the compositor scales the decoded frame as a
+  // texture rather than repainting it at the zoomed size.
+  const zoomCeiling = useCallback(
+    (f: number, n: Size) => Math.max(f * VIDEO_MAX_ZOOM, n.w ? vid.w / n.w : 1),
+    [vid.w]
+  );
+  const z = useZoomPan({ id: file.id, boxRef: viewportRef, nat: natOf, ceiling: zoomCeiling, wheelAtFit: false });
+  const zoomNat = natOf(z.box);
+  const videoTransform =
+    z.zoomed && z.geom
+      ? (() => {
+          // geom places the picture; the element carries the letterbox
+          // offset around it, scaled with it.
+          const ox = (z.box.w - zoomNat.w) / 2;
+          const oy = (z.box.h - zoomNat.h) / 2;
+          const g = z.geom;
+          return `translate(${g.tx - g.scale * ox}px, ${g.ty - g.scale * oy}px) scale(${g.scale})`;
+        })()
+      : undefined;
+  const minimapRef = useRef<HTMLCanvasElement>(null);
+
   const chapters = file.chapters ?? [];
   const hasChapters = chapters.length > 0;
   // Bitmap tracks (PGS, VobSub, …) are excluded entirely: the player has
@@ -762,9 +836,41 @@ export const Player = forwardRef<
     const v = ref.current;
     if (!v) return;
     for (let i = 0; i < v.textTracks.length; i++) {
-      v.textTracks[i].mode = subtitlesOn && i === subtitleTrack ? "showing" : "disabled";
+      // "hidden" while zoomed: native cues render inside the <video> box,
+      // so they would scale with the zoom and slide off-screen with a pan.
+      v.textTracks[i].mode =
+        subtitlesOn && i === subtitleTrack ? (z.zoomed ? "hidden" : "showing") : "disabled";
     }
-  }, [subtitlesOn, subtitleTrack, subs.length]);
+  }, [subtitlesOn, subtitleTrack, subs.length, z.zoomed]);
+
+  // The minimap's picture is the current frame, painted into a canvas: when
+  // zoom starts, after every seek and pause, and twice a second while
+  // playing — enough to follow the action without decoding work of its own.
+  useEffect(() => {
+    const v = ref.current;
+    if (!z.zoomed || !v) return;
+    const paint = () => {
+      const c = minimapRef.current;
+      const ctx = c?.getContext("2d");
+      if (!c || !ctx || !v.videoWidth) return;
+      try {
+        ctx.drawImage(v, 0, 0, c.width, c.height);
+      } catch {
+        // A frame that cannot be drawn yet (no data) leaves the last one.
+      }
+    };
+    paint();
+    const timer = window.setInterval(() => {
+      if (!v.paused) paint();
+    }, 500);
+    v.addEventListener("seeked", paint);
+    v.addEventListener("pause", paint);
+    return () => {
+      window.clearInterval(timer);
+      v.removeEventListener("seeked", paint);
+      v.removeEventListener("pause", paint);
+    };
+  }, [z.zoomed]);
 
   useEffect(() => {
     if (!keysEnabled) return;
@@ -792,6 +898,10 @@ export const Player = forwardRef<
           return !on;
         });
       } else if (e.key === "f") onToggleFullscreen?.();
+      // Zoom in/out. Not 0 for fit, as the photo viewer has: the rating
+      // control already owns 0–5 on this page.
+      else if (e.key === "+" || e.key === "=") z.zoomBy(ZOOM_STEP);
+      else if (e.key === "-" || e.key === "_") z.zoomBy(1 / ZOOM_STEP);
       else if (e.key === " ") {
         e.preventDefault();
         togglePlay();
@@ -812,70 +922,97 @@ export const Player = forwardRef<
   return (
     <>
       <div className="player-stage">
-        <video
-          ref={ref}
-          src={fallback.src}
-          poster={api.thumbURL(file.id, file.size)}
-          autoPlay={autoPlay}
-          preload="metadata"
-          // Clicking the picture toggles playback, which is what the
-          // native controls did and the one gesture their absence would
-          // otherwise cost.
-          onClick={togglePlay}
-          onPlay={() => setPaused(false)}
-          onPause={() => setPaused(true)}
-          onProgress={(e) => {
-            fallback.onProgress();
-            syncBuffered(e.currentTarget);
+        {/* The zoom viewport: clips the transformed video, hosts the zoom
+            column and minimap, and takes over the click-to-play the video
+            used to carry — once zoomed, a pan captures the pointer, so the
+            release lands here, and a press that panned must not also
+            toggle playback. The HUD stays outside, never transformed. */}
+        <div
+          ref={viewportRef}
+          className={"video-viewport" + (z.zoomed ? " zoomed" : "")}
+          style={{ touchAction: z.zoomed ? "none" : undefined }}
+          {...z.handlers}
+          onClick={(e) => {
+            if ((e.target as Element).closest("button, .photo-minimap")) return;
+            if (z.wasDrag()) return;
+            togglePlay();
           }}
-          // progress alone is not enough: the browser evicts from the
-          // buffer as playback moves, and a seek rewrites the ranges
-          // without downloading anything new.
-          onSeeked={(e) => syncBuffered(e.currentTarget)}
-          onWaiting={() => setBuffering(true)}
-          onPlaying={() => setBuffering(false)}
-          onCanPlay={() => setBuffering(false)}
-          onTimeUpdate={(e) => {
-            setCurrentTime(e.currentTarget.currentTime);
-            syncBuffered(e.currentTarget);
-            recovery.noteTime(e.currentTarget.currentTime);
-            onTime?.(e.currentTarget.currentTime);
-          }}
-          onLoadStart={recovery.onLoadStart}
-          onLoadedMetadata={(e) => {
-            setDuration(e.currentTarget.duration || file.duration || 0);
-            e.currentTarget.playbackRate = rate;
-            vol.apply();
-            // Order matters: recovery puts the playhead back after the
-            // source is swapped for the fallback's, and only then is
-            // resuming playback the right thing to do.
-            recovery.recoverOnLoadedMetadata(e.currentTarget);
-            fallback.onLoadedMetadata(e.currentTarget);
-            syncBuffered(e.currentTarget);
-          }}
-          onEnded={onEnded}
-          // MediaError.code decides what happened and whether a
-          // transcode can help; it used to be ignored and every failure
-          // was blamed on HEVC.
-          onError={(e) => fallback.onError(e.currentTarget)}
         >
-          {/* One <track> per persisted subtitle track, independent of
-              fallback.src's direct/native-HLS/MSE swap — a <track>'s own
-              src is never muxed into the video stream, so it is
-              unaffected by which of the three fallback.src is pointing
-              at right now. mode is set imperatively above (there is no
-              JSX prop for it); default={false} here since the effect is
-              the one source of truth. */}
-          {subs.map((t, i) => (
-            <track
-              key={t.index}
-              kind="subtitles"
-              src={api.subtitlesURL(file.id, t.index, "vtt")}
-              srcLang={t.language || "und"}
-              label={subtitleLabel(t, i)}
-            />
-          ))}
-        </video>
+          <video
+            ref={ref}
+            style={videoTransform ? { transform: videoTransform, transformOrigin: "0 0" } : undefined}
+            src={fallback.src}
+            poster={hasNoPicture(file) ? undefined : api.thumbURL(file.id, file.size)}
+            autoPlay={autoPlay}
+            preload="metadata"
+            // Clicking the picture toggles playback (what the native controls
+            // did) — handled on .video-viewport above, so a zoomed pan can
+            // be told apart from a click.
+            onResize={(e) => readVid(e.currentTarget)}
+            onPlay={() => setPaused(false)}
+            onPause={() => setPaused(true)}
+            onProgress={(e) => {
+              fallback.onProgress();
+              syncBuffered(e.currentTarget);
+            }}
+            // progress alone is not enough: the browser evicts from the
+            // buffer as playback moves, and a seek rewrites the ranges
+            // without downloading anything new.
+            onSeeked={(e) => syncBuffered(e.currentTarget)}
+            onWaiting={() => setBuffering(true)}
+            onPlaying={() => setBuffering(false)}
+            onCanPlay={() => setBuffering(false)}
+            onTimeUpdate={(e) => {
+              setCurrentTime(e.currentTarget.currentTime);
+              syncBuffered(e.currentTarget);
+              recovery.noteTime(e.currentTarget.currentTime);
+              onTime?.(e.currentTarget.currentTime);
+            }}
+            onLoadStart={recovery.onLoadStart}
+            onLoadedMetadata={(e) => {
+              readVid(e.currentTarget);
+              setDuration(e.currentTarget.duration || file.duration || 0);
+              e.currentTarget.playbackRate = rate;
+              vol.apply();
+              // Order matters: recovery puts the playhead back after the
+              // source is swapped for the fallback's, and only then is
+              // resuming playback the right thing to do.
+              recovery.recoverOnLoadedMetadata(e.currentTarget);
+              fallback.onLoadedMetadata(e.currentTarget);
+              syncBuffered(e.currentTarget);
+            }}
+            onEnded={onEnded}
+            // MediaError.code decides what happened and whether a
+            // transcode can help; it used to be ignored and every failure
+            // was blamed on HEVC.
+            onError={(e) => fallback.onError(e.currentTarget)}
+          >
+            {/* One <track> per persisted subtitle track, independent of
+                fallback.src's direct/native-HLS/MSE swap — a <track>'s own
+                src is never muxed into the video stream, so it is
+                unaffected by which of the three fallback.src is pointing
+                at right now. mode is set imperatively above (there is no
+                JSX prop for it); default={false} here since the effect is
+                the one source of truth. */}
+            {subs.map((t, i) => (
+              <track
+                key={t.index}
+                kind="subtitles"
+                src={api.subtitlesURL(file.id, t.index, "vtt")}
+                srcLang={t.language || "und"}
+                label={subtitleLabel(t, i)}
+              />
+            ))}
+          </video>
+          {zoomNat.w > 0 && (
+            <ZoomControls zoomed={z.zoomed} atMax={z.atMax} onFit={z.reset} onZoom={z.zoomBy} />
+          )}
+          {z.zoomed && z.geom && zoomNat.w > 0 && (
+            <Minimap geom={z.geom} box={z.box} nat={zoomNat} onCentre={z.centreOn}>
+              <canvas ref={minimapRef} {...minimapSize(zoomNat)} />
+            </Minimap>
+          )}
+        </div>
         {/* Suppressed mid-scrub: onWaiting/onPlaying fire many times a
             second during a live drag, and none of those blips are a real
             "loading, wait" signal worth flashing — holding the last frame
@@ -896,100 +1033,110 @@ export const Player = forwardRef<
             onScrub={handleScrub}
             onScrubEnd={handleScrubEnd}
           />
-          <div className="player-transport">
-            <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
-              {paused ? "▶" : "⏸"}
-            </button>
-            <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
-              ⟲ {SKIP_SECONDS}s
-            </button>
-            <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
-              {SKIP_SECONDS}s ⟳
-            </button>
-            {hasChapters && (
-              <>
+          {/* Three groups on a 1fr|auto|1fr grid, so the buttons stay
+              truly centred whatever the side groups measure: the time on
+              the left, the transport in the middle ordered backward-to-
+              forward around play (chapter ⏮, −20s, ▶, +20s, chapter ⏭),
+              and the settings on the right. */}
+          <div className="player-transport hud-transport">
+            <div className="hud-left">
+              {/* chapterTime, not formatDuration: it renders 0 as "0:00"
+                  rather than the empty string, so the playhead does not
+                  blank out at the start of a file. */}
+              <span className="player-time">
+                <span className="pt-now">{chapterTime(currentTime)}</span>
+                <span className="pt-sep">/</span>
+                <span className="pt-total">{chapterTime(duration)}</span>
+              </span>
+            </div>
+            <div className="hud-center">
+              {hasChapters && (
                 <button onClick={prevChapter} title="Previous chapter ([ or shift+←)">
                   ⏮
                 </button>
+              )}
+              <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
+                ⟲ {SKIP_SECONDS}s
+              </button>
+              <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
+                {paused ? "▶" : "⏸"}
+              </button>
+              <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
+                {SKIP_SECONDS}s ⟳
+              </button>
+              {hasChapters && (
                 <button onClick={nextChapter} title="Next chapter (] or shift+→)">
                   ⏭
                 </button>
-              </>
-            )}
-            {/* chapterTime, not formatDuration: it renders 0 as "0:00"
-                rather than the empty string, so the playhead does not
-                blank out at the start of a file. */}
-            <span className="player-time">
-              <span className="pt-now">{chapterTime(currentTime)}</span>
-              <span className="pt-sep">/</span>
-              <span className="pt-total">{chapterTime(duration)}</span>
-            </span>
-            <span className="transport-gap" />
-            <select
-              className="rate-select"
-              value={rate}
-              title="Playback speed"
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setRate(n);
-                localStorage.setItem(RATE_KEY, String(n));
-              }}
-            >
-              {RATES.map((r) => (
-                <option key={r} value={r}>
-                  {r}×
-                </option>
-              ))}
-            </select>
-            {/* Hidden entirely with no tracks — the same posture the
-                chapter buttons above take with hasChapters. A single
-                track is a plain toggle; more than one gets a picker,
-                mirroring rate-select's own markup. */}
-            {hasSubtitles && subs.length === 1 && (
-              <button
-                className={subtitlesOn ? "primary" : undefined}
-                onClick={() => {
-                  const on = !subtitlesOn;
-                  setSubtitlesOn(on);
-                  localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
-                }}
-                title="Subtitles (c)"
-              >
-                CC
-              </button>
-            )}
-            {hasSubtitles && subs.length > 1 && (
+              )}
+            </div>
+            <div className="hud-right">
               <select
-                className="subtitle-select"
-                value={subtitlesOn ? subtitleTrack : "off"}
-                title="Subtitles"
+                className="rate-select"
+                value={rate}
+                title="Playback speed"
                 onChange={(e) => {
-                  const v = e.target.value;
-                  const on = v !== "off";
-                  setSubtitlesOn(on);
-                  localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
-                  if (on) setSubtitleTrack(Number(v));
+                  const n = Number(e.target.value);
+                  setRate(n);
+                  localStorage.setItem(RATE_KEY, String(n));
                 }}
               >
-                <option value="off">Subtitles off</option>
-                {subs.map((t, i) => (
-                  <option key={t.index} value={t.index}>
-                    {subtitleLabel(t, i)}
+                {RATES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}×
                   </option>
                 ))}
               </select>
-            )}
-            <VolumeControl {...vol} />
-            {canPip && (
-              <button onClick={togglePip} title="Picture-in-picture">
-                ⧉
-              </button>
-            )}
-            {onToggleFullscreen && (
-              <button onClick={onToggleFullscreen} title="Fullscreen (f)">
-                {isFullscreen ? "⤡" : "⤢"}
-              </button>
-            )}
+              {/* Hidden entirely with no tracks — the same posture the
+                  chapter buttons above take with hasChapters. A single
+                  track is a plain toggle; more than one gets a picker,
+                  mirroring rate-select's own markup. */}
+              {hasSubtitles && subs.length === 1 && (
+                <button
+                  className={subtitlesOn ? "primary" : undefined}
+                  onClick={() => {
+                    const on = !subtitlesOn;
+                    setSubtitlesOn(on);
+                    localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
+                  }}
+                  title="Subtitles (c)"
+                >
+                  CC
+                </button>
+              )}
+              {hasSubtitles && subs.length > 1 && (
+                <select
+                  className="subtitle-select"
+                  value={subtitlesOn ? subtitleTrack : "off"}
+                  title="Subtitles"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const on = v !== "off";
+                    setSubtitlesOn(on);
+                    localStorage.setItem(SUBTITLE_KEY, on ? "1" : "0");
+                    if (on) setSubtitleTrack(Number(v));
+                  }}
+                >
+                  <option value="off">Subtitles off</option>
+                  {subs.map((t, i) => (
+                    <option key={t.index} value={t.index}>
+                      {subtitleLabel(t, i)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <VolumeControl {...vol} />
+              {canPip && (
+                <button onClick={togglePip} title="Picture-in-picture">
+                  ⧉
+                </button>
+              )}
+              {onToggleFullscreen && (
+                <button onClick={onToggleFullscreen} title="Fullscreen (f)">
+                  {isFullscreen ? "⤡" : "⤢"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1078,7 +1225,13 @@ export function AudioPlayer({
   // playback starts from here.
   source?: { params: SearchParams; collection?: string; index: number };
 }) {
-  const [hasArt, setHasArt] = useState(true);
+  // Only a file the scan found embedded artwork in has any (has_cover); for
+  // the rest, asking /thumb only earns a 404 in the console. The onError
+  // below stays as a backstop for art that has since gone, and is keyed by
+  // file so a queue step to the next file starts fresh.
+  const [artFailed, setArtFailed] = useState<string>();
+  const hasArt = !!file.has_cover && artFailed !== file.id;
+  const setHasArt = (ok: boolean) => !ok && setArtFailed(file.id);
   const isMine = audio.session?.file.id === file.id;
   const skip = (delta: number) => audio.seekBy(delta);
 

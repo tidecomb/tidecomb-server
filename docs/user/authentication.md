@@ -76,7 +76,7 @@ curl -H "Authorization: Bearer $TIDECOMB_TOKEN" http://host:8080/api/libraries
 
 The token is compared in constant time and acts as a global admin.
 `GET /api/session` reports who you are:
-`{"ok":true,"username":"mike","admin":false,"roles":{"clips":"viewer"}}`.
+`{"ok":true,"username":"alex","admin":false,"roles":{"videos":"viewer"}}`.
 
 ## Admin API
 
@@ -93,9 +93,41 @@ these):
 | `POST /api/users/{id}/impersonate` | act as that user ("View as" in the UI) |
 | `POST /api/impersonate/stop` | revert to the real identity |
 
-Guards: usernames are lowercase `[a-z0-9._-]`, max 32; passwords ≥ 8
-chars; the last remaining admin cannot be demoted or deleted; roles
-must reference configured libraries.
+Guards: usernames are lowercase `[a-z0-9._-]`, max 32; passwords follow
+the password policy below; the last remaining admin cannot be demoted or
+deleted; roles must reference configured libraries.
+
+### Password policy
+
+One setting, in Settings > Server (admin only), chooses how strict new
+passwords must be:
+
+| Policy | Minimum length | Meant for |
+|---|---|---|
+| `home` (default) | 8 characters | a server only on your own network |
+| `standard` | 12 characters | a shared household, or access over a VPN |
+| `exposed` | 14 characters | a server reachable from the Internet |
+
+Every policy also refuses a password that is on a built-in list of
+commonly used passwords, or that equals the account's username (ignoring
+case), or that is longer than 72 bytes (the most the password hash can
+use; a longer one is refused rather than silently shortened). There are
+no rules about symbols or mixed case: length does more.
+
+Changing the policy affects passwords set from then on: new accounts,
+resets, password changes, and the `TIDECOMB_ADMIN_PASSWORD` seed. Existing
+passwords keep working and nobody is signed out. Stricter policies also
+make each stored password slower to crack should the database ever be
+copied; an account's stored password is upgraded to that strength the
+next time it signs in.
+
+`--password-policy` / `TIDECOMB_PASSWORD_POLICY` sets the **weakest**
+policy allowed. Settings can choose a stricter one, never a weaker one,
+so a deployment file states the least the server will accept. With it
+set, a `TIDECOMB_ADMIN_PASSWORD` that does not meet the policy stops the
+server at startup with the reason, rather than creating a weaker admin.
+When the server listens beyond `127.0.0.1` and the policy is `home`,
+Settings > Server suggests a stricter one; it never blocks anything.
 
 ### Impersonation
 
@@ -129,7 +161,16 @@ banner. Bearer-token callers get a session created on the fly.
   as the proxy and a few wrong passwords lock everyone out.
 - Usernames are not secret: every signed-in user can list them (they feed
   the share pickers). Choose a password that would hold up even if the
-  username is known.
+  username is known. Signing in with an unknown username fails with the
+  same message, after the same password-hashing work, as a wrong password,
+  so the login form alone does not confirm which usernames exist.
+- Every response carries `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: same-origin` and `X-Frame-Options: DENY` (the dashboard
+  cannot be framed by another site). The dashboard page also carries a
+  `Content-Security-Policy` header limiting it to this server's own
+  scripts, styles, images and connections, so a script injected into the
+  page could not load code from, or send data to, anywhere else. A reverse
+  proxy does not need to add any of these, and should not replace them.
 - The API token remains one shared secret; rotate it by changing
   `$TIDECOMB_TOKEN` and restarting. Sessions opened *with the token* survive
   rotation until they expire or their rows are deleted from the

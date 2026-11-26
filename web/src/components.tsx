@@ -6,13 +6,16 @@ import {
   formatBitrate,
   formatDuration,
   formatSize,
+  hasNoPicture,
   Library,
   MediaFile,
+  noVideoStream,
   SearchParams,
   SessionInfo,
   TreeNode,
 } from "./api";
 import { dupHash, DupMode, DupNoun, hasActiveQuery } from "./routes";
+import { probeBusy, useBusyRetry, withRetry } from "./busyretry";
 import { MapSearch } from "./map";
 import { PasswordField } from "./passwordfield";
 // The type-only edge back to this file keeps the import acyclic at runtime.
@@ -1165,6 +1168,17 @@ export function Filters({
   );
 }
 
+// musicGlyph stands in for the artwork a track does not have. Drawn in
+// currentColor so it follows the theme, like listIcon below.
+const musicGlyph = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M9 3v11.3A3.5 3.5 0 1 0 11 17.5V8h6V3H9z"
+    />
+  </svg>
+);
+
 // GridThumb renders a media thumbnail with a clean placeholder when
 // generation fails (e.g. library unmounted) instead of the browser's
 // broken-image icon. width requests a specific cached max-edge from the
@@ -1179,14 +1193,33 @@ export function GridThumb({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <div className={joinClass("noimg", className)}>no preview</div>;
+  // Nothing to fetch for an audio file without embedded artwork
+  // (has_cover) or a video file with no video stream and no cover picture:
+  // asking anyway only logs a 404 per tile. See hasNoPicture.
+  const noArt = hasNoPicture(file);
+  // A busy server (503) is retried, audio included: a track is only asked
+  // for when its scan found artwork (hasNoPicture above), so a miss is no
+  // longer the normal case and a cold first view of a page of tracks is
+  // exactly when the server is busy. See busyretry.ts.
+  const img = useBusyRetry(api.thumbURL(file.id, file.size, undefined, width), () => setFailed(true));
+  if (failed || noArt) {
+    // A track without artwork is ordinary, not a fault: a quiet glyph, and
+    // no request was made for it, so nothing reaches the console.
+    return file.type === "audio" ? (
+      <div className={joinClass("noimg", "noimg-audio", className)} role="img" aria-label="no artwork">
+        {musicGlyph}
+      </div>
+    ) : (
+      <div className={joinClass("noimg", className)}>no preview</div>
+    );
+  }
   return (
     <img
       className={className}
-      src={api.thumbURL(file.id, file.size, undefined, width)}
+      src={img.src}
       loading="lazy"
       alt={file.title ?? file.path}
-      onError={() => setFailed(true)}
+      onError={img.onError}
     />
   );
 }
@@ -1238,6 +1271,11 @@ function joinClass(...c: (string | undefined)[]): string {
 // for the rest of the hover. The cycle loops past the last frame back to
 // the first for as long as the pointer stays on the tile; leaving reverts
 // to the poster immediately, from whatever frame it was on.
+// How many times one hover reloads a frame the server was too busy to
+// render (each after its Retry-After, about 2 s): about ten seconds of
+// dwell, after which the frame waits for the next hover.
+const MAX_HOVER_RETRIES = 5;
+
 function useHoverPreview(
   file: MediaFile,
   hover: { frameCount: number; intervalMs: number } | undefined,
@@ -1311,40 +1349,77 @@ function useHoverPreview(
   // Preload every frame, frame 0 included. Under reduced motion only frame
   // 0 is fetched: that mode shows it in place of the poster and stops
   // there, so the rest of the set would be pure waste.
+  //
+  // ⚠️ A frame that fails is not necessarily broken. The server renders
+  // hover frames in a small non-blocking pool and answers 503 + Retry-After
+  // when it is full, which is routine when the pointer reaches a new tile
+  // while the last one's frames are still rendering. Treating that as a dead
+  // frame marked frame 0 failed for the life of the tile, and the slideshow
+  // then never started however long the pointer stayed (TC-0183). So a
+  // failure is probed (probeBusy): busy means wait and load it again while
+  // the hover lasts; only a permanent answer (the route's 404 for an
+  // out-of-range index, a genuinely failed render) marks it failed. A frame
+  // still busy after MAX_HOVER_RETRIES is left not-ready for this hover
+  // only, so the next hover asks again.
+  //
+  // Leaving the tile cancels what is still loading (src cleared, probe
+  // aborted). The server renders under the request's context, so that frees
+  // its slot for the tile the pointer moved to, instead of finishing frames
+  // nobody will see while the new tile's frames are refused.
   useEffect(() => {
     if (!active || !frameCount) return;
     const count = reducedRef.current ? 1 : frameCount;
     let cancelled = false;
+    const loading = new Set<HTMLImageElement>();
+    const timers: number[] = [];
+    const probes = new AbortController();
+    const load = (index: number, attempt: number) => {
+      const img = new Image();
+      loading.add(img);
+      const ready = () => {
+        loading.delete(img);
+        if (cancelled) return;
+        readyRef.current[index] = true;
+        if (index === 0) setReady0(true);
+      };
+      const url = api.previewURL(file.id, file.size, index);
+      const src = attempt === 0 ? url : withRetry(url, attempt);
+      img.src = src;
+      // decode() resolves when the frame can be painted, not merely when
+      // it finished downloading — the distinction the black-frame fix
+      // turns on. It rejects for a genuinely broken image, but engines
+      // also reject it spuriously, so fall back to the element's own load
+      // state rather than treating every rejection as a dead frame.
+      img.decode().then(ready, async () => {
+        if (img.complete && img.naturalWidth > 0) return ready();
+        loading.delete(img);
+        if (cancelled) return;
+        const waitMs = await probeBusy(src, probes.signal);
+        if (cancelled) return;
+        if (waitMs === null) {
+          failedRef.current[index] = true;
+          return;
+        }
+        if (attempt >= MAX_HOVER_RETRIES) return;
+        timers.push(window.setTimeout(() => !cancelled && load(index, attempt + 1), waitMs));
+      });
+    };
     for (let i = 0; i < count; i++) {
       if (failedRef.current[i]) continue;
       if (readyRef.current[i]) {
         if (i === 0) setReady0(true);
         continue;
       }
-      const index = i;
-      const img = new Image();
-      const ready = () => {
-        if (cancelled) return;
-        readyRef.current[index] = true;
-        if (index === 0) setReady0(true);
-      };
-      const failed = () => {
-        if (cancelled) return;
-        failedRef.current[index] = true;
-      };
-      img.src = api.previewURL(file.id, file.size, index);
-      // decode() resolves when the frame can be painted, not merely when
-      // it finished downloading — the distinction the black-frame fix
-      // turns on. It rejects for a genuinely broken image, but engines
-      // also reject it spuriously, so fall back to the element's own load
-      // state rather than treating every rejection as a dead frame.
-      img.decode().then(ready, () => {
-        if (img.complete && img.naturalWidth > 0) ready();
-        else failed();
-      });
+      load(i, 0);
     }
     return () => {
       cancelled = true;
+      timers.forEach((t) => window.clearTimeout(t));
+      probes.abort();
+      // Clearing src makes the browser drop the request, which the server
+      // sees as a cancelled render. Only frames still in flight: a decoded
+      // one has nothing left to cancel.
+      loading.forEach((img) => img.removeAttribute("src"));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, frameCount, file.id, file.size]);
@@ -1435,7 +1510,7 @@ export function viewsForType(type?: string): ViewKind[] {
     case "video":
       return ["list", "table", "grid"];
     case "audio":
-      return ["table", "list", "grid"];
+      return ["list", "table", "grid"];
     case "photo":
       return ["grid", "list", "table"];
     case "mixed":
@@ -1468,13 +1543,13 @@ export const GRID_SIZES: Record<GridSize, { cls: string; w: number }> = {
 // default. Mirrors config.ValidViews/DefaultViewFor in Go.
 export function loadView(scopeKey: string, def: string | undefined, type?: string): ViewKind {
   const valid = viewsForType(type);
-  const stored = localStorage.getItem(`mm-view:${scopeKey}`);
+  const stored = localStorage.getItem(`tc-view:${scopeKey}`);
   if (stored && valid.includes(stored as ViewKind)) return stored as ViewKind;
   if (def && valid.includes(def as ViewKind)) return def as ViewKind;
   return defaultViewForType(type);
 }
 export function loadGridSize(scopeKey: string): GridSize {
-  const s = localStorage.getItem(`mm-grid-size:${scopeKey}`);
+  const s = localStorage.getItem(`tc-grid-size:${scopeKey}`);
   return s === "s" || s === "m" || s === "l" ? s : "m";
 }
 // loadGridInfo resolves whether a scope's grid tiles show their filename +
@@ -1484,7 +1559,7 @@ export function loadGridSize(scopeKey: string): GridSize {
 // loadGridSize above — and it defaults on, matching what the web grid has
 // always shown.
 export function loadGridInfo(scopeKey: string): boolean {
-  return localStorage.getItem(`mm-grid-info:${scopeKey}`) !== "0";
+  return localStorage.getItem(`tc-grid-info:${scopeKey}`) !== "0";
 }
 
 // MediaGrid is the grid browse view shared by photo and video libraries:
@@ -1600,8 +1675,9 @@ function MediaGridTile({
   // kindsForType), so isVideo alone already rules them out here — the
   // server-side resolver's photo/audio force-off (stage 1) has nothing
   // left to do on this path.
+  // A video-kind file with no video stream has no frames to sample.
   const hover =
-    isVideo && lib?.hover_preview
+    isVideo && lib?.hover_preview && !noVideoStream(file)
       ? {
           frameCount: hoverPreviewFrameCount(lib.hover_preview_frames),
           intervalMs: hoverPreviewIntervalMs(lib.hover_preview_interval_ms),
@@ -1611,7 +1687,11 @@ function MediaGridTile({
   return (
     <figure
       {...{ [SEL_ID_ATTR]: file.id }}
-      className={selection?.isSelected(file.id) ? "selected" : undefined}
+      className={joinClass(
+        selection?.isSelected(file.id) ? "selected" : undefined,
+        // Album art is square; a 4:3 tile would crop a quarter of it away.
+        file.type === "audio" ? "audio" : undefined,
+      )}
       onClick={() => onOpen(file.id, index)}
       title={file.path}
     >
@@ -1663,9 +1743,11 @@ function MediaGridTile({
           <span className="line2">
             {isVideo
               ? formatDuration(file.duration)
-              : file.date
-                ? file.date.slice(0, 10)
-                : "–"}{" "}
+              : file.type === "audio"
+                ? ([file.artist, file.album].filter(Boolean).join(" — ") || "–")
+                : file.date
+                  ? file.date.slice(0, 10)
+                  : "–"}{" "}
             <Stars file={file} />
           </span>
         </figcaption>
@@ -1897,9 +1979,9 @@ const PLAY_LABELS: Record<string, { random: string; ordered: string }> = {
 export const PLAYABLE_KINDS = Object.keys(PLAY_LABELS);
 
 // Shuffle is a standing preference, not a per-press choice, so it is
-// remembered globally — the same `mm-` prefix and validate-on-read
+// remembered globally — the same `tc-` prefix and validate-on-read
 // fallback as the auto-advance and view keys.
-const SHUFFLE_KEY = "mm-shuffle";
+const SHUFFLE_KEY = "tc-shuffle";
 
 function loadShuffle(): boolean {
   return localStorage.getItem(SHUFFLE_KEY) === "1";
@@ -2110,7 +2192,7 @@ const AV = ["video", "audio"];
 const ALL = ["video", "audio", "photo"];
 
 export const COLUMN_DEFS: Record<string, ColumnDef> = {
-  thumb: { label: "Preview", types: ["video", "photo"], width: 72, cellClass: "cell-thumb", render: (f) => <GridThumb file={f} width={160} /> },
+  thumb: { label: "Preview", types: ["video", "photo", "audio"], width: 72, cellClass: "cell-thumb", render: (f) => <GridThumb file={f} width={160} /> },
   rating: { label: "Rating", sortKey: "rating", types: ALL, width: 100, render: (f) => <Stars file={f} /> },
   genre: { label: "Genre", sortKey: "genre", types: AV, width: 90, render: (f) => f.genre ?? "–" },
   artist: { label: "Artist", sortKey: "artist", types: AV, width: 180, render: (f) => f.artist ?? "–" },
@@ -2165,7 +2247,7 @@ export function defaultColumns(type?: string): string[] {
     case "video":
       return ["rating", "genre", "artist", "title", "duration", "res", "path"];
     case "audio":
-      return ["rating", "genre", "artist", "title", "duration", "bitrate", "path"];
+      return ["title", "artist", "album", "duration", "rating", "genre", "bitrate", "path"];
     case "photo":
       return ["title", "rating", "date", "path"];
     case "mixed":
@@ -2211,7 +2293,7 @@ const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
     .map(([k, d]) => [k, d.width!])
 );
 
-const WIDTHS_KEY = "mm-column-widths";
+const WIDTHS_KEY = "tc-column-widths";
 
 function loadWidths(): Record<string, number> {
   try {

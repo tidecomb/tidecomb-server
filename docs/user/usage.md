@@ -22,9 +22,9 @@ dashboard's Settings > Libraries page. A library has:
 Add / edit / remove from the CLI:
 
 ```sh
-tidecomb library add --id clips --name Clips --path /path/to/media/clips --type video
-tidecomb library edit clips --path /new/path        # only the flags you pass change
-tidecomb library remove clips                       # drops the library and its index rows (files on disk untouched)
+tidecomb library add --id videos --name Videos --path /path/to/media/videos --type video
+tidecomb library edit videos --path /new/path        # only the flags you pass change
+tidecomb library remove videos                      # drops the library and its index rows (files on disk untouched)
 tidecomb library list                               # id, name, type, mounted/missing (status), path
 ```
 
@@ -68,7 +68,7 @@ cache lives separately under `--data-dir` / `$TIDECOMB_DATA_DIR`
 
 ```sh
 tidecomb scan              # all libraries
-tidecomb scan clips        # one library
+tidecomb scan videos       # one library
 ```
 
 Each scan: walks the base path, upserts every video file (by extension:
@@ -77,7 +77,7 @@ changes by size+mtime, purges records whose files are gone, updates
 library stats, then extracts metadata for new/changed files only.
 
 - Dot-directories are skipped: `.Trash-1000` and friends on removable
-  drives, and the library's own `.mm-trash/` (see "Deleting files").
+  drives, and the library's own `.tc-trash/` (see "Deleting files").
 - Metadata phase flags: `--jobs N` (default 8 parallel workers),
   `--refresh-all` (re-extract everything), `--skip-metadata`.
 - `--verify` additionally re-reads each file's head+tail content
@@ -172,6 +172,56 @@ ogg, opus, aac, wav, and wma, expecting the Plex-style
 In the dashboard, audio files play in an inline audio player with
 embedded cover art shown when present.
 
+### Artwork
+
+Tidecomb **shows the artwork that is already inside your audio files**. It
+never fetches, generates or looks up a picture, and it never edits one. Use a
+tag editor, or the music app that built your library, to embed artwork; the
+next scan picks it up. A separate tool can also hand Tidecomb a picture to
+store in a track: see [Setting artwork](#setting-artwork-from-another-tool).
+
+- **Only embedded pictures count.** A `folder.jpg` or `cover.jpg` sitting
+  beside the tracks is not used.
+- **One picture per track.** A file can carry several (front, back,
+  booklet); Tidecomb shows the **first** one, which is the picture Apple
+  Music and iTunes show.
+- **Where it appears:** list rows, grid tiles (square, so the cover isn't
+  cropped), the track page, and, in the iPhone/iPad and Android apps, the
+  lock screen and notification while a track plays. A synced collection
+  keeps its artwork for offline use.
+- **A track with no artwork is normal.** It shows a small music note and
+  costs nothing: the app knows from the scan and doesn't ask the server
+  for a picture it doesn't have.
+
+### Setting artwork from another tool
+
+`PUT /api/files/{id}/artwork` embeds a picture in one track. The request body
+is the picture itself, JPEG or PNG, and the track's library needs write access
+(the API token works):
+
+```sh
+curl -X PUT --data-binary @cover.jpg \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: image/jpeg" \
+  "http://server:8080/api/files/<file-id>/artwork"
+```
+
+- **The picture is embedded exactly as sent.** Tidecomb doesn't resize or
+  re-encode it; a cover is at most 10 MB and 6000 px on its long edge.
+- **mp3, m4a/m4b and flac** tracks only. Other formats are refused.
+- **A track with no picture gains one; a track with one has it replaced.**
+  A track that already holds **two or more** pictures (front and back cover,
+  a booklet) is refused and left alone, because Tidecomb can't tell which one
+  to replace. Tags, rating and the audio are never touched.
+- The file is rewritten through a copy, so the library volume needs free space
+  for about one track while it runs, and the library must be mounted
+  read-write.
+- It sets one track. To cover an album, send the same picture to each track.
+
+Audio libraries open as a list. For a browsable wall of covers, switch the
+library to **Grid** (the view switcher, or the library's default view in
+*Settings → Libraries*). A library indexed before artwork was recorded needs
+**Rebuild all metadata** once; see [Scanning](scanning.md).
+
 ## Searching
 
 ```sh
@@ -179,7 +229,7 @@ tidecomb search --genre Drama --min-rating 4    # criteria filters (AND-combined
 tidecomb search "road trip"                     # full-text (whole words, "phrases", -negation)
 tidecomb search --artist smith -o json          # machine-readable output
 tidecomb search --missing genre,rating          # files lacking key tags
-tidecomb search --library clips --path Vacation --limit 20 --offset 20
+tidecomb search --library videos --path Vacation --limit 20 --offset 20
 ```
 
 - Criteria: `--library`, `--path` (substring), `--genre` / `--album` /
@@ -199,7 +249,10 @@ tidecomb search --library clips --path Vacation --limit 20 --offset 20
 
 ## Finding duplicates
 
-Two tools, because there are two different problems.
+Two tools, because there are two different problems. Exact copies are cheap to
+find because the index already knows every file's content signature. Re-encoded
+or resized copies are the ones that quietly eat the most disk, and they are
+only found by looking at what the files actually contain.
 
 **Exact duplicates** — byte-identical copies — are found from the index alone,
 with no file reads, by grouping on each file's stored content signature. In
@@ -240,7 +293,7 @@ its results rather than saving them as the dashboard's report:
 
 ```sh
 tidecomb similar photo                    # every library that holds photos
-tidecomb similar video clips archive      # just these two libraries
+tidecomb similar video videos movies      # just these two libraries
 tidecomb similar audio -o json            # machine-readable
 tidecomb similar photo --max-difference 15    # match more loosely (0-40, default 5)
 ```
@@ -294,7 +347,7 @@ There is no `tidecomb delete` — deleting is a dashboard action. Select files i
 the browse view, then **Actions → Delete…**.
 
 Deleted files are **moved into the library's own trash**,
-`<library>/.mm-trash/`, keeping their folder structure so you can see where
+`<library>/.tc-trash/`, keeping their folder structure so you can see where
 each came from. Their index records and collection membership are removed,
 but the bytes are still there:
 
@@ -305,11 +358,11 @@ but the bytes are still there:
   the **Trash** section below lists the files, lets you select some to
   delete, or empties the whole thing.
 - **There is no restore.** Deleting from the trash — or emptying it — is
-  permanent. To put a file back, move it out of `.mm-trash/` by hand and
+  permanent. To put a file back, move it out of `.tc-trash/` by hand and
   rescan the library.
 - Managing the trash needs **admin rights on that library**, and the library
   must be online; an unreachable trash is not reported as an empty one.
-- A scan never looks inside `.mm-trash`, so trashed files stay out of the
+- A scan never looks inside `.tc-trash`, so trashed files stay out of the
   index and out of search results even before you empty it.
 - A file whose name is already taken in the trash gets a numeric suffix
   (`beach (2).mp4`); a delete never overwrites what is already there.

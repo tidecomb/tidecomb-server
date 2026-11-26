@@ -64,10 +64,10 @@ func createColl(t *testing.T, h http.Handler, cookie *http.Cookie, body string) 
 
 func TestCollectionCreateValidation(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1"}`)
-	createUser(t, h, `{"username":"u2","password":"password1"}`)
-	u1 := login(t, h, "u1", "password1")
-	u2 := login(t, h, "u2", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1"}`)
+	createUser(t, h, `{"username":"u2","password":"passphrase1"}`)
+	u1 := login(t, h, "u1", "passphrase1")
+	u2 := login(t, h, "u2", "passphrase1")
 
 	// Owner creates "Trip".
 	w := jsonReq(t, h, "POST", "/api/collections", `{"name":"Trip","type":"video"}`, u1)
@@ -108,13 +108,13 @@ func TestCollectionCreateValidation(t *testing.T) {
 }
 
 // TestCollectionSyncMaxBitrate covers the cap's three rules: it is a closed
-// enum, it is audio-only, and empty always means "no cap" regardless of
+// enum, it is audio/mixed-only, and empty always means "no cap" regardless of
 // type — both at creation and via PATCH, since the two paths share the
 // same validator.
 func TestCollectionSyncMaxBitrate(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1"}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1"}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	// Create: an unknown value is rejected outright, before the type gate
 	// even applies.
@@ -129,6 +129,15 @@ func TestCollectionSyncMaxBitrate(t *testing.T) {
 	}
 	// Create: empty is always fine, even on a type that could never set it.
 	video := createColl(t, h, u1, `{"name":"Clips","type":"video"}`)
+	// Create: a mixed collection can hold audio, so it may carry a cap.
+	if w := jsonReq(t, h, "POST", "/api/collections",
+		`{"name":"Everything","type":"mixed","sync_max_bitrate":"160k"}`, u1); w.Code != http.StatusOK {
+		t.Errorf("valid bitrate on mixed: got %d, want 200 (%s)", w.Code, w.Body)
+	}
+	if w := jsonReq(t, h, "POST", "/api/collections",
+		`{"name":"Snaps","type":"photo","sync_max_bitrate":"128k"}`, u1); w.Code != http.StatusBadRequest {
+		t.Errorf("valid bitrate on photo: got %d, want 400 (%s)", w.Code, w.Body)
+	}
 	// Create: a valid value on an audio collection is accepted and echoed
 	// back.
 	w := jsonReq(t, h, "POST", "/api/collections",
@@ -178,8 +187,8 @@ func TestCollectionSyncMaxBitrate(t *testing.T) {
 // TestCollectionSyncMaxBitrate.
 func TestCollectionSyncTranscodeVideo(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1"}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1"}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	// Create: an unknown value is rejected outright, before the type gate
 	// even applies.
@@ -253,8 +262,8 @@ func TestCollectionSyncTranscodeVideo(t *testing.T) {
 // TestCollectionSyncTranscodeVideo.
 func TestCollectionDefaultView(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1"}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1"}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	// Create: an unknown value is rejected.
 	if w := jsonReq(t, h, "POST", "/api/collections",
@@ -318,8 +327,8 @@ func TestCollectionDefaultView(t *testing.T) {
 // that case gets its own check.
 func TestCollectionColumns(t *testing.T) {
 	h, _, _ := testServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1"}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1"}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	// Create: an unknown key is rejected.
 	if w := jsonReq(t, h, "POST", "/api/collections",
@@ -376,16 +385,16 @@ func TestCollectionColumns(t *testing.T) {
 
 func TestCollectionSharingAndRoles(t *testing.T) {
 	h, _, _ := testServer(t)
-	ownerID := createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	vID := createUser(t, h, `{"username":"vgrant","password":"password1"}`)
-	aID := createUser(t, h, `{"username":"agrant","password":"password1","roles":{"clips":"viewer"}}`)
-	createUser(t, h, `{"username":"stranger","password":"password1"}`)
+	ownerID := createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	vID := createUser(t, h, `{"username":"vgrant","password":"passphrase1"}`)
+	aID := createUser(t, h, `{"username":"agrant","password":"passphrase1","roles":{"clips":"viewer"}}`)
+	createUser(t, h, `{"username":"stranger","password":"passphrase1"}`)
 	_ = ownerID
 
-	owner := login(t, h, "owner", "password1")
-	vgrant := login(t, h, "vgrant", "password1")
-	agrant := login(t, h, "agrant", "password1")
-	stranger := login(t, h, "stranger", "password1")
+	owner := login(t, h, "owner", "passphrase1")
+	vgrant := login(t, h, "vgrant", "passphrase1")
+	agrant := login(t, h, "agrant", "passphrase1")
+	stranger := login(t, h, "stranger", "passphrase1")
 
 	id := createColl(t, h, owner, `{"name":"Shared","type":"video"}`)
 	path := "/api/collections/" + id
@@ -456,10 +465,10 @@ func TestCollectionSharingAndRoles(t *testing.T) {
 func TestCollectionItemsAPI(t *testing.T) {
 	h, _, _ := testServer(t)
 	ids := clipsFileIDs(t, h) // two video files
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	vID := createUser(t, h, `{"username":"vgrant","password":"password1"}`) // no library access
-	owner := login(t, h, "owner", "password1")
-	vgrant := login(t, h, "vgrant", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	vID := createUser(t, h, `{"username":"vgrant","password":"passphrase1"}`) // no library access
+	owner := login(t, h, "owner", "passphrase1")
+	vgrant := login(t, h, "vgrant", "passphrase1")
 
 	vid := createColl(t, h, owner, `{"name":"Clips","type":"video"}`)
 	aud := createColl(t, h, owner, `{"name":"Songs","type":"audio"}`)
@@ -549,10 +558,10 @@ func TestCollectionItemsAPI(t *testing.T) {
 func TestStaticCollectionRespectsLibraryAccess(t *testing.T) {
 	h, _, _ := testServer(t)
 	ids := clipsFileIDs(t, h)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	strangerID := createUser(t, h, `{"username":"stranger","password":"password1"}`) // no library access
-	owner := login(t, h, "owner", "password1")
-	stranger := login(t, h, "stranger", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	strangerID := createUser(t, h, `{"username":"stranger","password":"passphrase1"}`) // no library access
+	owner := login(t, h, "owner", "passphrase1")
+	stranger := login(t, h, "stranger", "passphrase1")
 
 	id := createColl(t, h, owner, `{"name":"Clips","type":"video"}`)
 	if w := jsonReq(t, h, "POST", "/api/collections/"+id+"/items",
@@ -589,8 +598,8 @@ func TestStaticCollectionRespectsLibraryAccess(t *testing.T) {
 func TestCollectionsListStatsOptIn(t *testing.T) {
 	h, _, _ := testServer(t)
 	ids := clipsFileIDs(t, h)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	stat := createColl(t, h, owner, `{"name":"Static","type":"video"}`)
 	if w := jsonReq(t, h, "POST", "/api/collections/"+stat+"/items",
@@ -645,8 +654,8 @@ func TestCollectionsListStatsOptIn(t *testing.T) {
 // foreign kind. Both behaviours come from the same config.KindsFor check.
 func TestMixedCollectionAcceptsEveryKind(t *testing.T) {
 	h, photoID, videoID := mixedServer(t)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"roll":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"roll":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	roll := createColl(t, h, owner, `{"name":"Camera Roll","type":"mixed"}`)
 
@@ -683,8 +692,8 @@ func TestMixedCollectionAcceptsEveryKind(t *testing.T) {
 // half-populated collection can never result from a partially valid request.
 func TestSingleKindCollectionRejectsWholeBatch(t *testing.T) {
 	h, photoID, videoID := mixedServer(t)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"roll":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"roll":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	vid := createColl(t, h, owner, `{"name":"Clips","type":"video"}`)
 	w := jsonReq(t, h, "POST", "/api/collections/"+vid+"/items",
@@ -708,8 +717,8 @@ func TestSingleKindCollectionRejectsWholeBatch(t *testing.T) {
 // into the kinds a file can claim.
 func TestCollectionTypeRejectsUnknown(t *testing.T) {
 	h, _, _ := mixedServer(t)
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"roll":"admin"}}`)
-	owner := login(t, h, "owner", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"roll":"admin"}}`)
+	owner := login(t, h, "owner", "passphrase1")
 
 	for _, typ := range []string{"nonsense", "", "camera-roll"} {
 		if w := jsonReq(t, h, "POST", "/api/collections",
@@ -734,12 +743,12 @@ func TestCollectionTypeRejectsUnknown(t *testing.T) {
 func TestCollectionExport(t *testing.T) {
 	h, _, _ := testServer(t)
 	ids := clipsFileIDs(t, h) // two video files, Alpha then Beta
-	createUser(t, h, `{"username":"owner","password":"password1","roles":{"clips":"admin"}}`)
-	vID := createUser(t, h, `{"username":"vgrant","password":"password1"}`) // no library access
-	createUser(t, h, `{"username":"stranger","password":"password1"}`)
-	owner := login(t, h, "owner", "password1")
-	vgrant := login(t, h, "vgrant", "password1")
-	stranger := login(t, h, "stranger", "password1")
+	createUser(t, h, `{"username":"owner","password":"passphrase1","roles":{"clips":"admin"}}`)
+	vID := createUser(t, h, `{"username":"vgrant","password":"passphrase1"}`) // no library access
+	createUser(t, h, `{"username":"stranger","password":"passphrase1"}`)
+	owner := login(t, h, "owner", "passphrase1")
+	vgrant := login(t, h, "vgrant", "passphrase1")
+	stranger := login(t, h, "stranger", "passphrase1")
 
 	vid := createColl(t, h, owner, `{"name":"Road Trip","type":"video","description":"clips from the drive"}`)
 	path := "/api/collections/" + vid
@@ -834,8 +843,8 @@ func TestCollectionExport(t *testing.T) {
 // populates.
 func TestCollectionExportDynamic(t *testing.T) {
 	_, h, _, _ := newTestServer(t)
-	createUser(t, h, `{"username":"u1","password":"password1","roles":{"clips":"admin"}}`)
-	u1 := login(t, h, "u1", "password1")
+	createUser(t, h, `{"username":"u1","password":"passphrase1","roles":{"clips":"admin"}}`)
+	u1 := login(t, h, "u1", "passphrase1")
 
 	w := jsonReq(t, h, "POST", "/api/collections",
 		dynBody("Five star", "video", `{"min_rating":"5"}`), u1)

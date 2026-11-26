@@ -289,17 +289,18 @@ func Convert(ctx context.Context, s *db.Store, lib config.Library, rel string, o
 //
 // Convert is called from several goroutines at once (the server converts a
 // batch in parallel, which is worth most of a 10x where the encoder cannot
-// thread itself). SQLite has exactly one writer, and `busy_timeout` does
-// not save a transaction that upgrades from read to write while another
-// holds the lock — it returns SQLITE_BUSY immediately rather than risk a
-// deadlock. Concurrent conversions duly hit "database is locked", and
-// because a failed reindex is only a warning — the file *was* converted —
-// the visible result was a converted photo whose record still pointed at
-// the original path. That is exactly the id loss this package exists to
-// prevent, arriving quietly.
+// thread itself). Concurrent conversions used to hit "database is locked":
+// a deferred transaction that had read could not wait for the one writer.
+// Write transactions are BEGIN IMMEDIATE now (db.Open, TC-0184), so that
+// failure is gone store-wide — but because a failed reindex is only a
+// warning (the file *was* converted), its visible result was a converted
+// photo whose record still pointed at the original path: exactly the id
+// loss this package exists to prevent, arriving quietly. The lock stays,
+// because the lookup, move and refresh below are three separate calls
+// that must not interleave with another conversion's.
 //
 // Serializing costs nothing worth measuring: the encode is seconds and this
-// is two small statements.
+// is a few small statements.
 var reindexMu sync.Mutex
 
 // reindex moves the existing record onto the converted file and re-extracts

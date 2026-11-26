@@ -17,7 +17,7 @@ import (
 // its old csig, so if the walk ever saw it, reconcileMoves would match it
 // against its own replacement and rewrite that record onto the trash path —
 // the record would survive rather than being purged, and point at
-// .mm-trash. Counting files alone would not catch that.
+// .tc-trash. Counting files alone would not catch that.
 func TestScanIgnoresTrashedFile(t *testing.T) {
 	s, lib := testSetup(t)
 	ctx := context.Background()

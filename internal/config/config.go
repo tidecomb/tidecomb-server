@@ -90,7 +90,7 @@ type Library struct {
 	// back to, and that organize moves a file to when its metadata cannot
 	// fill Structure. Empty = DefaultInboxDir.
 	//
-	// It is deliberately *not* dot-prefixed: unlike .mm-staging (bytes in
+	// It is deliberately *not* dot-prefixed: unlike .tc-staging (bytes in
 	// flight, which the scan walk must never see) the inbox holds real,
 	// finished files that have to be indexed, browsable and editable.
 	InboxPath string `json:"inbox_path,omitempty"`
@@ -432,7 +432,10 @@ func DefaultColumns(t MediaType) []string {
 	case MediaTypeVideo:
 		return []string{"rating", "genre", "artist", "title", "duration", "res", "path"}
 	case MediaTypeAudio:
-		return []string{"rating", "genre", "artist", "title", "duration", "bitrate", "path"}
+		// Title and artist lead because the iPhone's one-line table row shows
+		// only the first two columns; with rating and genre first, a track
+		// without a rating read as just its genre.
+		return []string{"title", "artist", "album", "duration", "rating", "genre", "bitrate", "path"}
 	case MediaTypePhoto:
 		return []string{"title", "rating", "date", "path"}
 	case MediaTypeMixed:
@@ -449,7 +452,7 @@ func DefaultColumns(t MediaType) []string {
 // and grid — are valid for every media type; only the default differs.
 var views = map[MediaType][]string{
 	MediaTypeVideo: {"list", "table", "grid"},
-	MediaTypeAudio: {"table", "list", "grid"},
+	MediaTypeAudio: {"list", "table", "grid"},
 	MediaTypePhoto: {"grid", "list", "table"},
 	MediaTypeMixed: {"grid", "list", "table"},
 }

@@ -23,6 +23,8 @@ import {
   ScanStatus,
   SCAN_ALL_JOB_ID,
   SessionInfo,
+  VersionInfo,
+  PasswordPolicy,
   Settings,
   TranscodeMode,
   TrashEntry,
@@ -150,6 +152,7 @@ export function SettingsPage({
             {LABELS[s]}
           </a>
         ))}
+        <SourceLink />
       </nav>
       <div className="settings-content">
         {active === "users" && (
@@ -176,6 +179,31 @@ export function SettingsPage({
         {active === "setup" && <SetupPage />}
         {active === "account" && <AccountSection />}
       </div>
+    </div>
+  );
+}
+
+// SourceLink offers the server's source code and license. It sits in the nav
+// rather than on Server because Server is admin-only and the AGPL's offer of
+// source is owed to everyone using the server, not just its operator. It
+// renders nothing until /api/version answers (and if it never does), so a
+// failure costs a missing footer, never an error.
+function SourceLink() {
+  const [v, setV] = useState<VersionInfo>();
+  useEffect(() => {
+    let live = true;
+    api.version().then((x) => live && setV(x)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!v?.source_url) return null;
+  return (
+    <div className="settings-nav-source">
+      <a href={v.source_url} target="_blank" rel="noreferrer">
+        Source code
+      </a>
+      {v.license && <span> · {v.license}</span>}
     </div>
   );
 }
@@ -306,6 +334,7 @@ const SCAN_TIERS: {
 // a running one reports how far along it is rather than a bare spinner.
 function scanLabel(s?: ScanStatus): string {
   if (s?.state !== "running") return "Scan";
+  if (s.phase === "queued") return "Queued";
   if (s.total > 0) return `Scanning ${Math.floor((s.done / s.total) * 100)}%`;
   return "Scanning…";
 }
@@ -443,6 +472,14 @@ function LibraryActions({
 
   return (
     <div className="lib-actions">
+      {/* The last scan's failure, until the next one runs. Without it a scan
+          that indexed nothing reads as an empty library: the error otherwise
+          reaches only the page that started it, once (TC-0184). */}
+      {!running && status?.error && (
+        <span className="badge failed" title={status.error}>
+          Last scan failed
+        </span>
+      )}
       <button
         className="scan-btn"
         disabled={blocked}
@@ -542,6 +579,7 @@ function ServerPage() {
       </p>
 
       <ServerNameSetting />
+      <PasswordPolicySetting />
 
       <div className="setting-block">
         <h3>Media tools</h3>
@@ -1241,7 +1279,7 @@ function HoverCachePanel({ hoverCache }: { hoverCache: ServerInfo["hover_cache"]
       .then((s) => {
         if (!live) return;
         setSettings(s);
-        setDraftMB(String(Math.round(s.hover_cache_max_bytes / (1024 * 1024))));
+        setDraftMB(String(Math.round((s.hover_cache_max_bytes ?? 0) / (1024 * 1024))));
       })
       .catch((e) => live && setError(String((e as Error).message ?? e)));
     return () => {
@@ -1346,6 +1384,99 @@ function HoverCachePanel({ hoverCache }: { hoverCache: ServerInfo["hover_cache"]
 // Queue keeps finished jobs at all, and for how many days. One server-wide
 // value, set only here — the Job Queue page and the Apple client just show
 // it. Turning it off, or shortening the window, trims the table at once.
+// The policies, weakest first, as the server defines them (internal/passwords).
+const PASSWORD_POLICIES: { value: PasswordPolicy; label: string; min: number }[] = [
+  { value: "home", label: "Home: 8 characters, for a server on your own network", min: 8 },
+  { value: "standard", label: "Standard: 12 characters, for a shared household or a VPN", min: 12 },
+  { value: "exposed", label: "Exposed: 14 characters, for a server reachable from the Internet", min: 14 },
+];
+const policyRank = (p?: string) => PASSWORD_POLICIES.findIndex((x) => x.value === p);
+
+// PasswordPolicySetting picks the password policy (TC-0183). The server's
+// --password-policy flag is a floor: options below it are disabled, and the
+// policy in force is the stricter of the two. The network hint is advice
+// only; it never blocks anything.
+function PasswordPolicySetting() {
+  const [settings, setSettings] = useState<Settings>();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    api
+      .settings()
+      .then((s) => live && setSettings(s))
+      .catch((e) => live && setError(String((e as Error).message ?? e)));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const choose = async (value: PasswordPolicy) => {
+    if (!settings) return;
+    // Choosing the floor itself stores nothing: follow the flag, so raising
+    // the flag later is not undercut by a stale stored copy of the old one.
+    const patch = value === settings.password_policy_floor ? "" : value;
+    setBusy(true);
+    setMsg("");
+    setError("");
+    try {
+      setSettings(await api.updateSettings({ password_policy: patch }));
+      setMsg("Saved. Applies to passwords set from now on; nobody is signed out.");
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const floor = policyRank(settings?.password_policy_floor);
+  return (
+    <div className="setting-block">
+      <h3>Password policy</h3>
+      <p className="hint">
+        The rules for every new password: a minimum length, and never a commonly
+        used password or the account's own username. Existing passwords keep
+        working until they are changed. Stricter policies also make each
+        password slower to crack if the database is ever copied.
+      </p>
+      {error && <div className="error">{error}</div>}
+      {msg && <div className="hint">{msg}</div>}
+      {!settings ? (
+        <p className="hint">Loading…</p>
+      ) : (
+        <>
+          <select
+            value={settings.password_policy}
+            disabled={busy}
+            onChange={(e) => choose(e.target.value as PasswordPolicy)}
+          >
+            {PASSWORD_POLICIES.map((p, i) => (
+              <option key={p.value} value={p.value} disabled={i < floor}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {floor > 0 && (
+            <p className="hint">
+              This server was started with --password-policy=
+              {settings.password_policy_floor}, so weaker policies are unavailable.
+            </p>
+          )}
+          {settings.network_reachable && settings.password_policy === "home" && (
+            <p className="hint">
+              This server is reachable from the network, not only from this
+              machine. Consider Standard, or Exposed if it can be reached from the
+              Internet.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function JobHistorySetting() {
   const [settings, setSettings] = useState<Settings>();
   const [draftDays, setDraftDays] = useState("");
@@ -3912,7 +4043,7 @@ function GlobalTrashSection({
     <div className="columns-config">
       <h3>Trash</h3>
       <p className="hint">
-        Deleted files are moved to <code>.mm-trash/</code> inside the library
+        Deleted files are moved to <code>.tc-trash/</code> inside the library
         they came from, so they still take up disk space until they are
         removed from here. There is no restore: deleting from the trash is
         permanent.
@@ -4043,7 +4174,7 @@ function GlobalTrashSection({
         <Modal title="Delete from trash" onClose={closeConfirm}>
           <div className="bulk-note danger">
             <b>{selected.size}</b> file(s) will be deleted from their
-            libraries' <code>.mm-trash/</code> permanently. This is not the
+            libraries' <code>.tc-trash/</code> permanently. This is not the
             same as deleting from the library — these files have already
             been deleted once, and there is nothing left to recover them
             from.

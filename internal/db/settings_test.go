@@ -17,7 +17,7 @@ var settingsHexID24 = regexp.MustCompile(`^[0-9a-f]{24}$`)
 // table and reshapeDerived only ever touches the scan-derived half.
 func TestServerIDStable(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "mm-test.db")
+	path := filepath.Join(t.TempDir(), "tc-test.db")
 
 	s, err := Open(path)
 	if err != nil {
@@ -164,7 +164,7 @@ func TestHoverCacheStats(t *testing.T) {
 // import internal/mtest, which itself imports internal/db.
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "mm-test.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "tc-test.db"))
 	if err != nil {
 		t.Fatalf("opening test store: %v", err)
 	}

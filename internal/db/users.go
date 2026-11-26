@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -31,9 +32,66 @@ func (u *User) CheckPassword(pw string) bool {
 	return bcrypt.CompareHashAndPassword(u.PasswordHash, []byte(pw)) == nil
 }
 
-// HashPassword bcrypt-hashes a password for storage in User.PasswordHash.
+// passwordCost is bcrypt's default, the cost HashPassword uses. The server
+// hashes at its password policy's cost instead (HashPasswordCost); this one
+// remains for seeding and tests.
+const passwordCost = bcrypt.DefaultCost
+
+// HashPassword bcrypt-hashes a password at the default cost. A server path
+// that sets a password uses HashPasswordCost with the policy's cost.
 func HashPassword(pw string) ([]byte, error) {
-	return bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+	return HashPasswordCost(pw, passwordCost)
+}
+
+// HashPasswordCost bcrypt-hashes a password at cost, for storage in
+// User.PasswordHash. It fails for a password over 72 bytes; callers check
+// that first (passwords.Check) so the user sees why.
+func HashPasswordCost(pw string, cost int) ([]byte, error) {
+	return bcrypt.GenerateFromPassword([]byte(pw), cost)
+}
+
+// HashCost is the bcrypt cost u's stored hash was made at, 0 if the hash
+// is unreadable.
+func (u *User) HashCost() int {
+	c, err := bcrypt.Cost(u.PasswordHash)
+	if err != nil {
+		return 0
+	}
+	return c
+}
+
+var dummy struct {
+	mu     sync.Mutex
+	hashes map[int][]byte
+}
+
+// CheckPasswordForMissingUser spends the bcrypt work a real CheckPassword
+// would at cost, against a fixed hash no password matches, so a login for
+// an unknown username takes as long as a wrong password for a known one
+// (TC-0182 finding 8). Pass the cost new hashes are made at: accounts still
+// on an older, cheaper hash are re-hashed at their next login, so that is
+// the cost a real account converges on. One hash per cost, made on first
+// use; call this at startup so the first miss does not pay for that. It
+// always fails; nothing is returned because there is nothing to decide.
+func CheckPasswordForMissingUser(pw string, cost int) {
+	dummy.mu.Lock()
+	h, ok := dummy.hashes[cost]
+	if !ok {
+		var err error
+		// Any fixed input serves: the salt makes the hash unguessable and
+		// the result is discarded.
+		h, err = bcrypt.GenerateFromPassword([]byte("tidecomb-no-such-user"), cost)
+		if err != nil {
+			dummy.mu.Unlock()
+			panic("db: dummy password hash: " + err.Error())
+		}
+		if dummy.hashes == nil {
+			dummy.hashes = map[int][]byte{}
+		}
+		dummy.hashes[cost] = h
+	}
+	dummy.mu.Unlock()
+	_ = bcrypt.CompareHashAndPassword(h, []byte(pw))
 }
 
 // Session is one server-side browser session. The id is the random

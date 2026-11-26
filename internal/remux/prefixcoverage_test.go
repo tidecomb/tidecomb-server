@@ -20,7 +20,7 @@ import (
 // beside the *source* file rather than in scratch space, per `Spec.dst()`
 // — and asserts its `Prefix` is registered in TempPrefixes.
 //
-// This is the check finding 5 asks for: `.mmtag-`, `.movconvert-` and now
+// This is the check finding 5 asks for: `.tctag-`, `.movconvert-` and now
 // `.subout-`/`.subedit-`/`.thumbembed-` all went unregistered because
 // nothing re-derived the rule from the call sites themselves. A future
 // fourth recurrence fails this test instead of waiting to be found by

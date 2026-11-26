@@ -6,8 +6,11 @@
 # it stays manual — see the "kid3-cli PlugIns" lesson in the design notes:
 # a tool that loads and exits 0 can still silently do nothing.
 #
-# Usage: powershell -File packaging\windows\verify-bundle.ps1 [-Zip <path>]
-# Defaults to the newest zip in dist\windows\.
+# Runs on the Windows test machine against a zip built on Linux/macOS
+# (`task windows:zip` there); copy the zip and this script over.
+#
+# Usage: powershell -ExecutionPolicy Bypass -File verify-bundle.ps1 -Zip <path>
+# Without -Zip it uses the newest zip in dist\windows\ (a repo checkout).
 
 param(
     [string]$Zip
@@ -29,10 +32,10 @@ if (-not $Zip) {
         Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
 if (-not $Zip -or -not (Test-Path $Zip)) {
-    throw "No zip found - run 'task windows:zip' first, or pass -Zip <path>."
+    throw "No zip found - pass -Zip <path> (build it with 'task windows:zip' on the Linux/macOS machine)."
 }
 
-$Temp = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-verify-" + [guid]::NewGuid())
+$Temp = Join-Path ([System.IO.Path]::GetTempPath()) ("tc-verify-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $Temp | Out-Null
 Expand-Archive -Path $Zip -DestinationPath $Temp
 $Stage = Get-ChildItem $Temp -Directory | Select-Object -First 1 -ExpandProperty FullName

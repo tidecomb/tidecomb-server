@@ -288,7 +288,7 @@ func (s *Server) handleLibraryScan(w http.ResponseWriter, r *http.Request) {
 
 	job, started := s.scans.begin(id, mode, actorOf(caller(r)))
 	if !started {
-		jsonError(w, http.StatusConflict, "a scan is already running for this library")
+		jsonError(w, http.StatusConflict, "a scan is already queued or running for this library")
 		return
 	}
 	// The server-lifetime context, not the request's: a client that
@@ -475,7 +475,7 @@ func (s *Server) handleLibraryDelete(w http.ResponseWriter, r *http.Request) {
 	// keep writing rows for a library that no longer exists. Refuse rather
 	// than resurrect it.
 	if s.scans.running(id) {
-		jsonError(w, http.StatusConflict, "a scan is running for this library")
+		jsonError(w, http.StatusConflict, "a scan is queued or running for this library")
 		return
 	}
 	if err := s.store.DeleteLibrary(r.Context(), id); err != nil {

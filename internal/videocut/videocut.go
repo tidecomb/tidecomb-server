@@ -265,7 +265,7 @@ func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) er
 		Src:     src,
 		Dst:     dst,
 		Label:   "cut",
-		Prefix:  "mmcut",
+		Prefix:  "tccut",
 		SrcArgs: r.SrcArgs(),
 		Args:    r.Args(),
 		// ffmpeg's mov/mp4 muxer omits the 'rate' atom, so re-apply a tag

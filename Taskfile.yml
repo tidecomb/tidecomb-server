@@ -17,7 +17,7 @@ vars:
   # dev/compose flow never accidentally pushes or pulls from a registry.
   GHCR_IMAGE: ghcr.io/tidecomb/tidecomb-server
   # Repo-local SQLite database for the host-side run/scan:local flow.
-  LOCAL_DB: .data/mm-local.db
+  LOCAL_DB: .data/tc-local.db
   # Its thumbnail cache and log live beside it, not in the per-user cache dir that an
   # installed app uses (and that the old-name guard watches).
   LOCAL_DATA: .data/cache
@@ -48,12 +48,17 @@ tasks:
   # ---------------------------------------------------------------- build
   build:
     desc: Full build — frontend + binary with embedded dashboard
+    # once per invocation: `run` depends on build both directly and through
+    # libs:test, and Task starts deps in parallel, so without this two builds
+    # ran at once.
+    run: once
     cmds:
       - task: build:web
       - task: build:go
 
   build:web:
     desc: Build the dashboard frontend into web/dist
+    run: once
     dir: web
     cmds:
       - npm install
@@ -68,9 +73,9 @@ tasks:
 
   build:go:
     desc: Build the tidecomb binary (embeds web/dist if present)
+    run: once
     cmds:
       - go build -o {{.BINARY}} ./cmd/tidecomb
-      - ln -sf {{.BINARY}} mm
     sources:
       - '**/*.go'
       - go.mod
@@ -89,7 +94,7 @@ tasks:
   # Packages the server as a menu-bar app in a DMG. Full rationale and the
   # signing phases: packaging/macos/README.md.
   macos:dmg:
-    desc: 'Build Tidecomb.app + DMG (arm64; ARCH=amd64, VERSION=x.y.z, DEVELOPER_ID=... to override)'
+    desc: 'Build Tidecomb Server.app + DMG (arm64; ARCH=amd64, VERSION=x.y.z, DEVELOPER_ID=... to override)'
     platforms: [darwin]
     deps: [build:web]
     cmds:
@@ -98,11 +103,23 @@ tasks:
     generates:
       - dist/macos/*.dmg
 
-  macos:verify:
-    desc: Check a built Tidecomb.app is self-contained (no Homebrew dependency)
+  # The wrapper is built with bare swiftc (no Xcode project, no XCTest), so its
+  # tests are too: a plain executable that compiles the pure-Foundation EnvFile
+  # with a main.swift of checks and exits non-zero on a failure. The AppKit side
+  # (window, restart, rollback) is checked by hand; see TC-0185.
+  macos:test:
+    desc: Unit-test the macOS wrapper's settings-file parser (no app build needed)
     platforms: [darwin]
     cmds:
-      - ./packaging/macos/verify-bundle.sh {{.APP | default "dist/macos/Tidecomb.app"}}
+      - mkdir -p .data
+      - swiftc -o .data/envfile-tests packaging/macos/TidecombApp/EnvFile.swift packaging/macos/TidecombAppTests/main.swift
+      - ./.data/envfile-tests
+
+  macos:verify:
+    desc: Check a built Tidecomb Server.app is self-contained (no Homebrew dependency)
+    platforms: [darwin]
+    cmds:
+      - ./packaging/macos/verify-bundle.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
 
   # Fast host test loop: rebuild the app (no DMG — skips notarization/source
   # collection), swap it into /Applications, relaunch. The library config and
@@ -115,16 +132,28 @@ tasks:
     deps: [build:web]
     cmds:
       - SKIP_DMG=1 ./packaging/macos/build-dmg.sh
-      - ./packaging/macos/verify-bundle.sh dist/macos/Tidecomb.app
+      - ./packaging/macos/verify-bundle.sh "dist/macos/Tidecomb Server.app"
       - |
         # Graceful quit first so the wrapper stops its tidecomb child and releases the
-        # DB; then force-clear any stragglers before overwriting the bundle.
-        osascript -e 'quit app "Tidecomb"' 2>/dev/null || true
-        pkill -x Tidecomb 2>/dev/null || true
-        pkill -f '/Applications/Tidecomb.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
-        rm -rf /Applications/Tidecomb.app
-        cp -R dist/macos/Tidecomb.app /Applications/Tidecomb.app
-        open /Applications/Tidecomb.app
+        # DB; then force-clear any stragglers before overwriting the bundle. Quit by
+        # bundle id: the current one, and the pre-2026-11-24 one (an older install is
+        # still running under it until it is replaced).
+        osascript -e 'quit app id "com.tidecomb.mediaserver"' 2>/dev/null || true
+        osascript -e 'quit app id "com.tidecomb.server"' 2>/dev/null || true
+        pkill -x TidecombServer 2>/dev/null || true
+        pkill -f '/Applications/Tidecomb Server.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
+        # The server was "Tidecomb.app" before the rename, which is now the macOS
+        # client's name. Remove that path only when it is the old server (by bundle
+        # id), never the client.
+        old=/Applications/Tidecomb.app
+        if [ -d "$old" ] && [ "$(defaults read "$old/Contents/Info" CFBundleIdentifier 2>/dev/null)" = com.tidecomb.server ]; then
+          pkill -f "$old/Contents/MacOS/" 2>/dev/null || true
+          rm -rf "$old"
+          echo "Removed the pre-rename server app ($old)."
+        fi
+        rm -rf "/Applications/Tidecomb Server.app"
+        cp -R "dist/macos/Tidecomb Server.app" "/Applications/Tidecomb Server.app"
+        open "/Applications/Tidecomb Server.app"
       - 'echo "Reinstalled and relaunched — open http://127.0.0.1:8080/ (or reload it). Your library config + index are untouched at ~/Library/Application Support/tidecomb/index.db."'
 
   macos:sources:
@@ -152,43 +181,36 @@ tasks:
       - rm -rf dist/macos
 
   # --------------------------------------------------------- windows build
-  # Portable tidecomb.exe + bundled-tools zip, built and tested ON a real Windows
-  # machine (unlike the macOS tasks above, this isn't a cross-compile-only
-  # step — Windows resolves DLLs from the exe's own directory, so there's no
-  # separate "stage on any OS, finish on the real OS" split worth having).
-  # Full rationale, tool provenance, and the verification checklist:
-  # packaging/windows/README.md.
+  # Portable tidecomb.exe + bundled-tools zip, built from Linux or macOS: the
+  # server is pure Go (CGO off), so it cross-compiles, and the bundled tools are
+  # prebuilt, SHA-256-pinned Windows downloads staged by fetch-tools.sh. Nothing
+  # here executes a Windows binary. Windows is only needed to TEST the result
+  # (copy the zip over and run verify-bundle.ps1 plus the manual checklist).
+  # Tool provenance and the checklist: packaging/windows/README.md.
   windows:deps:
-    desc: 'Install the Go/Task/Git/Node toolchain + ffmpeg via winget (idempotent), stage ffmpeg into packaging/windows/tools/ffmpeg, then print manual-download steps for the rest'
-    platforms: [windows]
+    desc: 'Download + stage the pinned Windows tools into packaging/windows/tools/ (cached in .cache/windows-tools/)'
     cmds:
-      - powershell -ExecutionPolicy Bypass -File packaging/windows/deps.ps1
+      - ./packaging/windows/fetch-tools.sh
 
   windows:zip:
-    desc: 'Build the portable tidecomb.exe + bundled-tools zip for Windows (VERSION=x.y.z, ARCH=amd64|arm64 to override)'
-    platforms: [windows]
+    desc: 'Build the portable tidecomb.exe + bundled-tools zip for Windows (VERSION=x.y.z to override)'
     deps: [build:web]
     cmds:
-      # -Version must be quoted: unquoted, an unset VERSION renders as nothing
-      # and PowerShell reads the next token (-Arch) as -Version's value
-      # instead, erroring "Missing an argument for parameter 'Version'".
-      # Quoted, VERSION unset becomes an explicit "" that build-zip.ps1's own
-      # `if (-not $Version)` fallback (git describe, then 0.0.0-dev) handles.
-      - powershell -ExecutionPolicy Bypass -File packaging/windows/build-zip.ps1 -Version "{{.VERSION}}" -Arch {{.ARCH | default "amd64"}}
+      - task: windows:deps
+      - VERSION='{{.VERSION}}' ./packaging/windows/build-zip.sh
     generates:
       - dist/windows/*.zip
 
   windows:verify:
-    desc: 'Sanity-check the bundled tools in the newest built zip actually run (not a correctness check — see README)'
-    platforms: [windows]
+    desc: 'Static check of the newest Windows zip (files present, 64-bit PE, CRLF); whether tools RUN needs verify-bundle.ps1 on Windows'
     cmds:
-      - powershell -ExecutionPolicy Bypass -File packaging/windows/verify-bundle.ps1
+      - ./packaging/windows/verify.sh
 
   windows:clean:
-    desc: Remove the built Windows zip and staged tools
-    platforms: [windows]
+    desc: Remove the built Windows zip and staged tools (keeps the download cache)
     cmds:
-      - powershell -Command "Remove-Item -Recurse -Force dist\windows -ErrorAction SilentlyContinue"
+      - chmod -R u+rwX packaging/windows/tools dist/windows 2>/dev/null || true
+      - rm -rf dist/windows packaging/windows/tools
 
   # ---------------------------------------------------------------- release
   # Publishing to GitHub Releases, driven by hand from a maintainer's machine
@@ -213,8 +235,8 @@ tasks:
       - |
         cat > dist/release-notes.md <<'NOTES'
         ## Downloads
-        - **macOS** — `Tidecomb-{{.VERSION}}-<arch>.dmg` (+ `corresponding-source-{{.VERSION}}.tar.gz`, a GPL/LGPL license obligation named in the DMG's own notice — not optional)
-        - **Windows** — `mm-{{.VERSION}}-windows-<arch>.zip`
+        - **macOS** — `Tidecomb-Server-{{.VERSION}}-<arch>.dmg` (+ `corresponding-source-{{.VERSION}}.tar.gz`, a GPL/LGPL license obligation named in the DMG's own notice — not optional)
+        - **Windows** — `tidecomb-{{.VERSION}}-windows-<arch>.zip`
         - **Linux** — no binary asset here; pull the container image instead:
           ```
           docker pull {{.GHCR_IMAGE}}:{{.VERSION}}
@@ -272,7 +294,7 @@ tasks:
       - task: release:ensure
       - >-
         gh release upload v{{.VERSION}}
-        dist/macos/Tidecomb-{{.VERSION}}-{{.ARCH | default "arm64"}}.dmg
+        dist/macos/Tidecomb-Server-{{.VERSION}}-{{.ARCH | default "arm64"}}.dmg
         dist/macos/corresponding-source-{{.VERSION}}.tar.gz
         --clobber
 
@@ -292,20 +314,19 @@ tasks:
       - 'echo "Pushed {{.GHCR_IMAGE}}:{{.VERSION}} — collaborators need read:packages to pull"'
 
   release:windows:
-    desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; run on the Windows machine)'
-    platforms: [windows]
+    desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; test it on a Windows machine first)'
     preconditions:
       - sh: '[ -n "{{.VERSION}}" ]'
         msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:windows'
       - sh: 'command -v gh >/dev/null'
-        msg: 'gh is not installed — winget install GitHub.cli && gh auth login'
+        msg: 'gh is not installed (brew install gh / apt install gh, then gh auth login)'
     cmds:
       - task: windows:zip
       - task: windows:verify
       - task: release:ensure
       - >-
         gh release upload v{{.VERSION}}
-        dist/windows/mm-{{.VERSION}}-windows-{{.ARCH | default "amd64"}}.zip
+        dist/windows/tidecomb-{{.VERSION}}-windows-amd64.zip
         --clobber
 
   # ------------------------------------------------------------ disk hygiene
@@ -316,7 +337,7 @@ tasks:
   clean:
     desc: Remove this repo's build artifacts (binary, frontend, macOS app/DMG)
     cmds:
-      - rm -f {{.BINARY}} mm
+      - rm -f {{.BINARY}}
       - rm -rf web/dist web/node_modules
       - rm -rf dist
 
@@ -443,7 +464,7 @@ tasks:
     # the BuildKit cache. This drops both. It does NOT touch tagged images
     # (tidecomb), running/stopped containers, or the ./.data/
     # instance tree (which now holds the SQLite DB + thumbnail cache
-    # under .data/mm-data, bind-mounted rather than in a named volume).
+    # under .data/tc-data, bind-mounted rather than in a named volume).
     cmds:
       - docker image prune -f
       - docker builder prune -f

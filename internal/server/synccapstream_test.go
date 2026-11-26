@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -38,6 +39,29 @@ func synthAudio(t *testing.T, path, codec, bitrate string, seconds int) {
 		"-f", "lavfi", "-i", "sine=frequency=440:duration="+strconv.Itoa(seconds),
 		"-c:a", codec, "-b:a", bitrate, path).CombinedOutput(); err != nil {
 		t.Fatalf("synthesizing %s: %v: %s", path, err, out)
+	}
+}
+
+// assertWellFormedFragments walks a fragmented MP4's top-level boxes and
+// fails on the shape a pipe produced before -frag_duration: one moof whose
+// size field is 0 ("to end of file"), which ffprobe's bitrate read tolerates
+// but no player does. A 5 s file at 1 s fragments has several moofs.
+func assertWellFormedFragments(t *testing.T, b []byte) {
+	t.Helper()
+	moofs := 0
+	for i := 0; i+8 <= len(b); {
+		size := int(binary.BigEndian.Uint32(b[i : i+4]))
+		kind := string(b[i+4 : i+8])
+		if size < 8 {
+			t.Fatalf("top-level %q box at offset %d has size %d: not a well-formed fragmented MP4", kind, i, size)
+		}
+		if kind == "moof" {
+			moofs++
+		}
+		i += size
+	}
+	if moofs < 2 {
+		t.Errorf("capped stream has %d moof fragments, want several (one fragment is the size-0 pipe failure)", moofs)
 	}
 }
 
@@ -168,6 +192,7 @@ func TestStreamCapsAudioWithoutMaterializingAFile(t *testing.T) {
 	if err := os.WriteFile(outPath, body, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	assertWellFormedFragments(t, body)
 	gotBps := probeAudio(t, outPath)
 	if gotBps <= 0 {
 		t.Fatal("could not read a bitrate back from the capped response")

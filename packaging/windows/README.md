@@ -1,28 +1,29 @@
 # Windows packaging (portable zip)
 
-Packages the **server** (`tidecomb.exe`) as a portable zip for Windows — no
-installer, no Docker Desktop, no Linux VM. Built and bundled on a real
-Windows machine (not cross-compiled blind from macOS), because the bundled
-tools below need a real test loop the same way the macOS DMG's Helpers do.
-Full rationale: `TC-0041`.
+Packages the **server** (`tidecomb.exe`) as a portable zip for Windows: no
+installer, no Docker Desktop, no Linux VM. **It is built on Linux or macOS and
+only tested on Windows.** `tidecomb` is pure Go (CGO off), so it cross-compiles,
+and every bundled tool is a prebuilt Windows download pinned by SHA-256, so
+assembling the zip needs no Windows machine. What does need real Windows is
+checking that the tools *run* (the macOS DMG hit the same class of problem), so
+that step is a short manual pass on a laptop. Full rationale: `TC-0041`.
 
 ## Layout
 
 ```
 packaging/windows/
-  deps.ps1                installs Go/Task/Git/Node.js + ffmpeg via winget (idempotent),
-                             prints manual-download steps for the rest
-  build-zip.ps1        assembles tidecomb.exe + bundled tools into the zip
-  verify-bundle.ps1     sanity-checks the bundled tools actually run
-  start.bat              end-user launcher (copied into the zip)
-  cleanup.bat             end-user uninstall/cleanup (copied into the zip)
-  README-windows.txt       end-user instructions (copied into the zip)
-  NOTICE.txt               license/no-redistribution notice (copied into the zip)
-  installer.iss             Inno Setup script — drafted, not currently used
-                             (see "A friendlier installer, if it's ever needed" below)
-  tools/                   NOT committed — bundled tool binaries staged here (winget
-                             tools by `task windows:deps`, the rest by hand), gitignored
-                             the same way dist/ is. One subfolder per tool — see below.
+  fetch-tools.sh        downloads each tool (cached, SHA-256-checked) and stages it into tools/
+  build-zip.sh          cross-compiles tidecomb.exe and zips it with the staged tools
+  verify.sh             static check of the zip (files present, 64-bit PE, CRLF); any host
+  verify-bundle.ps1     run-it check; runs on the Windows laptop, against the copied zip
+  start.bat             end-user launcher (copied into the zip, CRLF-converted)
+  cleanup.bat           end-user uninstall/cleanup (same)
+  README-windows.txt    end-user instructions (same)
+  NOTICE.txt            license/no-redistribution notice (same)
+  installer.iss         Inno Setup script: drafted, not currently used
+                          (see "A friendlier installer, if it's ever needed" below)
+  tools/                NOT committed: staged by fetch-tools.sh, one subfolder per tool,
+                          gitignored like dist/. Downloads are cached in .cache/windows-tools/.
 ```
 
 ### One subfolder per tool, not one shared `bin\`
@@ -49,14 +50,17 @@ guessing.
 
 ## What tidecomb actually shells out to (from `Dockerfile`)
 
-| Tool | Role | Stage into | Source |
+The versions and hashes are pinned at the top of `fetch-tools.sh`; the staged
+set is recorded in `bin\VERSIONS.txt` inside the zip.
+
+| Tool | Role | Staged into | What `fetch-tools.sh` takes |
 |---|---|---|---|
-| `ffmpeg`, `ffprobe` | chapters, video technical metadata | `tools\ffmpeg\` (staged automatically) | `task windows:deps` runs `winget install Gyan.FFmpeg`, then copies `ffmpeg.exe`/`ffprobe.exe` from wherever winget put them on `PATH` into `tools\ffmpeg\` itself — winget only installs for the local machine, it doesn't stage into the zip, so `deps.ps1` does that copy. Static "full" build, no separate DLLs. |
-| `exiftool` | EXIF/XMP read; carries metadata onto RAW-converted output | `tools\exiftool\` | exiftool.org standalone Windows exe — rename `exiftool(-k).exe` → `exiftool.exe`. No Perl needed, unlike the macOS build. |
-| `kid3-cli` | audio/video tag + rating writes (Qt/TagLib) | `tools\kid3-cli\` | official portable 64-bit zip, kid3.kde.org — unzip the whole thing so its Qt DLLs stay with it; run with `--portable`. **Confirm the TagLib metadata plugin is present** — that's what actually reads/writes tags; see the macOS PlugIns lesson below. |
-| `vips` | JPEG/HEIC encode in the photo-convert pipeline | `tools\vips\` | official `vips-dev-w64-all-x.y.z.zip`, github.com/libvips/build-win64-mxe releases — copy the zip's inner `bin\` folder's contents (that's where `vips.exe` and its DLLs actually are). Confirm the "all" variant's HEIC encode works. |
-| `dcraw_emu` | RAW (CR2 etc.) decode — mandatory, not a fallback (CR2 is a TIFF container, so `vips` alone never reaches a RAW decoder) | `tools\dcraw_emu\` | LibRaw's own releases — **not yet verified in this pass**, check before relying on it |
-| `czkawka_cli` | perceptual similarity | `tools\czkawka\` | github.com/qarmin/czkawka releases, v12.0.1 (final release upstream). **Must be a `..._heif_raw_avif_...` build** if one exists for Windows — the plain build silently skips every HEIC and CR2, per the Dockerfile's own comment. If Windows only ships the plain variant, similarity search over those formats will silently return nothing; document that gap rather than ship it unexplained. |
+| `ffmpeg`, `ffprobe` | chapters, video technical metadata, encode quality check | `tools/ffmpeg/` | gyan.dev "**full**" static build (via the GyanD/codexffmpeg release), `ffmpeg.exe` + `ffprobe.exe` only. **Full, not essentials:** the quality check needs libvmaf, which essentials lacks. |
+| `exiftool` | EXIF/XMP read; carries metadata onto RAW-converted output | `tools/exiftool/` | exiftool.org's 64-bit Windows zip (hosted on SourceForge): `exiftool(-k).exe` renamed `exiftool.exe`, plus its `exiftool_files/` (bundled perl), which must sit beside it. |
+| `kid3-cli` | audio/video tag + rating writes (Qt/TagLib) | `tools/kid3-cli/` | kid3.kde.org's 64-bit Windows zip (Qt 6), whole tree so the Qt DLLs and `plugins/` stay with it; GUI exe and handbooks dropped. The script fails if `plugins/libtaglibmetadata.dll` is absent: without it kid3-cli runs, exits 0 and writes nothing. |
+| `vips` | JPEG/HEIC encode in the photo-convert pipeline | `tools/vips/` | libvips/build-win64-mxe `vips-dev-x64-all-*.zip`, its inner `bin/` (exe, DLLs and `vips-modules-*/`). |
+| `dcraw_emu` | RAW (CR2 etc.) decode: mandatory, not a fallback (CR2 is a TIFF container, so `vips` alone never reaches a RAW decoder) | `tools/dcraw_emu/` | **Built from source** (LibRaw's own source tree from the pinned `LibRaw-*-Win64.zip`) with MinGW-w64, fully static, so it imports only Windows system DLLs. LibRaw's prebuilt Windows binary needs the MSVC runtime, which we would have to redistribute or make users install. OpenMP, zlib (deflate DNG only) and LCMS are off; CR2 needs none. Compiled once per LibRaw version (about 20 s) and cached. Needs `x86_64-w64-mingw32-g++` on the build machine. |
+| `czkawka_cli` | perceptual similarity | `tools/czkawka/` | qarmin/czkawka's `windows_czkawka_cli.exe`. **Plain build only**: upstream publishes no `heif_raw_avif` variant for Windows. See "Known gaps". |
 
 Each of these goes in its own subfolder, never merged into a shared one —
 see "One subfolder per tool" above for why (`kid3-cli` and `czkawka_cli` in
@@ -69,32 +73,37 @@ simplification, not a corner being cut.
 
 ## Build
 
-**On the Windows laptop** (the DMG's Phase-1/2 split doesn't apply here —
-there's no cross-compile-only phase worth doing separately, since the whole
-point is a real test loop on real hardware):
+On the Linux or macOS machine, from the repo root (needs `go`, `node`/`npm`,
+`curl`, `unzip`, `zip`, `file`, and MinGW-w64: `brew install mingw-w64` / `apt install g++-mingw-w64-x86-64`):
 
-```powershell
-task windows:deps    # winget install go, task, git, node.js (npm), ffmpeg
-                      # (idempotent — safe to re-run); stages ffmpeg into
-                      # tools\ffmpeg\; prints manual-download steps for the
-                      # rest into packaging\windows\tools\
-task build:web        # embed the dashboard
-task windows:zip       # cross-compiles tidecomb.exe, stages tools\, zips
-task windows:verify      # sanity-checks each bundled tool actually runs
+```sh
+task windows:zip     # fetches + stages the tools (cached), builds the web UI, cross-compiles, zips
+task windows:verify  # static check of the zip (also runs inside release:windows)
 ```
 
-`windows:deps` bootstraps the build toolchain (Go, Task, Git, Node/npm) and
-the one runtime tool winget packages (ffmpeg) — it checks each command on
-`PATH` first, so it's safe to run again after installing some of these by
-hand. ffmpeg is also copied from wherever it resolves on `PATH` into
-`tools\ffmpeg\`, since winget only installs it for the local machine and
-doesn't stage it into the zip on its own. If `go`/`task`/`git`/`npm`/ffmpeg
-still don't resolve (or ffmpeg didn't get staged) right after it runs, open a
-new shell and run `task windows:deps` again — PATH changes from a fresh
-winget install don't apply to the shell that ran the installer.
+`task windows:deps` runs just the fetch/stage step; a re-run is offline once
+the downloads are cached. To upgrade a tool, edit its pin in `fetch-tools.sh`
+(`fetch-tools.sh --print` shows the SHA-256 of what it downloaded, for a new
+pin) and re-check that tool's layout in its `stage` block. `task windows:clean`
+removes the staged tools and built zip but keeps the download cache; delete
+`.cache/windows-tools/` to reclaim the ~400 MB of downloads.
 
-`windows:verify` only checks presence + basic invocation (`--version` etc.)
-— it does **not** confirm correctness. Walk the manual checklist below
+`VERSION=x.y.z task windows:zip` overrides the `git describe` default. Only
+`amd64` is built.
+
+## Test on the Windows machine
+
+Copy `dist/windows/tidecomb-<version>-windows-amd64.zip` and
+`packaging/windows/verify-bundle.ps1` to the laptop (a USB stick, `scp`, or a
+shared folder), then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File verify-bundle.ps1 -Zip .\tidecomb-<version>-windows-amd64.zip
+```
+
+`verify.sh` (Linux/macOS) checks that the files are present and 64-bit Windows
+executables. `verify-bundle.ps1` (Windows) checks basic invocation
+(`--version` etc.). Neither confirms correctness. Walk the manual checklist below
 before shipping a build to the one tester who'll actually run this: the
 macOS build hit a real bug where `kid3-cli` ran fine, exited 0, printed
 nothing, and silently wrote no tag at all because its plugin folder was
@@ -120,7 +129,20 @@ machine:
   `%AppData%\tidecomb` and `%LocalAppData%\tidecomb`, and the
   program folder self-deletes within a few seconds
 
-Only after that: `task release:windows`.
+Only after that: `VERSION=x.y.z task release:windows` on the build machine
+(it rebuilds, re-runs the static check, and uploads the zip with `gh`).
+
+## Known gaps
+
+- **czkawka has no HEIC/CR2 support on Windows.** Upstream ships no
+  `heif_raw_avif` build for Windows, so a similarity scan silently skips those
+  formats (the Dockerfile's comment warns of exactly this). Revalidate when
+  upstream adds a Windows variant; until then, say so in the user docs rather
+  than leave it unexplained.
+- **Windows 10 or newer is required.** The static `dcraw_emu.exe` (and the
+  other MinGW tools) import the Universal C Runtime through Windows' own
+  `api-ms-win-crt-*` forwarders, an OS component since Windows 10. Nothing from
+  the VC++ redistributable is bundled or needed.
 
 ## A friendlier installer, if it's ever needed
 

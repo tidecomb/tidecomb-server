@@ -18,8 +18,6 @@ import (
 // usernameRe bounds usernames to a safe, lowercase shape.
 var usernameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 
-const minPasswordLen = 8
-
 // userView is the API shape of a user (no password hash).
 type userView struct {
 	ID        string            `json:"id"`
@@ -116,19 +114,13 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 			"invalid username (lowercase letters, digits, . _ -; max 32 chars)")
 		return
 	}
-	if len(body.Password) < minPasswordLen {
-		jsonError(w, http.StatusBadRequest,
-			fmt.Sprintf("password must be at least %d characters", minPasswordLen))
-		return
-	}
 	roles, err := s.validRoles(r.Context(), body.Roles)
 	if err != nil {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	hash, err := db.HashPassword(body.Password)
-	if err != nil {
-		s.internalError(w, err)
+	hash, ok := s.newPasswordHash(w, r, body.Username, body.Password)
+	if !ok {
 		return
 	}
 	u := db.User{
@@ -203,14 +195,8 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	passwordChanged := false
 	if body.Password != nil {
-		if len(*body.Password) < minPasswordLen {
-			jsonError(w, http.StatusBadRequest,
-				fmt.Sprintf("password must be at least %d characters", minPasswordLen))
-			return
-		}
-		hash, err := db.HashPassword(*body.Password)
-		if err != nil {
-			s.internalError(w, err)
+		hash, ok := s.newPasswordHash(w, r, u.Username, *body.Password)
+		if !ok {
 			return
 		}
 		u.PasswordHash = hash
@@ -290,14 +276,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusUnauthorized, "current password is incorrect")
 		return
 	}
-	if len(body.New) < minPasswordLen {
-		jsonError(w, http.StatusBadRequest,
-			fmt.Sprintf("password must be at least %d characters", minPasswordLen))
-		return
-	}
-	hash, err := db.HashPassword(body.New)
-	if err != nil {
-		s.internalError(w, err)
+	hash, ok := s.newPasswordHash(w, r, u.Username, body.New)
+	if !ok {
 		return
 	}
 	if err := s.store.SetPassword(r.Context(), u.ID, hash); err != nil {

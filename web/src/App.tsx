@@ -138,7 +138,7 @@ export default function App() {
   // Dismissing the open-mode notice (below) is remembered per browser, not
   // per account — there is no account yet when it matters.
   const [openNoticeDismissed, setOpenNoticeDismissed] = useState(
-    () => localStorage.getItem("mm_open_notice_dismissed") === "1"
+    () => localStorage.getItem("tc_open_notice_dismissed") === "1"
   );
   const [route, navigate, replaceRoute] = useHashRoute();
   // Filters live in the URL, so a search is linkable and survives reload.
@@ -313,15 +313,15 @@ export default function App() {
     setShowInfo(loadGridInfo(scopeKey));
   }, [scopeKey, scopeDefaultView, scopeType]);
   const onViewChange = (v: ViewKind) => {
-    localStorage.setItem(`mm-view:${scopeKey}`, v);
+    localStorage.setItem(`tc-view:${scopeKey}`, v);
     setView(v);
   };
   const onGridSizeChange = (s: GridSize) => {
-    localStorage.setItem(`mm-grid-size:${scopeKey}`, s);
+    localStorage.setItem(`tc-grid-size:${scopeKey}`, s);
     setGridSize(s);
   };
   const onGridInfoChange = (v: boolean) => {
-    localStorage.setItem(`mm-grid-info:${scopeKey}`, v ? "1" : "0");
+    localStorage.setItem(`tc-grid-info:${scopeKey}`, v ? "1" : "0");
     setShowInfo(v);
   };
 
@@ -438,9 +438,10 @@ export default function App() {
   const clearSelection = () => setSelection({ mode: "ids", ids: new Set() });
 
   // Keep the sticky column headers pinned just below the (also sticky)
-  // browse bar by publishing its live height as --browse-bar-h on the
-  // scroll container. The bar wraps on a narrow window, so its height is
-  // measured rather than assumed.
+  // browse header — the browse bar plus the search/filter row — by
+  // publishing its live height as --browse-bar-h on the scroll container.
+  // It wraps on a narrow window and grows when "More filters" opens, so
+  // its height is measured rather than assumed.
   const contentRef = useRef<HTMLDivElement>(null);
   const collContentRef = useRef<HTMLDivElement>(null);
   // A callback ref, not useRef: the effect below has to run exactly when
@@ -896,7 +897,7 @@ export default function App() {
             <a href="#/settings/users">Set up an account</a>
             <button
               onClick={() => {
-                localStorage.setItem("mm_open_notice_dismissed", "1");
+                localStorage.setItem("tc_open_notice_dismissed", "1");
                 setOpenNoticeDismissed(true);
               }}
             >
@@ -1168,10 +1169,13 @@ export default function App() {
                     leaves flow here — only what the row holds changes. On a
                     narrow screen the row wraps, which is the stacked layout it
                     replaced. */}
-                <div
-                  className={`browse-bar${selCount > 0 ? " selecting" : ""}`}
-                  ref={setBrowseBar}
-                >
+                {/* The browse bar and the search/filter row pin together, as
+                    one sticky header: refining or clearing a search 200 rows
+                    down a list must not mean scrolling back to the top first.
+                    The wrapper is what gets measured for --browse-bar-h, so
+                    the table's column headers pin below both. */}
+                <div className="browse-head" ref={setBrowseBar}>
+                <div className={`browse-bar${selCount > 0 ? " selecting" : ""}`}>
                   {openSearchColl ? (
                     // A saved search replaces the trail: it is a scope in
                     // its own right, and its criteria (not a folder path)
@@ -1392,6 +1396,7 @@ export default function App() {
                   onReset={onReset}
                   onSaveSearch={() => setShowSaveSearch(true)}
                 />
+                </div>
                 {error && <div className="empty">{error}</div>}
                 {kindsForType(scopeType).length > 1 && (
                   <KindFilter

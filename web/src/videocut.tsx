@@ -594,27 +594,31 @@ export function VideoCutter({
 
   return (
     <div className="chapter-editor">
-      <a className="back" href={backHref} onClick={onBack}>
-        ← Back to details
-      </a>
-      <div className="detail-head">
-        <h2>Cut Video — {file.title ?? file.path.split("/").pop()}</h2>
-        <button
-          className="raw-btn primary"
-          onClick={() => attemptSave(false)}
-          disabled={!canSave}
-          title={disabledReason}
-        >
-          {saving ? "Saving…" : saveLabel("Save cut")}
-        </button>
-        <button
-          className="raw-btn"
-          onClick={() => attemptSave(true)}
-          disabled={!canSave}
-          title={disabledReason}
-        >
-          {saveLabel("Save as new")}
-        </button>
+      {/* Pinned like the detail page's header (.detail-sticky) so Back
+          and Save stay reachable when scrolled down. */}
+      <div className="detail-sticky">
+        <a className="back" href={backHref} onClick={onBack}>
+          ← Back to details
+        </a>
+        <div className="detail-head">
+          <h2>Cut Video — {file.title ?? file.path.split("/").pop()}</h2>
+          <button
+            className="raw-btn primary"
+            onClick={() => attemptSave(false)}
+            disabled={!canSave}
+            title={disabledReason}
+          >
+            {saving ? "Saving…" : saveLabel("Save cut")}
+          </button>
+          <button
+            className="raw-btn"
+            onClick={() => attemptSave(true)}
+            disabled={!canSave}
+            title={disabledReason}
+          >
+            {saveLabel("Save as new")}
+          </button>
+        </div>
       </div>
       {error && <div className="empty">{error}</div>}
       {!isVideo && <div className="empty">A video can only be cut for video files.</div>}

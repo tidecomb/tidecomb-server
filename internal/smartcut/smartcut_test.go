@@ -186,8 +186,8 @@ func TestSegmentEncodeArgsMatchesSourceFormat(t *testing.T) {
 }
 
 func TestConcatQuoteEscapesSingleQuote(t *testing.T) {
-	got := concatQuote("/lib/Kids' videos/.mmsmartcut-x-mid.ts")
-	want := `'/lib/Kids'\'' videos/.mmsmartcut-x-mid.ts'`
+	got := concatQuote("/lib/Kids' videos/.tcsmartcut-x-mid.ts")
+	want := `'/lib/Kids'\'' videos/.tcsmartcut-x-mid.ts'`
 	if got != want {
 		t.Errorf("concatQuote = %q, want %q", got, want)
 	}

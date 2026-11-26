@@ -38,10 +38,9 @@
 // `internal/server/eventsink.go`: a buffered, batching sink off the request
 // path (100 rows or 2s per transaction, non-blocking `Record` that drops
 // rather than stalls a handler, per-library `diagnostics` opt-out applied at
-// flush). That shape is not optional — SQLite has one writer and
-// `busy_timeout` does not rescue a transaction upgrading from read to write
-// (see `photoconvert.reindexMu`), so an inline write would contend for the
-// writer exactly when things are already failing.
+// flush). That shape is not optional — SQLite has one writer that every
+// write transaction waits for, up to `busy_timeout` (see `db.Open`), so an
+// inline write would stall behind it exactly when things are already failing.
 //
 // The vocabulary is failures only: adding a success event (a `file_played`,
 // say) is what would turn steady-state write traffic from zero into a load.

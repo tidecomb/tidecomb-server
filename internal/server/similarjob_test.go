@@ -149,8 +149,8 @@ func TestSimilarStartAdminOnly(t *testing.T) {
 		t.Error("a non-admin start reached the runner")
 		return nil, nil
 	})
-	createUser(t, f.h, `{"username":"editor1","password":"password1","roles":{"pics":"admin","more":"admin"}}`)
-	if w := startSimilar(t, f.h, `{"kind":"photo"}`, login(t, f.h, "editor1", "password1")); w.Code != http.StatusForbidden {
+	createUser(t, f.h, `{"username":"editor1","password":"passphrase1","roles":{"pics":"admin","more":"admin"}}`)
+	if w := startSimilar(t, f.h, `{"kind":"photo"}`, login(t, f.h, "editor1", "passphrase1")); w.Code != http.StatusForbidden {
 		t.Fatalf("non-admin start: %d, want 403", w.Code)
 	}
 	if w := jsonReq(t, f.h, "POST", "/api/tools/similar", `{"kind":"photo"}`, nil); w.Code != http.StatusUnauthorized {
@@ -251,8 +251,8 @@ func TestSimilarJobVisibleCancelAdminOnly(t *testing.T) {
 	f := newSimilarFixture(t)
 	started, release := make(chan struct{}), make(chan []similar.Group)
 	f.stubRun(blockingRun(started, release))
-	createUser(t, f.h, `{"username":"editor1","password":"password1","roles":{"pics":"admin","more":"admin"}}`)
-	editor := login(t, f.h, "editor1", "password1")
+	createUser(t, f.h, `{"username":"editor1","password":"passphrase1","roles":{"pics":"admin","more":"admin"}}`)
+	editor := login(t, f.h, "editor1", "passphrase1")
 
 	if w := startSimilar(t, f.h, `{"kind":"photo"}`, nil); w.Code != http.StatusAccepted {
 		t.Fatalf("start: %d %s", w.Code, w.Body)
@@ -354,13 +354,13 @@ func TestSimilarHistoryDetailAdminOnly(t *testing.T) {
 	f.stubRun(func(ctx context.Context, o similar.Options, _ string) ([]similar.Group, error) {
 		return f.found(t, []string{"pics/a1.jpg", "pics/a2.jpg"}), nil
 	})
-	createUser(t, f.h, `{"username":"viewer1","password":"password1","roles":{"pics":"viewer"}}`)
+	createUser(t, f.h, `{"username":"viewer1","password":"passphrase1","roles":{"pics":"viewer"}}`)
 	if w := startSimilar(t, f.h, `{"kind":"photo"}`, nil); w.Code != http.StatusAccepted {
 		t.Fatalf("start: %d %s", w.Code, w.Body)
 	}
 	waitSimilarIdle(t, f)
 
-	w := jsonReq(t, f.h, "GET", "/api/jobs", "", login(t, f.h, "viewer1", "password1"))
+	w := jsonReq(t, f.h, "GET", "/api/jobs", "", login(t, f.h, "viewer1", "passphrase1"))
 	var jobs jobsResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &jobs); err != nil {
 		t.Fatal(err)

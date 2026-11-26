@@ -29,13 +29,13 @@ func TestTrimTruncated(t *testing.T) {
 	}
 	// The whole file was rewritten, so the original is kept in the trash,
 	// still the truncated original.
-	if res.Trashed != ".mm-trash/cut.mp4" {
-		t.Errorf("Trashed = %q, want .mm-trash/cut.mp4", res.Trashed)
+	if res.Trashed != ".tc-trash/cut.mp4" {
+		t.Errorf("Trashed = %q, want .tc-trash/cut.mp4", res.Trashed)
 	}
 	if kept, err := mp4tags.Inspect(filepath.Join(root, res.Trashed)); err != nil || kept.Missing != before.Missing {
 		t.Errorf("trashed original = %+v, %v; want the untouched truncated file", kept, err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(root, ".mmrepair-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(root, ".tcrepair-*")); len(left) != 0 {
 		t.Errorf("work file left behind: %v", left)
 	}
 	after, err := mp4tags.Inspect(p)

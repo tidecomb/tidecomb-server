@@ -444,7 +444,7 @@ func runFFmpegProgress(ctx context.Context, label string, args []string, onProgr
 // newScratch creates an empty, uniquely-named file in dir matching
 // pattern and returns its name, closing the handle immediately — ffmpeg
 // (or, for the concat list, this package itself) writes the real content.
-// The dot-prefixed ".mmsmartcut-" pattern this package always passes is
+// The dot-prefixed ".tcsmartcut-" pattern this package always passes is
 // registered in remux.TempPrefixes, so a scratch file orphaned by a
 // process crash mid-cut is still collected by the maintenance sweep.
 func newScratch(dir, pattern string) (string, error) {
@@ -746,7 +746,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 	}
 
 	if plan.HeadEncode {
-		head, err := scratch.add(dir, ".mmsmartcut-*-head.ts")
+		head, err := scratch.add(dir, ".tcsmartcut-*-head.ts")
 		if err != nil {
 			return fmt.Errorf("smartcut: creating scratch file: %w", err)
 		}
@@ -766,7 +766,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		segments = append(segments, segment{head, plan.MiddleStart - r.Start})
 	}
 
-	mid, err := scratch.add(dir, ".mmsmartcut-*-mid.ts")
+	mid, err := scratch.add(dir, ".tcsmartcut-*-mid.ts")
 	if err != nil {
 		return fmt.Errorf("smartcut: creating scratch file: %w", err)
 	}
@@ -797,7 +797,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 	segments = append(segments, segment{mid, midLen})
 
 	if plan.TailEncode {
-		tail, err := scratch.add(dir, ".mmsmartcut-*-tail.ts")
+		tail, err := scratch.add(dir, ".tcsmartcut-*-tail.ts")
 		if err != nil {
 			return fmt.Errorf("smartcut: creating scratch file: %w", err)
 		}
@@ -819,7 +819,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		segments = append(segments, segment{tail, r.End - plan.MiddleEnd})
 	}
 
-	list, err := scratch.add(dir, ".mmsmartcut-*-list.txt")
+	list, err := scratch.add(dir, ".tcsmartcut-*-list.txt")
 	if err != nil {
 		return fmt.Errorf("smartcut: creating scratch file: %w", err)
 	}
@@ -827,7 +827,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		return fmt.Errorf("smartcut: writing concat list: %w", err)
 	}
 
-	joined, err := scratch.add(dir, ".mmsmartcut-*-join.ts")
+	joined, err := scratch.add(dir, ".tcsmartcut-*-join.ts")
 	if err != nil {
 		return fmt.Errorf("smartcut: creating scratch file: %w", err)
 	}
@@ -867,7 +867,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 
 	logSegment(opts, "smart cut: finalizing")
 	err = remux.Run(ctx, remux.Spec{
-		Src: src, Dst: dst, Label: "smart cut", Prefix: "mmsmartcut",
+		Src: src, Dst: dst, Label: "smart cut", Prefix: "tcsmartcut",
 		SrcArgs:  []string{"-ss", videocut.FormatSeconds(r.Start)},
 		Inputs:   append([]string{joined}, sp.subInputs()...),
 		Args:     finalArgs,

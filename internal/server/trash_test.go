@@ -65,17 +65,17 @@ func TestTrashRequiresLibraryAdmin(t *testing.T) {
 	h, _, _, ids := deleteServer(t)
 	trashOne(t, h, ids["beach"])
 
-	createUser(t, h, `{"username":"libadmin","password":"password1","roles":{"clips":"admin"}}`)
-	createUser(t, h, `{"username":"viewer1","password":"password1","roles":{"clips":"viewer"}}`)
+	createUser(t, h, `{"username":"libadmin","password":"passphrase1","roles":{"clips":"admin"}}`)
+	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)
 
-	libadmin := login(t, h, "libadmin", "password1")
+	libadmin := login(t, h, "libadmin", "passphrase1")
 	if w := jsonReq(t, h, "GET", "/api/libraries/clips/trash", "", libadmin); w.Code != http.StatusOK {
 		t.Errorf("library admin list: %d %s", w.Code, w.Body)
 	}
 
 	// A viewer can do none of it — these destroy files, and the paths name
 	// content they may not otherwise browse.
-	viewer := login(t, h, "viewer1", "password1")
+	viewer := login(t, h, "viewer1", "passphrase1")
 	for _, c := range []struct{ method, path, body string }{
 		{"GET", "/api/libraries/clips/trash", ""},
 		{"POST", "/api/libraries/clips/trash/delete", `{"paths":["2024/beach.mp4"]}`},

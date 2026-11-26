@@ -14,7 +14,7 @@ import (
 
 const (
 	// ServiceType is the DNS-SD service type clients browse for. It is part of
-	// the client contract (media-manager-android browses exactly this string) —
+	// the client contract (tidecomb-android browses exactly this string) —
 	// changing it silently breaks discovery on every shipped client.
 	ServiceType = "_tidecomb._tcp"
 

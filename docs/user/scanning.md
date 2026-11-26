@@ -14,8 +14,25 @@ findings show up.
 | **Check files for damage…** | The **⋯** menu beside Scan; `tidecomb scan --verify` | A small part (the first and last 64 KiB) of **every** file | After copying a library, restoring a backup, or when a file won't play or looks wrong |
 | **Rebuild all metadata…** | The **⋯** menu; `tidecomb scan --refresh-all` | All the tags of every file, changed or not | Rarely. It is the slowest; use it when the index seems wrong across the board |
 
+**Audio artwork after an upgrade.** Whether a track has embedded artwork is read
+when its tags are read, and a routine scan re-reads only new or changed files. An
+audio library indexed before this was recorded shows no artwork for its existing
+tracks until you run **Rebuild all metadata…** on it once. Tracks added or changed
+afterwards are picked up by the normal scan.
+
 Dashboard scans run in the background. The library row shows progress,
-and closing the tab doesn't stop the scan. Each library can scan on a
+and closing the tab doesn't stop the scan.
+
+Libraries are scanned **one at a time**. Click Scan on several libraries
+and the first one starts; the others show **Queued** and start in turn,
+in the order you clicked. A scheduled scan waits its turn the same way.
+Running them side by side would only make each slower, since they read
+the same drives and write the same index. While a library is queued, it
+can't be converted, encoded, cut or removed, just as while it is
+scanning.
+
+If a scan fails, the library shows **Last scan failed**; hover over it
+for the reason. Scan again once that is fixed. Each library can scan on a
 **schedule** (its page, *Schedule*), which runs the default Scan, never the
 slower two.
 
