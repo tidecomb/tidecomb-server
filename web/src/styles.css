@@ -190,6 +190,16 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
   padding: 6px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
+}
+/* The browse bar and the search/filter row below it, pinned as one block
+   at the top of the .content scroller so the search box can be cleared or
+   refined from anywhere down a long result list. One sticky wrapper rather
+   than two stacked sticky rows: the second would need the first's live
+   height as its offset, and the table's column headers already take the
+   wrapper's (--browse-bar-h). Opaque (both rows paint --bg-panel) so the
+   list scrolls under it; z-index 3 keeps the quick-search suggestions
+   above the grid tiles. */
+.browse-head {
   position: sticky;
   top: 0;
   z-index: 3;

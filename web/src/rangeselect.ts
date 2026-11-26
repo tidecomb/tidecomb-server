@@ -146,7 +146,16 @@ export function useRangeSelect(
     const s = d.scroller;
     if (s) {
       const r = s.getBoundingClientRect();
-      const above = d.y - r.top;
+      // The browse header (crumbs + search row) is pinned over the top of
+      // the scroller and rows scroll *under* it, so the visible top of the
+      // list is below r.top by its height. Measured from r.top, a sweep up
+      // would have to travel deep into the header before scrolling began.
+      // Unset (0) wherever no browse header is mounted.
+      const pinned =
+        parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--browse-bar-h"),
+        ) || 0;
+      const above = d.y - (r.top + pinned);
       const below = r.bottom - d.y;
       let dy = 0;
       if (above < EDGE_PX) dy = -EDGE_SPEED * (1 - Math.max(above, 0) / EDGE_PX);
