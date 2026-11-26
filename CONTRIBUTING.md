@@ -28,14 +28,16 @@ tested. Before it can be merged:
 5. **If you change the HTTP API**, update `docs/developer/openapi.yaml` in the same
    PR. The native clients are built against it.
 
-Subsystem conventions are in [CLAUDE.md](CLAUDE.md) and `.claude/rules/`; they apply
-to people as much as to AI tools.
+Code comments and commit messages cite ids such as `TC-0123`. They point to the
+maintainer's private design tracker, which isn't published. You don't need it to
+contribute: if a comment doesn't make sense without it, say so in an issue.
 
-## Where this is going
+## Before larger work
 
-Tidecomb is built mainly for personal use and a few friends. Not every enhancement
-will be accepted, and there's no support commitment, so for anything larger than a
-bug fix, open an issue to discuss it before writing code.
+Not every enhancement will be accepted, so for anything larger than a bug fix, open
+an issue to discuss it before writing code.
+
+**Security problems don't go in a public issue**; see [SECURITY.md](SECURITY.md).
 
 ## License
 
