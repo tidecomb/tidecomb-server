@@ -48,6 +48,10 @@ your library/user definitions, so back it up by copying `index.db` (and
 its `-wal`/`-shm` sidecars, or after a clean stop). Deleting it discards
 the library and user config too, not just the rebuildable index.
 
+When adding a library, use the path **inside the container** (such as
+`/media/videos`). The dashboard's **Browse…** button sees only the container's
+filesystem, so a drive appears there once it is mounted as a volume.
+
 Media volumes are mounted **read-only by default**. To edit metadata from
 the dashboard (write tags back into files), mount a library `:rw` **and**
 run the app as a user that owns the host media: set the `PUID`/`PGID`

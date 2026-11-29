@@ -810,6 +810,59 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
 
   # ------------------------------------------------------------- libraries ---
+  /fs/dirs:
+    get:
+      tags: [libraries]
+      summary: List folders on the server's filesystem
+      description: >
+        Backs the dashboard's folder picker for a library's `path`. Global admin
+        only (a per-library admin gets 403). Returns one folder's immediate
+        subfolders: folder names only, never files. Names starting with a dot are
+        omitted; a link to a folder is listed under its own path. This is the
+        server's filesystem, not a library's indexed tree (`/libraries/{id}/tree`).
+        Use the returned paths as they are: separators and roots depend on the
+        server's operating system.
+      parameters:
+        - in: query
+          name: path
+          schema: { type: string }
+          description: Absolute folder path on the server. Empty or absent starts at the server user's home.
+      responses:
+        "200":
+          description: The folder and its subfolders.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, crumbs, roots, dirs]
+                properties:
+                  path: { type: string }
+                  parent: { type: string, description: Absent at a filesystem root. }
+                  crumbs:
+                    type: array
+                    description: Ancestors, root first, ending with `path`.
+                    items: { $ref: "#/components/schemas/FSDir" }
+                  roots:
+                    type: array
+                    description: Shortcuts that exist on this server (home, drive mount points, filesystem root or drive letters).
+                    items: { $ref: "#/components/schemas/FSDir" }
+                  dirs:
+                    type: array
+                    description: Subfolders, sorted by name ignoring case; at most 1000.
+                    items: { $ref: "#/components/schemas/FSDir" }
+                  truncated: { type: boolean, description: Present and true when `dirs` was cut off. }
+        "400":
+          description: The path is relative, is not a folder, or could not be read.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: The caller is not a global admin, or the server is not allowed to read the folder.
+        "404":
+          description: The folder does not exist.
+        "503":
+          description: Too many earlier listings are still waiting, usually on an unresponsive network drive.
+        "504":
+          description: The folder did not respond in time.
+
   /libraries:
     get:
       tags: [libraries]
@@ -4901,6 +4954,13 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    FSDir:
+      type: object
+      description: A folder on the server's filesystem.
+      required: [name, path]
+      properties:
+        name: { type: string }
+        path: { type: string }
     MapPoint:
       type: object
       description: >

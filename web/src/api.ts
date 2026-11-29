@@ -1259,6 +1259,21 @@ export interface TranscribeBatchJob {
   libraries?: string[];
 }
 
+// FSListing is one folder on the server's filesystem and its subfolders.
+export interface FSDir {
+  name: string;
+  path: string;
+}
+
+export interface FSListing {
+  path: string;
+  parent?: string; // absent at a filesystem root
+  crumbs: FSDir[];
+  roots: FSDir[];
+  dirs: FSDir[];
+  truncated?: boolean;
+}
+
 export class Unauthorized extends Error {}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -2002,6 +2017,9 @@ export const api = {
   deleteDeviceToken: (id: string) =>
     request<void>(`/api/device-tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
   libraries: () => request<Library[]>("/api/libraries"),
+  // Admin-only. An empty path starts at the server user's home.
+  fsDirs: (path: string, signal?: AbortSignal) =>
+    request<FSListing>(`/api/fs/dirs?path=${encodeURIComponent(path)}`, { signal }),
   createLibrary: (lib: LibraryInput) => post<LibraryInput>("/api/libraries", lib),
   updateLibrary: (id: string, patch: Partial<Omit<LibraryInput, "id">>) =>
     post<LibraryInput>(`/api/libraries/${encodeURIComponent(id)}`, patch, "PATCH"),

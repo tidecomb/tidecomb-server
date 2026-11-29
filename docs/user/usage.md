@@ -19,6 +19,15 @@ dashboard's Settings > Libraries page. A library has:
 | `structure` | optional destination-path template used by the organize action and future add/upload (e.g. `{genre}/{rating}/{artist} - {title}`, or `{year}/{month"/"}{filename}` for a date tree that keeps camera filenames) |
 | `columns` | optional list-view column selection (dashboard-managed; falls back to a per-type default) |
 
+In the dashboard, **Browse…** beside **Path** picks a folder instead of typing
+it (global admins only). It shows the folders on the **server**, not on the
+device you are browsing from. Hidden folders (names starting with a dot) and
+files are not listed, and a very large folder shows only its first 1000
+subfolders. Typing or pasting the path always works. If the server is not
+allowed to read a folder, the dialog says so; on a Mac, check System Settings >
+Privacy & Security on the server's Mac, where a permission prompt may also
+appear.
+
 Add / edit / remove from the CLI:
 
 ```sh
