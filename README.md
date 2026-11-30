@@ -129,16 +129,35 @@ Worth knowing before you install it:
 
 ---
 
+## Get the server
+
+**Container (64-bit Intel and AMD, `amd64`):** run the published image,
+`ghcr.io/tidecomb/tidecomb-server`. No download of the source is needed:
+follow [Run the published image](docs/user/deploy-container.md#run-the-published-image).
+
+**From source:**
+
+```sh
+git clone https://github.com/tidecomb/tidecomb-server.git
+cd tidecomb-server
+```
+
 ## Install (macOS)
 
-There is no signed and notarized macOS download yet. For now, run the server
-[in a container](docs/user/deploy-container.md), or build the macOS app from
-source ([docs/user/deploy-macos.md](docs/user/deploy-macos.md)). An app you
-build is ad-hoc signed: it opens on the Mac that built it, but macOS blocks it
-if you copy it to another one.
+There is no signed and notarized macOS download yet. On a Mac, build the app
+from the source above. You need Homebrew, Go, Node.js and
+[Task](https://taskfile.dev):
 
-Drag **Tidecomb Server.app** to your Applications folder and launch it. A
-photo-stack icon appears in the menu bar — there's no Dock
+```sh
+task macos:deps     # once: the Homebrew tools the build needs
+task macos:dmg      # builds the app and an ad-hoc signed DMG in dist/macos/
+```
+
+An app you build is ad-hoc signed: it opens on the Mac that built it, but macOS
+blocks it if you copy it to another one.
+
+Open the DMG you built, drag **Tidecomb Server.app** to your Applications folder
+and launch it. A photo-stack icon appears in the menu bar — there's no Dock
 icon and no window. **It will ask you to create an administrator account, which
 isn't optional**: the server refuses to listen on anything but loopback without
 credentials, so this account is what makes it reachable from your phone at all.
@@ -171,7 +190,7 @@ it. More detail in [docs/user/deploy-macos.md](docs/user/deploy-macos.md).
 
 ## Other ways to run it
 
-Docker and docker-compose:
+Docker and Docker Compose, with the published image or your own build:
 [docs/user/deploy-container.md](docs/user/deploy-container.md).
 Building from source: `task build` builds the dashboard and then the binary (run
 `task` to list every task). The dashboard is embedded in the binary, so a bare
@@ -183,8 +202,8 @@ Native clients live in separate repos — Android (Kotlin/Compose) and Apple
 (SwiftUI, one universal app for iPhone, iPad and Mac). Both are early but
 usable: log in, browse, search, direct-play video, background audio, and
 automatic discovery of servers on your network. Android additionally has
-Android Auto and offline sync; the Apple app has Picture-in-Picture and a play
-queue. Neither is distributed through an app store yet.
+Android Auto; the Apple app has Picture-in-Picture and a play queue. Both can
+sync collections for offline use. Neither is distributed through an app store yet.
 
 ## Status
 

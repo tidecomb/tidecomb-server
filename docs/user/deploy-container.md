@@ -9,7 +9,7 @@ mounted at `/run/media/...` on a workstation or `/media/...` in a
 container — only the `path:` values in the mounted config differ.
 
 The image builds the frontend (node) and a static `tidecomb` binary (go), then
-runs on an Ubuntu 24.04 base (its libheif is new enough for recent iPhone
+runs on an Ubuntu 26.04 base (its libheif is new enough for recent iPhone
 HEICs; the libde265 plugin supplies the HEVC decoder).
 
 The `docker-compose.yml` file is **machine-local and gitignored** — only
@@ -26,7 +26,62 @@ in-container `path` you give must match the library's mount target
 `/data/index.db`. Repo-local instance state (the local DB) lives under
 the gitignored/dockerignored `.data/` tree.
 
-## Running
+## Run the published image
+
+The image is built for 64-bit Intel and AMD (`amd64`) only. Save this as
+`docker-compose.yml` in an empty folder, then change the password and the media
+paths:
+
+```yaml
+services:
+  tidecomb:
+    image: ghcr.io/tidecomb/tidecomb-server:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"   # this computer only; see below
+    environment:
+      # Creates the first administrator when there are no users yet.
+      TIDECOMB_ADMIN_USER: admin
+      TIDECOMB_ADMIN_PASSWORD: "replace-with-your-own-password"
+    volumes:
+      - tidecomb-data:/data
+      - /path/to/media/videos:/media/videos:ro
+      - /path/to/media/photos:/media/photos:ro
+      - /path/to/media/music:/media/music:ro
+
+volumes:
+  tidecomb-data:
+```
+
+```sh
+docker compose up -d
+```
+
+Open <http://127.0.0.1:8080>, sign in, and add each library on Settings >
+Libraries using its path inside the container, such as `/media/videos`.
+
+To reach the server from phones and tablets on a network you trust, change the
+port line to `"8080:8080"` and enter this computer's address in the app. That
+connection is plain HTTP; read [TLS / exposure](#tls--exposure) before using it
+from anywhere else.
+
+The published image runs as user and group 10001, which must be able to read
+your media. To edit metadata, build the image yourself with your media owner's
+`PUID` and `PGID` (below).
+
+## Build from source
+
+Get the code first. The commands and `docker-compose.example.yml` in the rest of
+this page are for this copy:
+
+```sh
+git clone https://github.com/tidecomb/tidecomb-server.git
+cd tidecomb-server
+cp docker-compose.example.yml docker-compose.yml   # then edit it
+```
+
+In your copy, change the example token and password, edit the media paths, and
+create the data folder as the comment beside the `/data` volume describes.
 
 ```sh
 docker compose up -d --build
