@@ -2477,6 +2477,23 @@ table.files td.row-actions { overflow: visible; text-overflow: clip; }
 .import-row.weak { background: rgba(217, 164, 6, 0.1); }
 .import-row.ambiguous { background: rgba(217, 164, 6, 0.06); }
 
+/* ---- Server folder picker (library Path) ---- */
+.path-field { display: flex; gap: 6px; align-items: center; }
+.folder-picker { width: min(680px, 92vw); height: 72vh; min-height: 0; box-sizing: border-box; }
+.folder-roots, .folder-crumbs { display: flex; flex-wrap: wrap; gap: 4px; }
+.folder-crumbs button { overflow-wrap: anywhere; }
+.folder-list {
+  flex: 1; min-height: 100px; overflow: auto; display: flex; flex-direction: column;
+  border: 1px solid var(--border); border-radius: 4px; padding: 4px 0;
+}
+.folder-list button {
+  flex: none; text-align: left; background: transparent; border: none; padding: 6px 10px;
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.folder-list button:hover { background: var(--bg-hover); }
+.folder-list p { margin: 0; padding: 6px 10px; }
+.folder-selected, .folder-picker .form-error { overflow-wrap: anywhere; }
+
 /* ---- Move destination picker ---- */
 /* The dialog takes a fixed height so the folder pane has something to fill;
    .modal is a flex column with overflow hidden, so an auto-height box would

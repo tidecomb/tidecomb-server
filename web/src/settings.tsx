@@ -6,6 +6,7 @@
 // Account (change password) is only for a real, non-impersonating account.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivitySection } from "./activity";
+import { FolderPickerModal } from "./folderpicker";
 import {
   api,
   DeviceToken,
@@ -2302,6 +2303,7 @@ function LibraryForm({
     draft.editing && draft.structure !== DEFAULT_STRUCTURE[draft.type]
   );
   const [error, setError] = useState("");
+  const [browsing, setBrowsing] = useState(false);
 
   const onName = (name: string) =>
     setD((p) => ({ ...p, name, id: idEdited ? p.id : slugifyID(name) }));
@@ -2366,6 +2368,7 @@ function LibraryForm({
   };
 
   return (
+    <>
     <form className="user-form" onSubmit={submit}>
       <h3>{d.editing ? `Edit ${d.name || d.id}` : "New library"}</h3>
       <div className="fields">
@@ -2425,15 +2428,20 @@ function LibraryForm({
             </p>
           </>
         )}
-        <label>
-          Path
-          <input
-            value={d.path}
-            autoCapitalize="none"
-            placeholder="/absolute/path/to/media"
-            onChange={(e) => setD({ ...d, path: e.target.value })}
-          />
-        </label>
+        <div className="path-field">
+          <label>
+            Path
+            <input
+              value={d.path}
+              autoCapitalize="none"
+              placeholder="/absolute/path/to/media"
+              onChange={(e) => setD({ ...d, path: e.target.value })}
+            />
+          </label>
+          <button type="button" onClick={() => setBrowsing(true)}>
+            Browse…
+          </button>
+        </div>
         <label>
           Structure
           <input
@@ -2513,6 +2521,18 @@ function LibraryForm({
         </button>
       </div>
     </form>
+    {/* Outside the form: a button in the dialog must never submit it. */}
+    {browsing && (
+      <FolderPickerModal
+        initialPath={d.path.trim()}
+        onClose={() => setBrowsing(false)}
+        onSelect={(path) => {
+          setD((p) => ({ ...p, path }));
+          setBrowsing(false);
+        }}
+      />
+    )}
+    </>
   );
 }
 

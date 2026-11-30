@@ -576,6 +576,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	// read — which for a device token is exactly that one library.
 	mux.Handle("GET /api/libraries", s.authIngest(s.handleLibraries))
 	mux.Handle("POST /api/libraries", s.adminOnly(s.handleLibraryCreate))
+	mux.Handle("GET /api/fs/dirs", s.adminOnly(s.handleFSDirs))
 	mux.Handle("PATCH /api/libraries/{id}", s.adminOnly(s.handleLibraryUpdate))
 	mux.Handle("DELETE /api/libraries/{id}", s.adminOnly(s.handleLibraryDelete))
 	mux.Handle("POST /api/libraries/scan", s.auth(s.handleScanAll))
