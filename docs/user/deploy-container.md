@@ -69,6 +69,31 @@ The published image runs as user and group 10001, which must be able to read
 your media. To edit metadata, build the image yourself with your media owner's
 `PUID` and `PGID` (below).
 
+## What the image's FFmpeg can and cannot do
+
+The image includes no DVD or Blu-ray libraries. The build checks for them and fails if it finds one.
+
+From version 0.1.5, the image builds FFmpeg itself. It reads the formats and codecs FFmpeg supports on its own, plus
+AV1, and encodes H.264 and H.265. Compared with the FFmpeg in earlier images:
+
+- **Japanese ARIB captions and European DVB teletext** in `.ts` recordings cannot be decoded. Expect converting or
+  encoding a file that carries them to fail.
+- **AVS3 and JPEG XL** cannot be decoded.
+- **No hardware acceleration.** Tidecomb never used it for video. It matters only if you run `ffmpeg` inside the
+  container yourself, which also has fewer extra encoders and filters and no HTTPS.
+
+## Source for FFmpeg and libvmaf
+
+From version 0.1.5, the image includes FFmpeg (as built here, GNU GPL version 3 or later) and libvmaf
+(BSD-2-Clause-Patent), built from their unmodified sources:
+[ffmpeg-8.1.3.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz) and
+[libvmaf 3.2.1](https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz). Each image records the versions,
+checksums, licenses and build settings of its own copy:
+
+```sh
+docker run --rm --entrypoint cat ghcr.io/tidecomb/tidecomb-server /opt/ffmpeg/share/doc/ffmpeg-source/SOURCE.txt
+```
+
 ## Source for kid3
 
 The image includes `kid3-cli` (GNU GPL version 2 or later), built from kid3's unmodified source. Download the source
