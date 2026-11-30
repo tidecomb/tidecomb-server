@@ -2,6 +2,13 @@
 # SQLite file on the /data volume — there is no separate database
 # service to run (see docker-compose.yml).
 
+# Third-party licenses are collected by the build from exactly what it compiles
+# or downloads, and the build fails where one is missing. The matching source of
+# a published image is a second image (scripts/image-sources/, TC-0207).
+
+# Declared here because two stages use it: the binary and its notices.
+ARG CZKAWKA_VERSION=12.0.1
+
 # Stage 1: build the dashboard frontend
 FROM node:22-alpine AS web
 WORKDIR /src/web
@@ -9,6 +16,8 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
+COPY scripts/image-sources/web-notices.mjs /tmp/
+RUN node /tmp/web-notices.mjs /src/web /notices/web
 
 # Stage 2: build the static tidecomb binary with the frontend embedded
 # The exact Go release go.mod names as its toolchain: this image does not fetch
@@ -21,6 +30,22 @@ RUN go mod download
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /tidecomb ./cmd/tidecomb
+# The licenses of what is linked into the binary: the Go release and each module.
+RUN set -eu; \
+    mkdir -p /notices/go/Go; \
+    cp "$(go env GOROOT)/LICENSE" /notices/go/Go/; \
+    CGO_ENABLED=0 go list -deps \
+        -f '{{with .Module}}{{if not .Main}}{{.Path}}@{{.Version}} {{.Dir}}{{end}}{{end}}' \
+        ./cmd/tidecomb > /tmp/modules; \
+    test -s /tmp/modules; \
+    sort -u /tmp/modules | while read -r module dir; do \
+        target="/notices/go/$(echo "$module" | tr / _)"; \
+        mkdir -p "$target"; \
+        find "$dir" -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' \
+            -o -iname 'NOTICE*' -o -iname 'PATENTS*' \) -exec cp {} "$target/" \; ; \
+        if ! ls "$target" | grep -qiE '^(licen[cs]e|copying)'; then \
+            echo "$module: no license file" >&2; exit 1; fi; \
+    done
 
 # Stage 2b: build FFmpeg and libvmaf from source. Ubuntu's FFmpeg has no
 # libvmaf (the encode quality check, vidqc, is a libvmaf pass) and depends on
@@ -180,6 +205,28 @@ RUN set -eux; \
         "Build steps: the kid3 stage of the Dockerfile beside this file." \
         > "$notice/SOURCE.txt"
 
+# Stage 2d: czkawka's license and those of the Rust crates compiled into the
+# prebuilt czkawka_cli the runtime stage downloads, read from the Cargo.lock of
+# the same release. LibRaw is inside one of those crates.
+#
+# Bumping CZKAWKA_VERSION (at the top) means replacing this digest, of GitHub's
+# archive of the tag, and the two binary digests in the runtime stage.
+FROM ubuntu:26.04 AS czkawka-notices
+ARG CZKAWKA_VERSION
+ARG CZKAWKA_SOURCE_SHA256=0503f6969a2184fbe2b6b6d786a4ae1b50779f4ce62b57223d1407c70f500587
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3
+COPY scripts/image-sources/czkawka_crates.py /tmp/
+RUN set -eux; \
+    curl -fsSL -o /tmp/czkawka.tar.gz \
+        "https://github.com/qarmin/czkawka/archive/refs/tags/${CZKAWKA_VERSION}.tar.gz"; \
+    echo "${CZKAWKA_SOURCE_SHA256}  /tmp/czkawka.tar.gz" | sha256sum -c -; \
+    mkdir -p /tmp/czkawka /notices; \
+    tar -xzf /tmp/czkawka.tar.gz -C /tmp/czkawka --strip-components=1; \
+    cp /tmp/czkawka/czkawka_cli/LICENSE_MIT /notices/LICENSE.czkawka_cli; \
+    cp /tmp/czkawka/czkawka_core/LICENSE_MIT /notices/LICENSE.czkawka_core; \
+    python3 -I /tmp/czkawka_crates.py fetch /tmp/czkawka/Cargo.lock /tmp/crates; \
+    python3 -I /tmp/czkawka_crates.py notices /tmp/czkawka/Cargo.lock /tmp/crates /notices/crates
+
 # Stage 3: runtime. Pin to Ubuntu 26.04 LTS so the media tooling matches
 # the maintainer's host: libheif 1.21 (older 1.17 on 24.04 fatally rejects
 # recent iPhone HEICs that carry a dangling depth-image reference — see
@@ -331,7 +378,7 @@ RUN set -eux; \
 # (see the ffmpeg layer below). Running it at
 # build time turns a missing shared library into a loud build failure instead
 # of a scan that mysteriously finds nothing months later.
-ARG CZKAWKA_VERSION=12.0.1
+ARG CZKAWKA_VERSION
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) czarch=x86_64; \
@@ -404,6 +451,13 @@ RUN set -eux; \
     done; \
     cd /; rm -rf /tmp/kid3-probe
 COPY --from=build /tidecomb /usr/local/bin/tidecomb
+# Licenses and source directions. The tools built in the stages above carry their
+# own beside themselves (/opt/ffmpeg and /opt/kid3, under share/doc); Ubuntu's
+# packages have theirs in /usr/share/doc/<package>/copyright.
+COPY --from=czkawka-notices /notices /usr/share/doc/czkawka-cli
+COPY LICENSE NOTICE scripts/image-sources/SOURCE.txt /usr/share/doc/tidecomb/
+COPY --from=build /notices/go /usr/share/doc/tidecomb/third-party/go
+COPY --from=web /notices/web /usr/share/doc/tidecomb/third-party/web
 # Short alias for the same binary.
 RUN ln -s tidecomb /usr/local/bin/mm
 
@@ -504,6 +558,24 @@ RUN --mount=type=tmpfs,target=/tmp set -eu; \
     grep -E -B1 '^ *--- SKIP' /tmp/test.log || echo none; \
     echo "--- packages"; \
     grep -E '^(ok|\?)' /tmp/test.log
+
+# The Ubuntu source packages behind this image, base image included, as exact
+# versions: what scripts/image-sources/collect.sh fetches. Built-Using names
+# source compiled into a package from elsewhere. CI exports this beside each
+# image it builds:
+#
+#     docker build --target package-list --output type=local,dest=out .
+FROM runtime AS installed-packages
+RUN set -eu; \
+    { dpkg-query -W -f='${source:Package} ${source:Version}\n'; \
+      dpkg-query -W -f='${Built-Using}, ${Static-Built-Using}\n' | tr ',' '\n' \
+        | sed -n 's/^ *\([^ ]*\) *(= *\([^)]*\)).*/\1 \2/p'; \
+    } | sort -u > /tmp/packages.txt; \
+    test "$(wc -l < /tmp/packages.txt)" -gt 100
+
+FROM scratch AS package-list
+ARG TARGETARCH
+COPY --from=installed-packages /tmp/packages.txt /packages-${TARGETARCH}.txt
 
 # The server image, and the default target: it has to stay the last stage, or a
 # plain build produces the test stage instead.
