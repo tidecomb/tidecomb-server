@@ -4,6 +4,10 @@ name: image
 # architecture: the Dockerfile's smoke tests run the media tools, so a build
 # is also the check that they work there.
 #
+# Every run also collects the source for what the two images hold. A publish
+# pushes it as <version>-source in the same package BEFORE the version is
+# tagged, so no release exists without its source (TC-0207).
+#
 # Publishing is manual only: Actions > image > Run workflow, on main, with a
 # version. Left blank, the run tests and builds without pushing anything, as
 # does a pull request that touches the image. A pushed tag does nothing here,
@@ -15,6 +19,7 @@ on:
       - Dockerfile
       - .dockerignore
       - .github/workflows/image.yml
+      - scripts/image-sources/**
   workflow_dispatch:
     inputs:
       version:
@@ -47,6 +52,10 @@ jobs:
           fi
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "::error::Version must look like 1.2.3 or 1.2.3-rc1, with no v."
+            exit 1
+          fi
+          if [[ "$VERSION" == *-source ]]; then
+            echo "::error::A version ending in -source would overwrite a release's source image."
             exit 1
           fi
 
@@ -156,6 +165,24 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
           outputs: ${{ env.PUBLISH == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
 
+      # What the image just built holds, for the sources job. Same builder, so
+      # the same layers.
+      - name: List the image's source packages
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          target: package-list
+          cache-from: ${{ env.PUBLISH != 'true' && format('type=gha,scope={0}', matrix.arch) || '' }}
+          outputs: type=local,dest=${{ runner.temp }}/packages
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.arch }}
+          path: ${{ runner.temp }}/packages/packages-*.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Save the digest
         if: env.PUBLISH == 'true'
         env:
@@ -172,8 +199,65 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  publish:
+  # Fails if any one source cannot be fetched. Without a publish it stops there,
+  # so a pull request finds a missing source before release day does.
+  sources:
     needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+
+      - name: Collect the sources
+        run: |
+          test -s "$RUNNER_TEMP/packages/packages-amd64.txt"
+          test -s "$RUNNER_TEMP/packages/packages-arm64.txt"
+          mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/sources"
+          git archive --format=tar.gz -o "$RUNNER_TEMP/input/tidecomb-source.tar.gz" HEAD
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$RUNNER_TEMP/packages:/packages:ro" \
+            -v "$RUNNER_TEMP/input:/input:ro" \
+            -v "$RUNNER_TEMP/sources:/out" \
+            ubuntu:26.04 /repo/scripts/image-sources/collect.sh
+
+      - uses: docker/setup-buildx-action@v4
+        if: env.PUBLISH == 'true'
+
+      - uses: docker/login-action@v4
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # One platform only because an image needs one; it holds files and is
+      # never run. The source label is what keeps it with this repository.
+      - name: Publish the source image
+        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          docker buildx build --push --provenance=false --platform linux/amd64 \
+            -f scripts/image-sources/Dockerfile.sources \
+            -t "$IMAGE:$VERSION-source" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.description=Source for $IMAGE:$VERSION" \
+            "$RUNNER_TEMP/sources"
+          docker buildx imagetools inspect "$IMAGE:$VERSION-source"
+
+  publish:
+    needs: [build, sources]
     if: github.event_name == 'workflow_dispatch' && inputs.version != ''
     runs-on: ubuntu-24.04
     permissions:
