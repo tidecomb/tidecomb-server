@@ -82,6 +82,32 @@ AV1, and encodes H.264 and H.265. Compared with the FFmpeg in earlier images:
 - **No hardware acceleration.** Tidecomb never used it for video. It matters only if you run `ffmpeg` inside the
   container yourself, which also has fewer extra encoders and filters and no HTTPS.
 
+## Source and licenses
+
+The image holds other people's software, much of it under licenses such as the GNU GPL. From version 0.1.5, the source
+for a published image is a second image in the same place, tagged with the version followed by `-source`. It covers
+Ubuntu's packages at their exact versions, FFmpeg, libvmaf, kid3, czkawka and its Rust crates, and Tidecomb itself.
+It is more than 1 GB, holds only files, and you don't need it to run the server. To copy the files out, replacing
+`VERSION` with the version you run (such as `0.1.5`):
+
+```sh
+docker pull --platform linux/amd64 ghcr.io/tidecomb/tidecomb-server:VERSION-source
+docker create --platform linux/amd64 --name tidecomb-source ghcr.io/tidecomb/tidecomb-server:VERSION-source none
+docker cp tidecomb-source:/sources ./tidecomb-sources
+docker rm tidecomb-source
+```
+
+The `--platform` option is needed on other kinds of computer too: the one source image covers every architecture.
+
+The licenses are inside the server image. Start with this file, which says where each one is:
+
+```sh
+docker run --rm --entrypoint cat ghcr.io/tidecomb/tidecomb-server /usr/share/doc/tidecomb/SOURCE.txt
+```
+
+An image you build yourself has the licenses but no source image. `task image:sources` in the repository collects the
+same files.
+
 ## Source for FFmpeg and libvmaf
 
 From version 0.1.5, the image includes FFmpeg (as built here, GNU GPL version 3 or later) and libvmaf
