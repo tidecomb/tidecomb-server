@@ -241,7 +241,6 @@ tasks:
           ```
           docker pull {{.GHCR_IMAGE}}:{{.VERSION}}
           ```
-          While this repo is private, that's a private package too: `docker login ghcr.io` with a PAT carrying `read:packages`, and ask to be granted package access separately from repo access.
         NOTES
 
   # Both platform tasks funnel through here so either can run first — same
@@ -299,7 +298,10 @@ tasks:
         --clobber
 
   release:image:
-    desc: 'Build and push the container image to GHCR (VERSION=x.y.z required)'
+    # Fallback only. A manual run of .github/workflows/image.yml publishes amd64
+    # and arm64; this builds the host's architecture alone and pushes over the
+    # same tags, replacing a multi-architecture image with one.
+    desc: 'Fallback: push a single-architecture image to GHCR (VERSION=x.y.z required; the image workflow publishes both)'
     preconditions:
       - sh: '[ -n "{{.VERSION}}" ]'
         msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:image'
@@ -307,11 +309,7 @@ tasks:
       - docker build -t {{.GHCR_IMAGE}}:{{.VERSION}} -t {{.GHCR_IMAGE}}:latest .
       - docker push {{.GHCR_IMAGE}}:{{.VERSION}}
       - docker push {{.GHCR_IMAGE}}:latest
-      # Package visibility follows the repo: private here, so pulling needs
-      # `docker login ghcr.io` with a PAT carrying read:packages. Collaborators
-      # with repo read access do NOT get package access automatically — grant
-      # it on the package's own settings page.
-      - 'echo "Pushed {{.GHCR_IMAGE}}:{{.VERSION}} — collaborators need read:packages to pull"'
+      - 'echo "Pushed {{.GHCR_IMAGE}}:{{.VERSION}} (this architecture only)"'
 
   release:windows:
     desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; test it on a Windows machine first)'
@@ -470,6 +468,39 @@ tasks:
       - docker builder prune -f
       - 'echo "--- Docker disk usage after prune ---"'
       - docker system df
+
+  # Colima is an optional way to run Docker on a Mac. Its VM holds memory
+  # and CPU while it runs, so start it when needed and stop it afterwards.
+  colima:start:
+    desc: Start the Colima VM that runs Docker (macOS)
+    platforms: [darwin]
+    cmds:
+      - colima start
+    status:
+      - colima status
+
+  colima:stop:
+    desc: Stop the Colima VM; refuses while containers run unless FORCE=true (macOS)
+    platforms: [darwin]
+    silent: true
+    cmds:
+      - |
+        if ! colima status >/dev/null 2>&1; then
+          echo "Colima is not running"
+          exit 0
+        fi
+        if [ "{{.FORCE}}" != "true" ] && [ -n "$(docker --context colima ps -q)" ]; then
+          docker --context colima ps
+          echo "Containers are running. To stop them with the VM: task colima:stop FORCE=true" >&2
+          exit 1
+        fi
+        colima stop
+
+  colima:status:
+    desc: Show whether the Colima VM is running, and its size (macOS)
+    platforms: [darwin]
+    cmds:
+      - colima list
 
   # --------------------------------------------------------- serve (host)
   # Secondary: run the host-built binary against a repo-local SQLite file

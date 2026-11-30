@@ -30,6 +30,26 @@ func jobsAs(t *testing.T, h http.Handler, cookie *http.Cookie) jobsResponse {
 	return resp
 }
 
+// awaitHistory waits for a history row of kind. A job reads as finished
+// before its row is written (the write happens off the job's lock), so a
+// test that waited for a background job must not read history straight away.
+func awaitHistory(t *testing.T, h http.Handler, cookie *http.Cookie, kind string) jobsResponse {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp := jobsAs(t, h, cookie)
+		for _, row := range resp.History {
+			if row.Kind == kind {
+				return resp
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no %s history row: %+v", kind, resp.History)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // An idle server reports history as `[]` (never null) and the window in
 // force, so a client can render "kept for 7 days" from the one response.
 func TestJobsHistoryEmptyIsNotNull(t *testing.T) {
@@ -150,7 +170,7 @@ func TestScanStartedOverHTTPIsAttributed(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	resp := jobsAs(t, h, cookie)
+	resp := awaitHistory(t, h, cookie, "scan")
 	if len(resp.History) != 1 || resp.History[0].StartedBy != "carol" || resp.History[0].Scheduled {
 		t.Fatalf("history = %+v, want one row started by carol", resp.History)
 	}

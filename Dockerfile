@@ -11,7 +11,10 @@ COPY web/ ./
 RUN npm run build
 
 # Stage 2: build the static tidecomb binary with the frontend embedded
-FROM golang:1.26-alpine AS build
+# The exact Go release go.mod names as its toolchain: this image does not fetch
+# another one, so a floating tag could build with an older, vulnerable Go. Bump
+# both together; CI's govulncheck reads go.mod's.
+FROM golang:1.26.11-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -24,13 +27,69 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /tidecomb ./cmd/tidecomb
 FROM ubuntu:26.04 AS ffmpeg
 RUN echo 'This old revision cannot be built.' >&2; exit 1
 
+# Stage 2c: build kid3-cli from source. Ubuntu 26.04 packages kid3 3.9.7, and
+# MKV/WebM tag writing arrived in 3.10.0: 3.9.7 exits 0, prints nothing and
+# writes nothing (TC-0205). Built on the runtime's release, so it links the
+# same Qt and TagLib the runtime stage installs.
+#
+# Command-line app only. Both tag plugins are built (TagLib and Ogg/FLAC);
+# without a plugin kid3-cli runs and silently writes nothing. 3.10.2 removed
+# kid3's id3lib plugin, so TagLib writes MP3 tags too.
+#
+# Bumping means replacing the version and the digest (download.kde.org lists it
+# at <file URL>.mirrorlist). KDE moves old releases from stable/ to Attic/, so
+# both are tried. The image ships the license and says where this source is
+# (GPL), so keep that note true: ship no patch that is not also published.
+FROM ubuntu:26.04 AS kid3
+ARG KID3_VERSION=3.10.2
+ARG KID3_SHA256=ce776b87de4f7f35cc5223bc85c16c76c2afb9298b1a73fa795738be165037bb
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+        g++ cmake ninja-build pkg-config python3 gettext \
+        qt6-base-dev qt6-tools-dev qt6-l10n-tools \
+        libtag-dev libvorbis-dev libogg-dev libflac++-dev libflac-dev \
+        libreadline-dev zlib1g-dev \
+        xsltproc docbook-xsl
+# kid3's CMake demands those last two even with WITH_DOC=OFF.
+COPY Dockerfile /tmp/Dockerfile
+RUN set -eux; \
+    file="kid3-${KID3_VERSION}.tar.xz"; \
+    stable="https://download.kde.org/stable/kid3/${KID3_VERSION}/${file}"; \
+    attic="https://download.kde.org/Attic/kid3/${KID3_VERSION}/${file}"; \
+    curl -fsSL -o "/tmp/${file}" "$stable" || curl -fsSL -o "/tmp/${file}" "$attic"; \
+    echo "${KID3_SHA256}  /tmp/${file}" | sha256sum -c -; \
+    tar -xJf "/tmp/${file}" -C /tmp; \
+    cmake -S "/tmp/kid3-${KID3_VERSION}" -B /tmp/build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/kid3 \
+        -DWITH_APPS=CLI -DBUILD_TESTING=OFF -DWITH_TAGLIB=ON \
+        -DWITH_VORBIS=ON -DWITH_FLAC=ON -DWITH_CHROMAPRINT=OFF \
+        -DWITH_MULTIMEDIA=OFF -DWITH_QML=OFF -DWITH_DBUS=OFF -DWITH_DOC=OFF; \
+    cmake --build /tmp/build; \
+    cmake --install /tmp/build --strip; \
+    notice=/opt/kid3/share/doc/kid3-source; \
+    mkdir -p "$notice"; \
+    cp "/tmp/kid3-${KID3_VERSION}/LICENSE" "/tmp/kid3-${KID3_VERSION}/COPYING" "$notice/"; \
+    cp /tmp/Dockerfile "$notice/Dockerfile"; \
+    printf '%s\n' \
+        "kid3 ${KID3_VERSION}, built unmodified from its upstream source for this image." \
+        "License: GNU GPL version 2 or later (LICENSE and COPYING beside this file)." \
+        "" \
+        "Source:  ${stable}" \
+        "or, once KDE has archived this release:" \
+        "         ${attic}" \
+        "SHA256:  ${KID3_SHA256}" \
+        "" \
+        "Build steps: the kid3 stage of the Dockerfile beside this file." \
+        > "$notice/SOURCE.txt"
+
 # Stage 3: runtime. Pin to Ubuntu 26.04 LTS so the media tooling matches
 # the maintainer's host: libheif 1.21 (older 1.17 on 24.04 fatally rejects
 # recent iPhone HEICs that carry a dangling depth-image reference — see
 # TC-0002) and ffmpeg 8. The libde265 plugin provides the HEVC decoder
 # those HEICs use; heif-thumbnailer is the fast one-step path renderHeif
 # prefers (its own package, distinct from libheif-examples/heif-convert).
-FROM ubuntu:26.04
+FROM ubuntu:26.04 AS runtime
 # Without a UTF-8 locale, kid3-cli's Qt runtime detects the default "C"
 # locale and prints a startup warning on stderr — which internal/tagwrite
 # treats as a write failure (kid3-cli is otherwise silent on success, so any
@@ -94,7 +153,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libimage-exiftool-perl libdav1d7 \
         libheif-examples libheif-plugin-libde265 libheif-plugin-x265 \
         heif-thumbnailer \
-        kid3-cli ca-certificates curl \
+        libqt6core6t64 libqt6network6 libqt6xml6 libqt6gui6 libqt6widgets6 \
+        libtag2 libvorbis0a libvorbisfile3 libogg0 libflac++11 libflac14 \
+        libreadline8t64 zlib1g \
+        ca-certificates curl \
         libvips-tools libraw-bin \
         whisper.cpp \
     && if [ "$WHISPER_VULKAN" = "1" ]; then \
@@ -187,12 +249,9 @@ RUN set -eux; \
 # The pinned ffmpeg from stage 2b is the image's only ffmpeg/ffprobe. tidecomb runs
 # both by bare name, so it serves every feature, not just the quality check.
 #
-# apt's `ffmpeg` package is deliberately not installed — but note it saves
-# only ~60 MB, not the codec stack: kid3-cli depends on Ubuntu's
-# libavcodec62/libavformat62/libswscale9 directly (via kid3-core and Qt
-# Multimedia), so those and their codec libraries stay regardless. They do not
-# collide with /opt/ffmpeg's libraries of the same soname: kid3 loads the
-# system copies, and ffmpeg/ffprobe load their own through RUNPATH.
+# apt's `ffmpeg` package is deliberately not installed. Any Ubuntu FFmpeg
+# libraries another package brings in do not collide with /opt/ffmpeg's
+# libraries of the same soname: ffmpeg/ffprobe load their own through RUNPATH.
 #
 # The smoke test runs a real libvmaf pass with vidqc's own options, for the
 # same reason the photo-convert test writes a real HEIC: `-filters` listing
@@ -211,6 +270,26 @@ RUN set -eux; \
         -f null -; \
     grep -q '"pooled_metrics"' /tmp/vmaf.json; \
     rm -f /tmp/vmaf.json
+# kid3 from stage 2c, the image's only one. The ldd pass is there because a
+# plugin with a missing library is skipped at run time, not reported. The smoke
+# test writes and reads back an MKV and a WebM title and rating: a kid3 that
+# cannot write them still exits 0 and prints nothing.
+COPY --from=kid3 /opt/kid3 /opt/kid3
+RUN set -eux; \
+    ln -s /opt/kid3/bin/kid3-cli /usr/local/bin/kid3-cli; \
+    elves="$(find /opt/kid3/bin /opt/kid3/lib -type f \( -name kid3-cli -o -name '*.so*' \))"; \
+    if ldd $elves | grep 'not found'; then exit 1; fi; \
+    mkdir /tmp/kid3-probe; cd /tmp/kid3-probe; \
+    ffmpeg -v error -f lavfi -i testsrc=size=64x64:rate=10:duration=1 -c:v libx264 -pix_fmt yuv420p c.mkv; \
+    ffmpeg -v error -f lavfi -i testsrc=size=64x64:rate=10:duration=1 -c:v libvpx-vp9 c.webm; \
+    for f in c.mkv c.webm; do \
+        out="$(HOME=/tmp/kid3-probe kid3-cli -c 'set title Probe' -c 'set rating 80' "$f" 2>&1)"; \
+        test -z "$out"; \
+        test "$(HOME=/tmp/kid3-probe kid3-cli -c 'get title' "$f")" = Probe; \
+        test "$(HOME=/tmp/kid3-probe kid3-cli -c 'get rating' "$f")" = 80; \
+        test "$(ffprobe -v error -show_entries format_tags=title -of default=nw=1:nk=1 "$f")" = Probe; \
+    done; \
+    cd /; rm -rf /tmp/kid3-probe
 COPY --from=build /tidecomb /usr/local/bin/tidecomb
 # Short alias for the same binary.
 RUN ln -s tidecomb /usr/local/bin/mm
@@ -258,3 +337,41 @@ ENTRYPOINT ["tidecomb"]
 # container's unroutable internal address. Override the command (and use host
 # networking) to make the server discoverable — see docker-compose.yml.
 CMD ["serve", "--addr", "0.0.0.0:8080", "--announce=false"]
+
+# The test suite, run against the runtime stage's own media tools: the tests
+# exec them by name, and another release's FFmpeg or kid3 behaves differently
+# (TC-0205). CI runs this on each architecture before it builds the image:
+#
+#     docker build --target test .
+#
+# Not as root, which makes the tests that rely on file permissions skip. The
+# image's TIDECOMB_* and CZKAWKA_* settings are unset so tests see the defaults.
+# /tmp is in memory: the database tests sync constantly, and on a build host's
+# own disk they ran ten times slower, past go test's time limit. The limit is
+# raised too, so a slow runner is not a failure.
+# -v only to list what was skipped: a test that cannot make its fixture with
+# these tools skips rather than fails, so read that list when tools change.
+FROM runtime AS test
+USER root
+COPY --from=build /usr/local/go /usr/local/go
+COPY --from=build --chown=10001:10001 /go/pkg/mod /go/pkg/mod
+COPY --from=build --chown=10001:10001 /src /src
+WORKDIR /src
+USER 10001:10001
+RUN --mount=type=tmpfs,target=/tmp set -eu; \
+    export HOME=/tmp/home PATH="/usr/local/go/bin:$PATH" GOMODCACHE=/go/pkg/mod \
+        GOTOOLCHAIN=local CGO_ENABLED=0; \
+    mkdir -p "$HOME"; \
+    if ! env -u TIDECOMB_DATA_DIR -u TIDECOMB_DB_PATH -u CZKAWKA_CACHE_PATH -u CZKAWKA_CONFIG_PATH \
+        go test -v -timeout 20m ./... > /tmp/test.log 2>&1; then \
+        grep -vE '^ *(=== (RUN|PAUSE|CONT|NAME)|--- PASS)' /tmp/test.log; \
+        exit 1; \
+    fi; \
+    echo "--- skipped tests"; \
+    grep -E -B1 '^ *--- SKIP' /tmp/test.log || echo none; \
+    echo "--- packages"; \
+    grep -E '^(ok|\?)' /tmp/test.log
+
+# The server image, and the default target: it has to stay the last stage, or a
+# plain build produces the test stage instead.
+FROM runtime

@@ -91,7 +91,8 @@ func TestScanAllRunsEachLibraryInOrder(t *testing.T) {
 	}
 
 	kinds := map[string]int{}
-	for _, row := range jobsAs(t, h, nil).History {
+	// The run's own row is the last one written.
+	for _, row := range awaitHistory(t, h, nil, "scanall").History {
 		kinds[row.Kind]++
 		if row.Kind == "scanall" && (row.State != "completed" || row.Total != 3 || row.Done != 3) {
 			t.Errorf("scanall row = %+v", row)

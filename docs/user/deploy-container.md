@@ -69,6 +69,18 @@ The published image runs as user and group 10001, which must be able to read
 your media. To edit metadata, build the image yourself with your media owner's
 `PUID` and `PGID` (below).
 
+## Source for kid3
+
+The image includes `kid3-cli` (GNU GPL version 2 or later), built from kid3's unmodified source. Download the source
+of the version in the current image from KDE:
+[kid3-3.10.2.tar.xz](https://download.kde.org/stable/kid3/3.10.2/kid3-3.10.2.tar.xz), or from
+[KDE's archive](https://download.kde.org/Attic/kid3/3.10.2/) once it moves there. Each image records the exact
+version, checksum, license and build steps for its own copy in `/opt/kid3/share/doc/kid3-source/`:
+
+```sh
+docker run --rm --entrypoint cat ghcr.io/tidecomb/tidecomb-server /opt/kid3/share/doc/kid3-source/SOURCE.txt
+```
+
 ## Build from source
 
 Get the code first. The commands and `docker-compose.example.yml` in the rest of

@@ -55,11 +55,7 @@ func waitEncodeIdle(t *testing.T, h http.Handler) jobHistoryView {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	resp := jobsAs(t, h, nil)
-	if len(resp.History) == 0 {
-		t.Fatal("no history row")
-	}
-	return resp.History[0]
+	return awaitHistory(t, h, nil, "encode").History[0]
 }
 
 type qcTestSummary struct {
