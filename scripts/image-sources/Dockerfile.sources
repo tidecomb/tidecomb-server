@@ -1,0 +1,4 @@
+# The source image published as <version>-source: only files, never run. The
+# build context is the folder collect.sh filled.
+FROM scratch
+COPY . /sources/

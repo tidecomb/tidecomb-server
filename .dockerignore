@@ -3,6 +3,8 @@ tidecomb
 mm
 web/node_modules
 web/dist
+# Local packaging and source-collection output.
+dist/
 *.md
 docs/
 # Repo-local instance state (config + local SQLite DB) — lives in the
