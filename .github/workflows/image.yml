@@ -120,6 +120,10 @@ jobs:
         id: meta
         with:
           images: ${{ env.IMAGE }}
+          # This step has no tags input, so the action would take the version
+          # label from the branch name ("main").
+          labels: |
+            org.opencontainers.image.version=${{ inputs.version || 'dev' }}
 
       # The full suite against the tools this architecture's image ships. It
       # reads the layer cache and writes none, so the step below saves it.
