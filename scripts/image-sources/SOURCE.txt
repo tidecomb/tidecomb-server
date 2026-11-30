@@ -1,0 +1,27 @@
+Source and licenses for what this image holds
+
+Corresponding source for a published image, ghcr.io/tidecomb/tidecomb-server:VERSION,
+is a second image in the same place, from version 0.1.5:
+
+    ghcr.io/tidecomb/tidecomb-server:VERSION-source
+
+It holds data only. To copy the files out:
+
+    docker pull --platform linux/amd64 ghcr.io/tidecomb/tidecomb-server:VERSION-source
+    docker create --platform linux/amd64 --name tidecomb-source \
+        ghcr.io/tidecomb/tidecomb-server:VERSION-source none
+    docker cp tidecomb-source:/sources ./tidecomb-sources
+    docker rm tidecomb-source
+
+An image you built yourself has no source image. scripts/image-sources/ in the
+repository collects the same files: https://github.com/tidecomb/tidecomb-server
+
+Licenses in this image:
+
+    /usr/share/doc/tidecomb/                the server (GNU AGPL version 3 or later;
+                                            LICENSE, NOTICE), and third-party/ for
+                                            the Go and web code built into it
+    /opt/ffmpeg/share/doc/ffmpeg-source/    FFmpeg and libvmaf
+    /opt/kid3/share/doc/kid3-source/        kid3
+    /usr/share/doc/czkawka-cli/             czkawka_cli and its Rust crates, LibRaw
+    /usr/share/doc/<package>/copyright      each Ubuntu package

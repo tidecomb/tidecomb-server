@@ -69,6 +69,57 @@ The published image runs as user and group 10001, which must be able to read
 your media. To edit metadata, build the image yourself with your media owner's
 `PUID` and `PGID` (below).
 
+## What the image's FFmpeg can and cannot do
+
+The image includes no DVD or Blu-ray libraries. The build checks for them and fails if it finds one.
+
+From version 0.1.5, the image builds FFmpeg itself. It reads the formats and codecs FFmpeg supports on its own, plus
+AV1, and encodes H.264 and H.265. Compared with the FFmpeg in earlier images:
+
+- **Japanese ARIB captions and European DVB teletext** in `.ts` recordings cannot be decoded. Expect converting or
+  encoding a file that carries them to fail.
+- **AVS3 and JPEG XL** cannot be decoded.
+- **No hardware acceleration.** Tidecomb never used it for video. It matters only if you run `ffmpeg` inside the
+  container yourself, which also has fewer extra encoders and filters and no HTTPS.
+
+## Source and licenses
+
+The image holds other people's software, much of it under licenses such as the GNU GPL. From version 0.1.5, the source
+for a published image is a second image in the same place, tagged with the version followed by `-source`. It covers
+Ubuntu's packages at their exact versions, FFmpeg, libvmaf, kid3, czkawka and its Rust crates, and Tidecomb itself.
+It is more than 1 GB, holds only files, and you don't need it to run the server. To copy the files out, replacing
+`VERSION` with the version you run (such as `0.1.5`):
+
+```sh
+docker pull --platform linux/amd64 ghcr.io/tidecomb/tidecomb-server:VERSION-source
+docker create --platform linux/amd64 --name tidecomb-source ghcr.io/tidecomb/tidecomb-server:VERSION-source none
+docker cp tidecomb-source:/sources ./tidecomb-sources
+docker rm tidecomb-source
+```
+
+The `--platform` option is needed on other kinds of computer too: the one source image covers every architecture.
+
+The licenses are inside the server image. Start with this file, which says where each one is:
+
+```sh
+docker run --rm --entrypoint cat ghcr.io/tidecomb/tidecomb-server /usr/share/doc/tidecomb/SOURCE.txt
+```
+
+An image you build yourself has the licenses but no source image. `task image:sources` in the repository collects the
+same files.
+
+## Source for FFmpeg and libvmaf
+
+From version 0.1.5, the image includes FFmpeg (as built here, GNU GPL version 3 or later) and libvmaf
+(BSD-2-Clause-Patent), built from their unmodified sources:
+[ffmpeg-8.1.3.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz) and
+[libvmaf 3.2.1](https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz). Each image records the versions,
+checksums, licenses and build settings of its own copy:
+
+```sh
+docker run --rm --entrypoint cat ghcr.io/tidecomb/tidecomb-server /opt/ffmpeg/share/doc/ffmpeg-source/SOURCE.txt
+```
+
 ## Source for kid3
 
 The image includes `kid3-cli` (GNU GPL version 2 or later), built from kid3's unmodified source. Download the source

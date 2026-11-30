@@ -297,20 +297,6 @@ tasks:
         dist/macos/corresponding-source-{{.VERSION}}.tar.gz
         --clobber
 
-  release:image:
-    # Fallback only. A manual run of .github/workflows/image.yml publishes amd64
-    # and arm64; this builds the host's architecture alone and pushes over the
-    # same tags, replacing a multi-architecture image with one.
-    desc: 'Fallback: push a single-architecture image to GHCR (VERSION=x.y.z required; the image workflow publishes both)'
-    preconditions:
-      - sh: '[ -n "{{.VERSION}}" ]'
-        msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:image'
-    cmds:
-      - docker build -t {{.GHCR_IMAGE}}:{{.VERSION}} -t {{.GHCR_IMAGE}}:latest .
-      - docker push {{.GHCR_IMAGE}}:{{.VERSION}}
-      - docker push {{.GHCR_IMAGE}}:latest
-      - 'echo "Pushed {{.GHCR_IMAGE}}:{{.VERSION}} (this architecture only)"'
-
   release:windows:
     desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; test it on a Windows machine first)'
     preconditions:
@@ -455,6 +441,25 @@ tasks:
     desc: Build the tidecomb image (self-contained; tidecomb + media tooling + SQLite)
     cmds:
       - docker build -t {{.IMAGE}}:latest .
+
+  image:sources:
+    desc: "Collect the source for this checkout's container image, as a publish run does (about 1.3 GB, kept in a Docker volume; publishes nothing)"
+    cmds:
+      # The image workflow is the only way an image is published, and it
+      # publishes this beside it (scripts/image-sources/). Run this to find a
+      # missing source before then. HEAD is what gets archived, so commit first.
+      - rm -rf dist/image-sources && mkdir -p dist/image-sources/input
+      - docker build --target package-list --output type=local,dest=dist/image-sources/packages .
+      - git archive --format=tar.gz -o dist/image-sources/input/tidecomb-source.tar.gz HEAD
+      - docker volume rm -f tidecomb-image-sources >/dev/null
+      - >-
+        docker run --rm
+        -v "{{.ROOT_DIR}}:/repo:ro"
+        -v "{{.ROOT_DIR}}/dist/image-sources/packages:/packages:ro"
+        -v "{{.ROOT_DIR}}/dist/image-sources/input:/input:ro"
+        -v tidecomb-image-sources:/out
+        ubuntu:26.04 /repo/scripts/image-sources/collect.sh
+      - 'echo "Sources are in the Docker volume tidecomb-image-sources; remove it with: docker volume rm tidecomb-image-sources"'
 
   docker:prune:
     desc: Reclaim Docker space — dangling images + build cache (safe; run periodically)
