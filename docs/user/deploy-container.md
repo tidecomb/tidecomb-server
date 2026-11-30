@@ -28,7 +28,8 @@ the gitignored/dockerignored `.data/` tree.
 
 ## Run the published image
 
-The image is built for 64-bit Intel and AMD (`amd64`) only. Save this as
+From version 0.1.5, the image is built for 64-bit Intel and AMD (`amd64`) and 64-bit ARM (`arm64`); Docker pulls the
+one that matches your computer. Save this as
 `docker-compose.yml` in an empty folder, then change the password and the media
 paths:
 
