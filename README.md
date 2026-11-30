@@ -131,7 +131,7 @@ Worth knowing before you install it:
 
 ## Get the server
 
-**Container (64-bit Intel and AMD, `amd64`):** run the published image,
+**Container (64-bit Intel and AMD, `amd64`, or 64-bit ARM, `arm64`):** run the published image,
 `ghcr.io/tidecomb/tidecomb-server`. No download of the source is needed:
 follow [Run the published image](docs/user/deploy-container.md#run-the-published-image).
 
