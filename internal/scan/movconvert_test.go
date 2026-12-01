@@ -325,7 +325,10 @@ func TestConvertMovFileRemuxesMKV(t *testing.T) {
 		"-metadata:s:a:1", "language=fra",
 		"-c:v", "libx265", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p",
 		"-c:a:0", "ac3", "-c:a:1", "aac", "-c:a:2", "pcm_u8", "-c:s", "srt",
-		"-shortest", src).CombinedOutput(); err != nil {
+		// ⚠️ No "-shortest": with video and a subtitle input it can leave
+		// ffmpeg deadlocked, about 1 run in 100 on a slow or busy machine
+		// (FFmpeg 8.1.2 and 8.1.3). The inputs all end on their own.
+		src).CombinedOutput(); err != nil {
 		t.Skipf("synthesizing mkv: %v: %s", err, out)
 	}
 	if _, err := Scan(ctx, s, lib); err != nil {
