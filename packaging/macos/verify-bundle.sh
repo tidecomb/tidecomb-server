@@ -38,8 +38,8 @@ else
     pass "exiftool script has no hardcoded Homebrew path"
 fi
 
-# 2. dyld rejects a library carrying the same LC_RPATH twice, and dylibbundler
-#    produces exactly that for any lib that shipped with multiple rpaths.
+# 2. dyld rejects a library carrying the same LC_RPATH twice, which relocating
+#    a library that shipped with several rpaths can produce (dylibbundler did).
 echo "== duplicate LC_RPATH =="
 dups=0
 while IFS= read -r f; do
