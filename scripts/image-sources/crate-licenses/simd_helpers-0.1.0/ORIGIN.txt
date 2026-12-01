@@ -1,0 +1,12 @@
+Added by this image: files the simd_helpers-0.1.0 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE
+  https://github.com/lu-zero/simd_helpers/blob/1f2abcdd342c33f85d9ccddeabc3e957583caa61/LICENSE
+THIRD_PARTY_NOTICES.md
+  https://github.com/lu-zero/simd_helpers/blob/1f2abcdd342c33f85d9ccddeabc3e957583caa61/THIRD_PARTY_NOTICES.md
+
+Why it applies to this version:
+  The files were added or extended after 0.1.0. LICENSE says it applies to
+  0.1.0, published from commit ca1a2f84aa386d758e98f8a609d990263932fb85, which
+  is the commit the package records.

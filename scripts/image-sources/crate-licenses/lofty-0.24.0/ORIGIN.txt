@@ -1,0 +1,12 @@
+Added by this image: files the lofty-0.24.0 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-APACHE
+  https://github.com/Serial-ATA/lofty-rs/blob/2341386035be969a5590cd1c488bf91786fc365a/LICENSE-APACHE
+LICENSE-MIT
+  https://github.com/Serial-ATA/lofty-rs/blob/2341386035be969a5590cd1c488bf91786fc365a/LICENSE-MIT
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 2341386035be969a5590cd1c488bf91786fc365a).
+  The licenses are at the repository root; the crate is in lofty/

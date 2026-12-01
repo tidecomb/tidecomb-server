@@ -1,0 +1,11 @@
+Added by this image: files the fluent-langneg-0.13.1 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-APACHE
+  https://github.com/projectfluent/fluent-langneg-rs/blob/7fdc590466ea63ca2367ac10fb1b881fe561f1a8/LICENSE-APACHE
+LICENSE-MIT
+  https://github.com/projectfluent/fluent-langneg-rs/blob/7fdc590466ea63ca2367ac10fb1b881fe561f1a8/LICENSE-MIT
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 7fdc590466ea63ca2367ac10fb1b881fe561f1a8).

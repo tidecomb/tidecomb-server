@@ -1,0 +1,15 @@
+Added by this image: files the zune-inflate-0.2.54 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-ZLIB
+  https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE-ZLIB
+LICENSE.md
+  https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE.md
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 69502ce83fdfecdd0beefd677e2abb3781b29d98).
+  The files are at the repository root; the crate is in zune-inflate/ and
+  declares MIT OR Apache-2.0 OR Zlib. The Zlib text is there in full and has no
+  copyright line. LICENSE.md names LICENSE-APACHE and LICENSE-MIT, which that
+  commit does not hold.

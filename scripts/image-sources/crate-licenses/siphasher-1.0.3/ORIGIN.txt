@@ -1,0 +1,15 @@
+Added by this image: files the siphasher-1.0.3 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-APACHE
+  https://github.com/jedisct1/rust-siphash/blob/07a910ae2ad302c795c7fca173e997c0eb923c40/LICENSE-APACHE
+LICENSE-MIT
+  https://github.com/jedisct1/rust-siphash/blob/07a910ae2ad302c795c7fca173e997c0eb923c40/LICENSE-MIT
+
+Why it applies to this version:
+  The package's COPYING has the copyright lines and refers to LICENSE-APACHE and
+  LICENSE-MIT, which 1.0.3 does not carry. Upstream added both afterwards, to
+  close a request for the full texts:
+  https://github.com/jedisct1/rust-siphash/issues/24
+  Nothing seen upstream names 1.0.3: that these are the files COPYING means is
+  our inference.

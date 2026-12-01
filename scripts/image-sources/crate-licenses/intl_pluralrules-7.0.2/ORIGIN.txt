@@ -1,0 +1,12 @@
+Added by this image: files the intl_pluralrules-7.0.2 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-APACHE
+  https://github.com/zbraniecki/pluralrules/blob/d0715d5b7cca72e228d6e6c4de154bd30dfdd06a/intl_pluralrules/LICENSE-APACHE
+LICENSE-MIT
+  https://github.com/zbraniecki/pluralrules/blob/d0715d5b7cca72e228d6e6c4de154bd30dfdd06a/intl_pluralrules/LICENSE-MIT
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: d0715d5b7cca72e228d6e6c4de154bd30dfdd06a).
+  The MIT file carries no copyright line upstream.

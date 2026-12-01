@@ -1,0 +1,12 @@
+Added by this image: files the defmt-parser-1.0.0 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-APACHE
+  https://github.com/knurling-rs/defmt/blob/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-APACHE
+LICENSE-MIT
+  https://github.com/knurling-rs/defmt/blob/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-MIT
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 4a8cdb44891ed57b8ff5a023b6bec7137c48708f).
+  The licenses are at the repository root; the crate is in parser/.
