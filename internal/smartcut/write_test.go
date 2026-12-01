@@ -3,6 +3,7 @@ package smartcut
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -604,6 +605,65 @@ func TestWriteHEVCOpenGOPNoHeadTail(t *testing.T) {
 	for _, marker := range corruptionMarkers {
 		if strings.Contains(warnings, marker) {
 			t.Errorf("result shows corruption marker %q", marker)
+		}
+	}
+}
+
+// TestWriteHEVCMatchesSourceWPP: the source's WPP setting is not ours to
+// pick. A phone, a hardware encoder, or an x265 with no thread pool (as in
+// the 0.1.5 and 0.1.6 containers) writes without it, and our own x265 may
+// default either way, so both kinds must splice. Fixtures made with the
+// encoder's defaults cannot catch a mismatch: they always agree with it.
+func TestWriteHEVCMatchesSourceWPP(t *testing.T) {
+	requireTools(t)
+	for _, wpp := range []bool{true, false} {
+		setting := "wpp=0"
+		if wpp {
+			setting = "wpp=1"
+		}
+		t.Run(setting, func(t *testing.T) {
+			dir := t.TempDir()
+			// A named pool size, so the fixture gets WPP even where x265
+			// makes no pool of its own.
+			src := synthHEVCFixture(t, dir, "clip.mp4", 12, "0,1.52,3.0,3.2,6.0,9.52",
+				"-x265-params", "pools=4:"+setting)
+			if got, ok := sourceWPP(context.Background(), src); !ok || got != wpp {
+				t.Fatalf("fixture: sourceWPP = %t (read %t), want %t", got, ok, wpp)
+			}
+			// 2.0 re-encodes a head and a tail; 3.0 only a tail, so the
+			// joined track takes the source's parameter sets instead.
+			for _, start := range []float64{2.0, 3.0} {
+				dst := filepath.Join(dir, fmt.Sprintf("cut-%g.mp4", start))
+				r := videocut.Range{Start: start, End: 8.0}
+				if _, err := Write(context.Background(), src, dst, r, testProfile, nil, WriteOptions{}); err != nil {
+					t.Errorf("cut from %g: %v", start, err)
+				}
+			}
+		})
+	}
+}
+
+func TestEdgeX265Args(t *testing.T) {
+	log := []byte("[trace_headers @ 0x1] 24          entropy_coding_sync_enabled_flag                            1 = 1\n")
+	wpp, ok := parseWPP(log)
+	if !wpp || !ok {
+		t.Fatalf("parseWPP = %t, %t; want true, true", wpp, ok)
+	}
+	if _, ok := parseWPP([]byte("no parameter sets here")); ok {
+		t.Error("a log without the field must read as unknown")
+	}
+	for _, c := range []struct {
+		pool    string
+		wpp, ok bool
+		want    string
+	}{
+		{"pools=8", true, true, "-x265-params pools=8:wpp=1"},
+		{"", false, true, "-x265-params wpp=0"},
+		{"pools=8", false, false, "-x265-params pools=8"},
+		{"", false, false, ""},
+	} {
+		if got := strings.Join(edgeX265Args(c.pool, c.wpp, c.ok), " "); got != c.want {
+			t.Errorf("edgeX265Args(%q, %t, %t) = %q, want %q", c.pool, c.wpp, c.ok, got, c.want)
 		}
 	}
 }

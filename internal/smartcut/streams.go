@@ -45,6 +45,9 @@ type streamPlan struct {
 	// format is the source video's pixel format and colour signalling,
 	// which the re-encoded head and tail must match (segmentEncodeArgs).
 	format mediainfo.VideoFormat
+	// x265 is the head and tail's "-x265-params" (edgeX265Args), nil for
+	// H.264.
+	x265 []string
 }
 
 // subTrack is one kept subtitle track, rewritten for the cut.

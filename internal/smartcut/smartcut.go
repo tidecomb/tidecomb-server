@@ -115,6 +115,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 	"github.com/tidecomb/tidecomb-server/internal/videocut"
+	"github.com/tidecomb/tidecomb-server/internal/x265"
 )
 
 // ErrUnsupportedCodec reports a source video codec this package has no
@@ -688,6 +689,10 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 		return plan, err
 	}
 	sp.format = tech.VideoFormat
+	if codec == encodeprofile.CodecH265 {
+		wpp, ok := sourceWPP(ctx, src)
+		sp.x265 = edgeX265Args(x265.PoolParam(ctx), wpp, ok)
+	}
 	plan.Notes = mediainfo.DropNote(sp.fates)
 	// The same "Streams:" block an encode's log opens with.
 	logSegment(opts, "Streams:")
@@ -704,10 +709,11 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 	if errors.Is(err, ErrVerificationFailed) {
 		// Refused, never retried as a whole-range encode. The known cause:
 		// an MP4 'hvc1' track holds one set of HEVC parameter sets, taken
-		// from the re-encoded head, and the muxer strips the copied
-		// middle's own in-band ones. That decodes only when the source's
-		// encoder settings are compatible with x265's — true of x265
-		// output (our Encode, HandBrake, Shotcut), false of iPhone HEVC.
+		// from the first segment, and the muxer strips the later ones'
+		// in-band ones. That decodes only when the source's encoder
+		// settings are compatible with the edges' x265: WPP is matched to
+		// the source (edgeX265Args), other settings are not. It has worked
+		// for x265 output (our Encode, HandBrake, Shotcut), not iPhone HEVC.
 		// 'hev1' would keep them but Apple's players don't play it.
 		err = fmt.Errorf("%w. Some sources (iPhone footage among them) use encoder settings that can't share one MP4 video track with re-encoded edges; cut on keyframes instead", err)
 		logSegment(opts, "smart cut: refused — "+err.Error())
@@ -758,6 +764,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		}
 		args = append(args, sp.segmentMaps()...)
 		args = append(args, segmentEncodeArgs(codec, profile.CRF, sp.format)...)
+		args = append(args, sp.x265...)
 		args = append(args, "-f", "mpegts", head)
 		logSegment(opts, fmt.Sprintf("smart cut: encoding head segment (%ss)", videocut.FormatSeconds(plan.MiddleStart-r.Start)))
 		if err := runFFmpegProgress(ctx, "smart cut head", args, progress(0)); err != nil {
@@ -811,6 +818,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		}
 		args = append(args, sp.segmentMaps()...)
 		args = append(args, segmentEncodeArgs(codec, profile.CRF, sp.format)...)
+		args = append(args, sp.x265...)
 		args = append(args, "-f", "mpegts", tail)
 		logSegment(opts, fmt.Sprintf("smart cut: encoding tail segment (%ss)", videocut.FormatSeconds(r.End-plan.MiddleEnd)))
 		if err := runFFmpegProgress(ctx, "smart cut tail", args, progress(headSec)); err != nil {
