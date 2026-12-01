@@ -28,8 +28,8 @@ the gitignored/dockerignored `.data/` tree.
 
 ## Run the published image
 
-From version 0.1.5, the image is built for 64-bit Intel and AMD (`amd64`) and 64-bit ARM (`arm64`); Docker pulls the
-one that matches your computer. Save this as
+The image is built for 64-bit Intel and AMD (`amd64`) and 64-bit ARM (`arm64`); Docker pulls the one that matches your
+computer. Save this as
 `docker-compose.yml` in an empty folder, then change the password and the media
 paths:
 
@@ -74,22 +74,22 @@ your media. To edit metadata, build the image yourself with your media owner's
 
 The image includes no DVD or Blu-ray libraries. The build checks for them and fails if it finds one.
 
-From version 0.1.5, the image builds FFmpeg itself. It reads the formats and codecs FFmpeg supports on its own, plus
-AV1, and encodes H.264 and H.265. Compared with the FFmpeg in earlier images:
+The image builds FFmpeg itself. It reads the formats and codecs FFmpeg supports on its own, plus AV1, and encodes
+H.264 and H.265. Some things that other FFmpeg builds may do, this one does not:
 
 - **Japanese ARIB captions and European DVB teletext** in `.ts` recordings cannot be decoded. Expect converting or
   encoding a file that carries them to fail.
 - **AVS3 and JPEG XL** cannot be decoded.
 - **No hardware acceleration.** Tidecomb never used it for video. It matters only if you run `ffmpeg` inside the
-  container yourself, which also has fewer extra encoders and filters and no HTTPS.
+  container yourself. It also has only a few extra encoders and filters, and no HTTPS.
 
 ## Source and licenses
 
-The image holds other people's software, much of it under licenses such as the GNU GPL. From version 0.1.5, the source
-for a published image is a second image in the same place, tagged with the version followed by `-source`. It covers
+The image holds other people's software, much of it under licenses such as the GNU GPL. The source for a published image
+is a second image in the same place, tagged with the version followed by `-source`. It covers
 Ubuntu's packages at their exact versions, FFmpeg, libvmaf, kid3, czkawka and its Rust crates, and Tidecomb itself.
 It is more than 1 GB, holds only files, and you don't need it to run the server. To copy the files out, replacing
-`VERSION` with the version you run (such as `0.1.5`):
+`VERSION` with the version you run (such as `0.1.6`):
 
 ```sh
 docker pull --platform linux/amd64 ghcr.io/tidecomb/tidecomb-server:VERSION-source
@@ -111,7 +111,7 @@ same files.
 
 ## Source for FFmpeg and libvmaf
 
-From version 0.1.5, the image includes FFmpeg (as built here, GNU GPL version 3 or later) and libvmaf
+The image includes FFmpeg (as built here, GNU GPL version 3 or later) and libvmaf
 (BSD-2-Clause-Patent), built from their unmodified sources:
 [ffmpeg-8.1.3.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz) and
 [libvmaf 3.2.1](https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz). Each image records the versions,

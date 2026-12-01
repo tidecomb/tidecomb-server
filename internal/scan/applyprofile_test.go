@@ -875,7 +875,8 @@ func TestApplyProfileFileCarriesEveryTrack(t *testing.T) {
 		"-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s",
 		"-metadata:s:a:1", "language=fra", "-metadata:s:s:0", "language=eng",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a:0", "ac3", "-c:a:1", "aac", "-c:s", "srt",
-		"-shortest", src).CombinedOutput(); err != nil {
+		// No "-shortest": see TestConvertMovFileRemuxesMKV.
+		src).CombinedOutput(); err != nil {
 		t.Skipf("synthesizing mkv: %v: %s", err, out)
 	}
 	if _, err := Scan(ctx, s, lib); err != nil {

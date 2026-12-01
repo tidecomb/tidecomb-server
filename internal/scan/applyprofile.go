@@ -17,6 +17,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 	"github.com/tidecomb/tidecomb-server/internal/trash"
+	"github.com/tidecomb/tidecomb-server/internal/x265"
 )
 
 // EncodeTarget reports the extension an encode of path writes and whether
@@ -341,6 +342,9 @@ func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id s
 	args := append([]string{"-map", "0:v:0"}, encodeStreamArgs(fates)...)
 	args = append(args, "-dn", "-map_metadata", "0")
 	args = append(args, profile.Args()...)
+	if profile.Codec.OrDefault() == encodeprofile.CodecH265 {
+		args = append(args, x265.Args(x265.PoolParam(ctx))...)
+	}
 	args = append(args, locationArgs(tech)...)
 	args = append(args, "-movflags", "+faststart")
 
