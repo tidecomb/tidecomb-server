@@ -1,0 +1,13 @@
+Added by this image: files the anes-0.1.6 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-APACHE
+  https://github.com/zrzka/anes-rs/blob/378ac7461ecac29fde9e10df7b08359d1315a9ad/LICENSE-APACHE
+LICENSE-MIT
+  https://github.com/zrzka/anes-rs/blob/378ac7461ecac29fde9e10df7b08359d1315a9ad/LICENSE-MIT
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 378ac7461ecac29fde9e10df7b08359d1315a9ad).
+  The licenses are at the repository root; the crate is in anes/. The MIT file
+  carries no copyright line upstream.

@@ -1,0 +1,11 @@
+Added by this image: files the pulp-wasm-simd-flag-0.1.1 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE
+  https://github.com/sarah-quinones/pulp/blob/5eb07fd7b68edf0a5e19f71737d315f72a510295/LICENSE
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 5eb07fd7b68edf0a5e19f71737d315f72a510295).
+  The license is at the repository root; the crate is in pulp-wasm-simd-flag/
+  and declares MIT.

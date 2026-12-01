@@ -1,0 +1,12 @@
+Added by this image: files the profiling-1.0.18 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE-APACHE
+  https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-APACHE
+LICENSE-MIT
+  https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 8271551172eb6fa4cba47369aedd93790c623df9).
+  The licenses are at the repository root.

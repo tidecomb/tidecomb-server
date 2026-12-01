@@ -1,0 +1,11 @@
+Added by this image: files the alloc-stdlib-0.2.4 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE
+  https://github.com/dropbox/rust-alloc-no-stdlib/blob/ae42d22078b98549e987d2f03d12df7b984fde47/LICENSE
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: ae42d22078b98549e987d2f03d12df7b984fde47).
+  The license is at the repository root; the crate is in alloc-stdlib/ and
+  declares BSD-3-Clause.

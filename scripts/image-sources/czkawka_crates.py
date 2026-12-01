@@ -10,6 +10,12 @@ libraw-rs-sys crate.
 
 Each download is checked against the lock's own SHA-256.
 
+Not every package carries its license. crate-licenses/<name>-<version>/ beside
+this script holds what was added for such a crate, with an ORIGIN.txt saying
+where each file came from and why it applies. Folders are matched by exact
+version, and nothing fails when a crate has no notice or a folder matches no
+crate: after a czkawka bump, read CRATES.tsv and look again (TC-0207).
+
     czkawka_crates.py fetch   <Cargo.lock> <crates dir>
     czkawka_crates.py notices <Cargo.lock> <crates dir> <output dir>
 """
@@ -28,7 +34,14 @@ import urllib.request
 ROOT = "czkawka_cli"
 # Crates that only build for Windows, Apple or WebAssembly targets.
 OTHER_PLATFORMS = re.compile(r"^(windows|winapi|objc2|block2$|core-foundation|wasm-bindgen|js-sys$|web-sys$)")
-NOTICE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense)", re.I)
+# Names that start like a notice, or end like MIT-LICENSE; and below, anything
+# in a LICENSES folder.
+NOTICE_FILE = re.compile(
+    r"^(licen[cs]e|copying|copyright|notice|unlicense|authors|patents|third.?party.?notices)"
+    r"|[-_]licen[cs]e(\.(md|txt))?$", re.I)
+LICENSE_DIR = re.compile(r"^licen[cs]es$", re.I)
+SOURCE_CODE = (".rs", ".c", ".h", ".cpp", ".py", ".sh")
+ADDED = pathlib.Path(__file__).resolve().with_name("crate-licenses")
 
 
 def closure(lock_path):
@@ -90,14 +103,23 @@ def fetch(lock, directory):
     print(f"{len(crates)} crates in {directory}")
 
 
+def is_notice(path):
+    """Whether a file at this path inside a crate is one of its notices."""
+    if len(path) > 3 or path[-1].lower().endswith(SOURCE_CODE):
+        return False
+    return bool(NOTICE_FILE.search(path[-1]) or any(map(LICENSE_DIR.match, path[:-1])))
+
+
 def notices(lock, directory, out):
     directory, out = pathlib.Path(directory), pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     index = ["Rust crates that czkawka_cli's Cargo.lock reaches, a superset of those compiled in.",
-             "A crate's folder here holds the license files it ships. Each crate's source is at",
+             "A crate's folder here holds the license and notice files it ships. Where this",
+             "image added files, they are in the folder's added/, and added/ORIGIN.txt says",
+             "where each came from. Each crate's source is at",
              "https://crates.io/crates/<name>/<version> and in this image's source image.",
-             "", "name\tversion\tlicense\tlicense files shipped by the crate"]
-    without = 0
+             "", "name\tversion\tlicense\tlicense files shipped by the crate\tfiles added by this image"]
+    without = supplemented = 0
     libraw = False
     for name, version, _ in closure(lock):
         stem = f"{name}-{version}"
@@ -114,19 +136,27 @@ def notices(lock, directory, out):
                     license_expr = package.get("license") or "see " + str(package.get("license-file"))
                 # The crate's own notices, plus those of C and C++ code it carries
                 # (LibRaw's sit one folder down).
-                if NOTICE_FILE.match(relative[-1]) and len(relative) <= 3 and not relative[-1].endswith(".rs"):
+                if is_notice(relative):
                     target = out / stem / "_".join(relative)
                     target.parent.mkdir(exist_ok=True)
                     target.write_bytes(archive.extractfile(member).read())
                     copied.append("/".join(relative))
         if name == "libraw-rs-sys":
             libraw = any("LICENSE.CDDL" in c for c in copied)
+        added = sorted((ADDED / stem).iterdir()) if (ADDED / stem).is_dir() else []
+        if added:
+            target = out / stem / "added"
+            target.mkdir(parents=True)
+            for path in added:
+                (target / path.name).write_bytes(path.read_bytes())
         without += not copied
-        index.append(f"{name}\t{version}\t{license_expr}\t{', '.join(sorted(copied)) or 'none'}")
+        supplemented += bool(added)
+        index.append("\t".join([name, version, license_expr, ", ".join(sorted(copied)) or "none",
+                                ", ".join(p.name for p in added if p.name != "ORIGIN.txt") or "-"]))
     if not libraw:
         sys.exit("LibRaw's license was not found in libraw-rs-sys")
     (out / "CRATES.tsv").write_text("\n".join(index) + "\n")
-    print(f"notices in {out}; {without} crates ship no license file")
+    print(f"notices in {out}; {without} crates ship no license file; files added for {supplemented} crates")
 
 
 if __name__ == "__main__":

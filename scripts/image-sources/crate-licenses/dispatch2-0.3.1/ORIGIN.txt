@@ -1,0 +1,15 @@
+Added by this image: files the dispatch2-0.3.1 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE.md
+  https://github.com/madsmtm/objc2/blob/8852b424193ca41602281b3d7540d7c8ed51e49a/LICENSE.md
+
+Why it applies to this version:
+  The upstream commit is the one the published package records
+  (.cargo_vcs_info.json: 8852b424193ca41602281b3d7540d7c8ed51e49a).
+
+EXCEPTION: no full license text. This is the one license file found at that
+commit, at the root and in crates/dispatch2/. It names the license options and
+links to their texts, and has no copyright line. In this czkawka release's
+Cargo.lock, the only crate czkawka_cli reaches that depends on dispatch2 is
+ctrlc 3.5.2, which does so for Apple targets only.

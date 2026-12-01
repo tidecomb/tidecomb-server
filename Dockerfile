@@ -207,15 +207,18 @@ RUN set -eux; \
 
 # Stage 2d: czkawka's license and those of the Rust crates compiled into the
 # prebuilt czkawka_cli the runtime stage downloads, read from the Cargo.lock of
-# the same release. LibRaw is inside one of those crates.
+# the same release. LibRaw is inside one of those crates. crate-licenses/ adds
+# what some crate packages leave out.
 #
 # Bumping CZKAWKA_VERSION (at the top) means replacing this digest, of GitHub's
-# archive of the tag, and the two binary digests in the runtime stage.
+# archive of the tag, and the two binary digests in the runtime stage. Then read
+# CRATES.tsv for new crates without a license; nothing here fails on one.
 FROM ubuntu:26.04 AS czkawka-notices
 ARG CZKAWKA_VERSION
 ARG CZKAWKA_SOURCE_SHA256=0503f6969a2184fbe2b6b6d786a4ae1b50779f4ce62b57223d1407c70f500587
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3
 COPY scripts/image-sources/czkawka_crates.py /tmp/
+COPY scripts/image-sources/crate-licenses /tmp/crate-licenses
 RUN set -eux; \
     curl -fsSL -o /tmp/czkawka.tar.gz \
         "https://github.com/qarmin/czkawka/archive/refs/tags/${CZKAWKA_VERSION}.tar.gz"; \

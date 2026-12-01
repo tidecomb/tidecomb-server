@@ -1,0 +1,10 @@
+Added by this image: files the realfft-3.5.0 crate package does not carry.
+Each is an unchanged copy. This file is ours; the others are not.
+
+LICENSE
+  https://github.com/HEnquist/realfft/blob/9fdcf59c60c7ecacbf75774d378a068811a2e6ea/LICENSE
+
+Why it applies to this version:
+  The file was added after 3.5.0. The repository owner wrote that the same MIT
+  license and copyright notice apply to 3.5.0 and all earlier versions:
+  https://github.com/HEnquist/realfft/issues/48

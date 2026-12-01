@@ -1,0 +1,17 @@
+Added by this image for rusty-chromaprint-0.3.0.
+This file is ours; the others are unchanged copies.
+
+EXCEPTION: no license file from this crate's author was found.
+Checked 2026-11-30: the published package, the repository at the commit it
+records (97d67dfed02854ac5d5eaa9ac965b9abe3dff690), and the file lists of the
+repository's branches. A request for the file is open:
+https://github.com/darksv/rusty-chromaprint/issues/23
+
+Cargo.toml.txt and README.md
+  From the published package; the first is its Cargo.toml, renamed so that no
+  tool reads it as a manifest. It declares license = "MIT". README.md describes
+  the crate as a port of chromaprint.
+SPDX-MIT.txt
+  https://github.com/spdx/license-list-data/blob/31ba1a50e5397e00a304dbadc76531740e89ee48/text/MIT.txt
+  The standard MIT text from the SPDX license list, placeholders left as they
+  are. It is NOT from the author of this crate and names no copyright holder.
