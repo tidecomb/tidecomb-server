@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""The macOS release, in two steps that never overlap.
+
+    release.py build <x.y.z> [--candidate] [--submit-to-apple] [--keep-sources <dir>]
+    release.py publish <x.y.z>
+
+build   makes the file and publishes nothing:
+          preflight, build, content check, every source link, Developer ID
+          signing, signature check. With --submit-to-apple it then notarizes and
+          staples the app, makes the disk image from it, signs, notarizes and
+          staples that, checks the result as Gatekeeper would, and writes
+          record.json. --submit-to-apple SENDS THE BUILD TO APPLE; without it
+          the run ends with a signed, unnotarized app to test.
+        --candidate allows a commit that is not origin/main; such a build can be
+        tested but never published.
+publish uploads what build recorded, never rebuilding: the same file, from the
+        same commit on origin/main, passing the checks again. It makes a DRAFT
+        release, downloads the assets back and compares them. A person tests the
+        download and publishes the draft on GitHub; that creates the tag.
+
+Any failed check stops the run. The notary credentials stay in the keychain
+(profile NOTARY_PROFILE, default tidecomb-notary).
+"""
+
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import pins  # noqa: E402
+import signing  # noqa: E402
+
+CACHE = ROOT / ".cache" / "macos-pins"
+BUILD = ROOT / "dist" / "macos"
+EXTRACTED = BUILD / "pins"
+APP = BUILD / "Tidecomb Server.app"
+NOTARY_PROFILE = os.environ.get("NOTARY_PROFILE", "tidecomb-notary")
+REPOSITORY = "tidecomb/tidecomb-server"
+
+
+def die(message):
+    sys.exit(f"release: {message}")
+
+
+def step(message):
+    print(f"\n==> release: {message}", flush=True)
+
+
+def capture(*command):
+    """Runs a command that is only read from; returns (ok, output)."""
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    return result.returncode == 0, (result.stdout if result.returncode == 0 else result.stderr).strip()
+
+
+def must(*command, env=None):
+    if subprocess.run(command, cwd=ROOT, env=env).returncode != 0:
+        die(f"failed: {' '.join(str(c) for c in command)}")
+
+
+def read(*command):
+    ok, text = capture(*command)
+    if not ok:
+        die(f"failed: {' '.join(command)}: {text}")
+    return text
+
+
+def release_dir(version):
+    return BUILD / "release" / version
+
+
+def asset_names(version):
+    return f"Tidecomb-Server-{version}-arm64.dmg", f"tidecomb-server-{version}-macos-sources.tar.gz"
+
+
+# --- preflight ----------------------------------------------------------------
+def check_version(version):
+    if not re.fullmatch(r"(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}", version):
+        die(f"VERSION must be x.y.z, not '{version}'")
+
+
+def check_clean():
+    if read("git", "status", "--porcelain"):
+        die("the working tree has changes: a release is built from a commit")
+
+
+def head_commit():
+    return read("git", "rev-parse", "HEAD")
+
+
+def check_on_main(commit, exact):
+    """The commit is origin/main (exact), or is part of it."""
+    must("git", "fetch", "--quiet", "--no-tags", "origin", "main")
+    if exact:
+        if commit != read("git", "rev-parse", "FETCH_HEAD"):
+            die("HEAD is not origin/main: release from main, or use --candidate to test")
+    elif not capture("git", "merge-base", "--is-ancestor", commit, "FETCH_HEAD")[0]:
+        die(f"commit {commit[:12]} is not on origin/main")
+
+
+def check_no_release(version):
+    tag = f"v{version}"
+    ok, text = capture("gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "isDraft")
+    if ok:
+        die(f"a release {tag} already exists; this task does not change or delete one")
+    if "release not found" not in text:
+        die(f"could not tell whether release {tag} exists: {text}")
+    if read("git", "ls-remote", "--tags", "origin", f"refs/tags/{tag}"):
+        die(f"the tag {tag} already exists on origin")
+
+
+# --- notarization -------------------------------------------------------------
+def notary_result(output):
+    """(accepted, submission id) from `notarytool submit --output-format json`.
+    notarytool can exit 0 for a submission Apple rejected, so only the status
+    counts."""
+    try:
+        result = json.loads(output)
+    except ValueError:
+        return False, None
+    return result.get("status") == "Accepted", result.get("id")
+
+
+def notarize(path):
+    step(f"sending {path.name} to Apple's notary service (this can take several minutes)")
+    result = subprocess.run(
+        ["xcrun", "notarytool", "submit", str(path), "--keychain-profile", NOTARY_PROFILE,
+         "--wait", "--timeout", "1h", "--output-format", "json"],
+        capture_output=True, text=True)
+    accepted, submission = notary_result(result.stdout)
+    if result.returncode != 0 or not accepted:
+        print(result.stdout, result.stderr, sep="\n")
+        if submission:
+            subprocess.run(["xcrun", "notarytool", "log", submission, "--keychain-profile", NOTARY_PROFILE])
+        die(f"Apple did not accept {path.name}")
+    print(f"release: accepted (submission {submission})")
+
+
+def staple(path):
+    must("xcrun", "stapler", "staple", str(path))
+    must("xcrun", "stapler", "validate", str(path))
+
+
+# --- checks of the finished image ---------------------------------------------
+def gatekeeper(command, what):
+    """spctl must accept, and for a notarized reason."""
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0 or "source=Notarized Developer ID" not in result.stderr:
+        die(f"Gatekeeper does not accept {what} as notarized: {result.stderr.strip()}")
+
+
+def check_image(dmg, team):
+    """Everything that must hold for the file people download."""
+    must("hdiutil", "verify", "-quiet", str(dmg))
+    signing.require_signed_image(dmg, team)
+    must("xcrun", "stapler", "validate", str(dmg))
+    gatekeeper(["spctl", "-a", "-t", "open", "--context", "context:primary-signature", "-vv", str(dmg)], dmg.name)
+    with tempfile.TemporaryDirectory() as mount:
+        must("hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint", mount, str(dmg))
+        try:
+            app = pathlib.Path(mount) / APP.name
+            signing.require_signed(app, team)
+            must("xcrun", "stapler", "validate", str(app))
+            gatekeeper(["spctl", "-a", "-t", "exec", "-vv", str(app)], app.name)
+            must(str(HERE / "verify-bundle.sh"), str(app))
+            must(sys.executable, "-I", str(HERE / "check_bundle.py"), str(app), str(EXTRACTED), str(CACHE))
+        finally:
+            subprocess.run(["hdiutil", "detach", "-quiet", mount], check=False)
+
+
+# --- build --------------------------------------------------------------------
+def build(version, candidate, submit, keep_sources):
+    check_version(version)
+    step("preflight")
+    check_clean()
+    commit = head_commit()
+    if not candidate:
+        check_on_main(commit, exact=True)
+    identity, team = signing.identity()
+    if submit:
+        # Contacts Apple to try the stored credentials; sends no build.
+        ok, text = capture("xcrun", "notarytool", "history", "--keychain-profile", NOTARY_PROFILE)
+        if not ok:
+            die(f"the notary profile '{NOTARY_PROFILE}' does not work: {text}")
+
+    out = release_dir(version)
+    shutil.rmtree(out, ignore_errors=True)  # an earlier record must not survive a failed run
+    out.mkdir(parents=True)
+    dmg, archive = (out / name for name in asset_names(version))
+
+    step("building the dashboard from the lock file")
+    # web/dist is not in Git and gets compiled into the server: build it afresh.
+    must("npm", "ci", "--prefix", "web")
+    must("npm", "run", "build", "--prefix", "web")
+
+    step("building and signing the app")
+    must(str(HERE / "build-dmg.sh"),
+         env={**os.environ, "VERSION": version, "SKIP_DMG": "1", "DEVELOPER_ID": identity})
+    check_clean()
+
+    step("checking the app")
+    must(str(HERE / "verify-bundle.sh"), str(APP))
+    must(sys.executable, "-I", str(HERE / "check_bundle.py"), str(APP), str(EXTRACTED), str(CACHE))
+    signing.require_signed(APP, team)
+
+    step("checking every source link and packing the sources archive")
+    verify = [sys.executable, "-I", str(HERE / "sources.py"), "verify", str(CACHE), "--fresh"]
+    if keep_sources:
+        verify += ["--keep", str(pathlib.Path(keep_sources).expanduser() / version)]
+    must(*verify)
+    must(sys.executable, "-I", str(HERE / "sources.py"), "pack", str(EXTRACTED), str(CACHE), version, str(archive))
+
+    if not submit:
+        step(f"stopped before Apple: the signed app is at {APP}")
+        print("Nothing was sent anywhere. It is not notarized and there is no record to publish.")
+        return
+
+    with tempfile.TemporaryDirectory() as work:
+        zipped = pathlib.Path(work) / "app.zip"
+        must("ditto", "-c", "-k", "--keepParent", str(APP), str(zipped))
+        notarize(zipped)
+    staple(APP)
+
+    step("making, signing and notarizing the disk image")
+    must(str(HERE / "make-dmg.sh"), str(APP), str(dmg))
+    must("codesign", "--force", "--timestamp", "--sign", identity, str(dmg))
+    signing.require_signed_image(dmg, team)
+    notarize(dmg)
+    staple(dmg)
+
+    step("checking the finished image")
+    check_image(dmg, team)
+    check_clean()
+    if head_commit() != commit:
+        die("HEAD moved during the build")
+    record = {"version": version, "commit": commit, "candidate": candidate,
+              "assets": {p.name: pins.sha256(p) for p in (dmg, archive)}}
+    (out / "record.json").write_text(json.dumps(record, indent=1) + "\n")
+    step(f"built and checked: {dmg}")
+    print(json.dumps(record, indent=1))
+    print("\nNothing is published. Test this exact file before `release.py publish`.")
+
+
+# --- publish ------------------------------------------------------------------
+def load_record(version):
+    """The record of a build, with its files still exactly as recorded."""
+    out = release_dir(version)
+    path = out / "record.json"
+    if not path.is_file():
+        die(f"no record of a finished build of {version}: run build with --submit-to-apple first")
+    record = json.loads(path.read_text())
+    if record.get("version") != version:
+        die("the record is for another version")
+    if record.get("candidate") is not False:
+        die("this is a candidate build, which cannot be published: build again from main")
+    if sorted(record.get("assets", {})) != sorted(asset_names(version)):
+        die("the record does not name exactly the image and its sources archive")
+    for name, checksum in record["assets"].items():
+        if not (out / name).is_file() or pins.sha256(out / name) != checksum:
+            die(f"{name} is missing or has changed since it was built and checked")
+    return record
+
+
+def release_notes(version):
+    dmg, archive = asset_names(version)
+    return (f"## macOS (Apple Silicon, macOS 26 or later)\n\n"
+            f"- `{dmg}`: signed and notarized.\n"
+            f"- `{archive}`: where the source of the bundled GPL, LGPL and MPL software is, with the build "
+            f"recipes. The same list is in the app under Contents/Resources/licenses/SOURCES.txt.\n")
+
+
+def publish(version):
+    check_version(version)
+    step("preflight")
+    record = load_record(version)
+    check_clean()
+    if head_commit() != record["commit"]:
+        die(f"HEAD is not the commit this was built from ({record['commit'][:12]})")
+    check_on_main(record["commit"], exact=False)
+    read("gh", "auth", "status")
+    check_no_release(version)
+    _, team = signing.identity()
+    out = release_dir(version)
+    dmg, archive = (out / name for name in asset_names(version))
+
+    step("checking the image and the source links again")
+    check_image(dmg, team)
+    must(sys.executable, "-I", str(HERE / "sources.py"), "verify", str(CACHE), "--fresh")
+    load_record(version)  # the checks above must not have changed the files
+
+    step("creating the draft release")
+    tag = f"v{version}"
+    notes = out / "release-notes.md"
+    notes.write_text(release_notes(version))
+    # --target: without it GitHub would put the new tag on the default branch,
+    # whatever this image was built from.
+    must("gh", "release", "create", tag, str(dmg), str(archive), "--repo", REPOSITORY, "--draft",
+         "--target", record["commit"], "--title", tag, "--notes-file", str(notes))
+
+    step("downloading the draft's assets to compare them")
+    with tempfile.TemporaryDirectory() as downloaded:
+        must("gh", "release", "download", tag, "--repo", REPOSITORY, "--dir", downloaded)
+        compare_downloads(pathlib.Path(downloaded), record)
+    url = read("gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "url", "--jq", ".url")
+    step(f"draft ready, and its assets match what was checked: {url}")
+    print("It is not public. On another Mac, download the image in a browser and open it with no")
+    print("bypass. Then publish the draft on GitHub. If anything is wrong, do not publish it.")
+
+
+def compare_downloads(directory, record):
+    found = {p.name: pins.sha256(p) for p in directory.iterdir()}
+    if found != record["assets"]:
+        die("the draft's assets differ from what was built and checked: DO NOT publish the draft")
+
+
+def main(argv):
+    if sys.version_info < (3, 12):
+        die("needs Python 3.12 or newer")
+    if len(argv) >= 2 and argv[0] == "build":
+        version, flags = argv[1], argv[2:]
+        keep = None
+        if "--keep-sources" in flags:
+            index = flags.index("--keep-sources")
+            if index + 1 >= len(flags):
+                sys.exit(__doc__)
+            keep = flags[index + 1]
+            del flags[index:index + 2]
+        if set(flags) - {"--candidate", "--submit-to-apple"}:
+            sys.exit(__doc__)
+        build(version, "--candidate" in flags, "--submit-to-apple" in flags, keep)
+    elif len(argv) == 2 and argv[0] == "publish":
+        publish(argv[1])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

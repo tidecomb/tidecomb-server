@@ -8,8 +8,8 @@
 #   Phase 1 (Linux or macOS): cross-compile `tidecomb` and stage the .app tree.
 #   Phase 2 (macOS, no Apple account): compile the Swift wrapper, bundle the
 #           arm64 media tools, ad-hoc sign, and build the DMG for LOCAL testing.
-#   Phase 3 (macOS, $99 account): pass DEVELOPER_ID=... to Developer-ID sign +
-#           hardened-runtime; notarize/staple separately (see README).
+#   Phase 3 (macOS, $99 account): DEVELOPER_ID=... signs with Developer ID and
+#           the hardened runtime. release.py drives this, then notarizes.
 #
 # Usage:
 #   ./packaging/macos/build-dmg.sh                 # ad-hoc (local) build
@@ -128,22 +128,27 @@ python3 -I "$HERE/licenses.py" "$PINNED" "$CONTENTS" "$ROOT/.cache/macos-pins" "
 # --- signing ----------------------------------------------------------------
 if [ -n "${DEVELOPER_ID:-}" ]; then
     log "Signing with Developer ID + hardened runtime"
-    SIGN=(codesign --force --timestamp --options runtime \
-          --entitlements "$HERE/entitlements.plist" --sign "$DEVELOPER_ID")
+    # No entitlements. Every library in the app is signed by the same team, so
+    # library validation can stay on; add an entitlement only for a failure seen
+    # on a signed build.
+    SIGN=(codesign --force --timestamp --options runtime --sign "$DEVELOPER_ID")
 else
     log "Ad-hoc signing for LOCAL use (no Apple account)"
     SIGN=(codesign --force --sign -)
 fi
-# Sign inside-out: frameworks (as bundles, not loose files), then dylibs and
-# helper executables, then tidecomb, and the .app last so its seal covers them all.
+# Sign inside-out: loose binaries, then frameworks (as bundles), then tidecomb,
+# and the .app last so its seal covers them all. Binaries are found by content,
+# not by name or mode. signing.py checks the result of a Developer ID build.
+while IFS= read -r bin; do
+    case "$bin" in *.framework/*) continue ;; esac   # sealed with its framework
+    if file -b "$bin" | grep -q 'Mach-O'; then
+        "${SIGN[@]}" "$bin"
+    fi
+done < <(find "$CONTENTS/Helpers" -type f)
+
 while IFS= read -r fw; do
     "${SIGN[@]}" "$fw"
 done < <(find "$CONTENTS/Helpers" -type d -name '*.framework')
-
-while IFS= read -r bin; do
-    case "$bin" in *.framework/*) continue ;; esac   # already sealed above
-    "${SIGN[@]}" "$bin"
-done < <(find "$CONTENTS/Helpers" \( -type f -perm -u+x -o -name '*.dylib' \) ! -name '*.pm')
 
 "${SIGN[@]}" "$CONTENTS/MacOS/tidecomb-server"
 "${SIGN[@]}" "$APPDIR"
@@ -165,20 +170,11 @@ for old in "$OUT"/Tidecomb-*-"$ARCH".dmg; do
     rm -f "$old"
 done
 log "Building $DMG"
-rm -f "$DMG"
-STAGE="$(mktemp -d)"
-cp -R "$APPDIR" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
-rm -rf "$STAGE"
+"$HERE/make-dmg.sh" "$APPDIR" "$DMG"
 
 log "Done: $DMG"
-if [ -z "${DEVELOPER_ID:-}" ]; then
-    cat <<'EOF'
+cat <<'EOF'
 
-This is an AD-HOC build: runs locally, but NOT distributable (other Macs will
-block it at Gatekeeper). For distribution, set DEVELOPER_ID and then notarize:
-  xcrun notarytool submit <dmg> --keychain-profile <profile> --wait
-  xcrun stapler staple <dmg>
+This image is for local testing: it is not notarized, so other Macs block it at
+Gatekeeper. A release is made by `task release:macos:build`.
 EOF
-fi

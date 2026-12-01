@@ -201,7 +201,7 @@ def pack(extracted, listed, components, version, out):
         for extra in ("INSTALL_RECEIPT.json", "sbom.spdx.json"):
             if (keg / extra).is_file():
                 files[f"recipes/{c['name']}/{extra}"] = (keg / extra).read_bytes()
-    for name in ("pins.json", "pins.py", "bundle.py", "build-dmg.sh", "entitlements.plist"):
+    for name in ("pins.json", "pins.py", "bundle.py", "build-dmg.sh", "make-dmg.sh"):
         if (HERE / name).is_file():
             files[f"packaging/{name}"] = (HERE / name).read_bytes()
     with tarfile.open(out, "w:gz") as tar:
