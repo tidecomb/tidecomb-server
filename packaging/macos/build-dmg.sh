@@ -73,7 +73,7 @@ fi
 
 log "Building tidecomb for darwin/$ARCH (version $VERSION)"
 rm -rf "$APPDIR"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Helpers" "$CONTENTS/Resources/licenses"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Helpers" "$CONTENTS/Resources"
 # The wrapper and the server are stamped for MIN_MACOS. Left alone they take the
 # build Mac's own version.
 GOOS=darwin GOARCH="$ARCH" MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
@@ -92,10 +92,6 @@ sed -e "s/__SHORT_VERSION__/$SHORT_VERSION/" \
 cp -f "$HERE/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
 # Menu-bar glyph: a template image (black on transparent) at 1x and 2x.
 cp -f "$HERE/StatusIconTemplate.png" "$HERE/StatusIconTemplate@2x.png" "$CONTENTS/Resources/"
-
-# License texts for the bundled GPL/LGPL tools (see licenses/README.md).
-cp -f "$HERE/licenses/"*.txt "$CONTENTS/Resources/licenses/" 2>/dev/null || \
-    warn "no license texts in packaging/macos/licenses/ — required before distribution."
 
 if ! is_macos; then
     log "Staged $BUNDLE tree at $APPDIR"
@@ -125,105 +121,9 @@ python3 -I "$HERE/pins.py" extract "$ROOT/.cache/macos-pins" "$PINNED"
 log "Bundling media tools into Contents/Helpers"
 python3 -I "$HERE/bundle.py" "$PINNED" "$CONTENTS"
 
-# --- license texts ----------------------------------------------------------
-# Distributing the GPL/LGPL helpers obliges us to ship their licenses. Take
-# them from the packages actually bundled wherever they carry one, so the
-# texts track the versions shipped instead of drifting from a committed copy.
-# ffmpeg and libheif are stock Homebrew installs and carry their own COPYING
-# files in the Cellar; the two that ship no usable license file (the kid3
-# cask, and exiftool's Artistic option — its README states the terms but
-# contains no license text) are committed under licenses/ and were copied in
-# Phase 1.
-log "Collecting license texts"
-collect_license() {  # $1 = source path, $2 = destination filename
-    [ -f "$1" ] && cp -f "$1" "$CONTENTS/Resources/licenses/$2"
-}
-keg() {  # $1 = component; the versioned folder inside its unpacked bottle
-    local found=("$PINNED/$1"/*/*)
-    printf '%s' "${found[0]}"
-}
-collect_license "$(keg ffmpeg)/COPYING.GPLv3"      ffmpeg-GPLv3-LICENSE.txt
-collect_license "$(keg ffmpeg)/COPYING.LGPLv3"     ffmpeg-LGPLv3-LICENSE.txt
-collect_license "$(keg ffmpeg)/LICENSE.md"         ffmpeg-LICENSE.md
-collect_license "$(keg libheif)/COPYING"           libheif-LICENSE.txt
-collect_license "$(keg libde265)/COPYING"          libde265-LICENSE.txt
-collect_license "$(keg x264)/COPYING"              x264-LICENSE.txt
-collect_license "$(keg x265)/COPYING"              x265-LICENSE.txt
-# exiftool ships its copyright/license statement in README, not a separate file.
-collect_license "$(keg exiftool)/README"           exiftool-README.txt
-collect_license "$(keg whisper.cpp)/LICENSE"       whisper-cpp-LICENSE.txt
-collect_license "$(keg ggml)/LICENSE"              ggml-LICENSE.txt
-
-# An index, so someone auditing the app can see what covers what without
-# having to work it out from the filenames.
-cat > "$CONTENTS/Resources/licenses/README.txt" <<EOF
-Tidecomb bundles the third-party tools below in Contents/Helpers. Each is
-an independent executable invoked at runtime and is never linked into the
-application itself.
-
-Copyleft components (source availability applies):
-
-  ffmpeg, ffprobe     GPL-3       stock Homebrew build (includes the
-                                  libx264/libx265 encoders; ffmpeg-GPLv3-
-                                  LICENSE.txt, ffmpeg-LICENSE.md)
-  libx264             GPL-2.0+    x264-LICENSE.txt (linked by ffmpeg)
-  libx265             GPL-2.0+    x265-LICENSE.txt (linked by ffmpeg and by
-                                  libheif's HEIC encoder, unused here)
-  libheif             LGPL-3,     stock Homebrew build, links libx265 for
-                      +GPL x265   HEIC encoding this app never performs
-                                  (libheif-LICENSE.txt)
-  libde265            LGPL        libde265-LICENSE.txt
-  exiftool            Artistic    exiftool-README.txt (upstream statement),
-                      or GPL-1+   exiftool-Artistic-LICENSE.txt
-                                  (shipped as Perl source in
-                                  Contents/Resources/exiftool)
-  kid3-cli,           GPL-2.0+    kid3-LICENSE.txt
-  libkid3-core,
-  libtaglibmetadata               (kid3's tag-handler plugin, in
-                                  Contents/Helpers/kid3/PlugIns; statically
-                                  links TagLib, LGPL-2.1 or MPL-1.1)
-  Qt Core, Network,   LGPL-3      COPYING.LGPLv3 (Qt Open Source Edition,
-  Xml                             The Qt Company Ltd and contributors).
-                                  Dynamically linked; may be replaced by
-                                  substituting the frameworks in
-                                  Contents/Helpers/kid3/Frameworks.
-
-Permissively licensed, bundled without copyleft obligation: dav1d, libaom,
-libjpeg-turbo, libpng, libtiff, libwebp, libsharpyuv, brotli, and ffmpeg's
-other non-copyleft codec libraries.
-
-  czkawka_cli         MIT         perceptual similar-media detection
-                                   (czkawka-LICENSE.txt). Downloaded prebuilt
-                                   from upstream's GitHub release, not built
-                                   from Homebrew, so it links Helpers/lib's
-                                   libheif/libdav1d rather than a Cellar copy.
-                                   Its GPL-3.0 GUI siblings (Krokiet, Cedinia)
-                                   are not bundled or used.
-
-  whisper-cli,        MIT         speech-to-text transcription
-  libwhisper,                     (whisper-cpp-LICENSE.txt, ggml-LICENSE.txt).
-  libggml,                        ggml's compute backends — Metal, and all
-  libggml-base,                   three Apple Silicon CPU variants — are
-  libggml-metal.so,               also bundled, separately from the rest:
-  libggml-cpu-apple_*.so          each is a runtime-dlopen'd plugin rather
-                                   than a linked dependency, so they needed
-                                   their own copy step, a patched search
-                                   path baked into libggml.dylib, and (for
-                                   Metal specifically) an environment
-                                   variable at exec time — all to be found
-                                   off the machine that built them (see
-                                   internal/whisper/whisper.go). No BLAS
-                                   backend is bundled; unlike CPU and
-                                   Metal, it is not yet measured on macOS.
-
-Each component is an independent program or library bundled unmodified —
-none of it is a derivative work of Tidecomb's own code, which is exec'd
-against these tools rather than linked to them (mere aggregation). That does
-not waive the source-availability duty attached to distributing the GPL/LGPL
-binaries themselves: corresponding source is available as a release asset —
-run \`task macos:sources\` — and the exact tool versions bundled, with a link
-to their source, are also listed on this server's Settings > Server page.
-EOF
+# --- license texts and source list ------------------------------------------
+log "Writing license texts and the source list"
+python3 -I "$HERE/licenses.py" "$PINNED" "$CONTENTS" "$ROOT/.cache/macos-pins" "$VERSION"
 
 # --- signing ----------------------------------------------------------------
 if [ -n "${DEVELOPER_ID:-}" ]; then

@@ -127,6 +127,25 @@
    "license_files": [
     "LICENSE",
     "AUTHORS"
+   ],
+   "sources": [
+    {
+     "url": "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.2.tar.gz",
+     "sha256": "a6abd064fcca8b85e794d205abf328c522e9451db43a3eadc178b883b7d0e9cd"
+    }
+   ],
+   "note": "whisper-cli has miniaudio and stb_vorbis compiled in, from examples/ in this source.",
+   "source_license_blocks": [
+    {
+     "file": "examples/miniaudio.h",
+     "from": "This software is available as a choice of",
+     "name": "miniaudio-LICENSE.txt"
+    },
+    {
+     "file": "examples/stb_vorbis.c",
+     "from": "This software is available under 2 licenses",
+     "name": "stb_vorbis-LICENSE.txt"
+    }
    ]
   },
   {
@@ -311,7 +330,7 @@
    "name": "zstd",
    "version": "1.5.7_1",
    "kind": "bottle",
-   "license": "BSD-3-Clause (offered with GPL-2.0-only; BSD taken)",
+   "license": "BSD-3-Clause OR GPL-2.0-only",
    "copyleft": false,
    "repo": "zstd",
    "sha256": "ce1a719bfb1e8f58fa5d68cbdeae72f5c599d6335641d8684720c1f7c4bc0a33",

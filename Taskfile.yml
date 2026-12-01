@@ -116,10 +116,22 @@ tasks:
       - ./.data/envfile-tests
 
   macos:verify:
-    desc: Check a built Tidecomb Server.app is self-contained (no Homebrew dependency)
+    desc: Check a built Tidecomb Server.app (its tools run; contents, licenses and source list are complete)
     platforms: [darwin]
     cmds:
       - ./packaging/macos/verify-bundle.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
+      # Needs the unpacked pins that the build leaves in dist/macos/pins.
+      - >-
+        python3 -I packaging/macos/check_bundle.py
+        '{{.APP | default "dist/macos/Tidecomb Server.app"}}' dist/macos/pins .cache/macos-pins
+
+  macos:test:gates:
+    desc: Show every packaging check failing on a broken copy of the built app (about 5 minutes)
+    platforms: [darwin]
+    cmds:
+      - >-
+        python3 -I packaging/macos/test_gates.py
+        'dist/macos/Tidecomb Server.app' dist/macos/pins .cache/macos-pins
 
   # Fast host test loop: rebuild the app (no DMG — skips notarization/source
   # collection), swap it into /Applications, relaunch. The library config and
@@ -157,12 +169,18 @@ tasks:
       - 'echo "Reinstalled and relaunched — open http://127.0.0.1:8080/ (or reload it). Your library config + index are untouched at ~/Library/Application Support/tidecomb/index.db."'
 
   macos:sources:
-    desc: Assemble the GPL/LGPL corresponding-source link manifest to publish with the DMG (a few KB)
+    desc: 'Check every source link of what the DMG bundles, then write the sources archive (VERSION=x.y.z)'
     platforms: [darwin]
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required, e.g. VERSION=0.1.0 task macos:sources'
     cmds:
-      - ./packaging/macos/collect-sources.sh
-    generates:
-      - dist/macos/sources/**/*
+      # --fresh downloads from each link: with this source arrangement the links
+      # are what is delivered, so a cached copy would prove nothing.
+      - python3 -I packaging/macos/sources.py verify .cache/macos-pins --fresh
+      - >-
+        python3 -I packaging/macos/sources.py pack dist/macos/pins .cache/macos-pins '{{.VERSION}}'
+        'dist/macos/tidecomb-server-{{.VERSION}}-macos-sources.tar.gz'
 
   macos:deps:
     desc: Install the tools the macOS DMG build needs
@@ -269,33 +287,13 @@ tasks:
         {{if not .SIGNED}}--prerelease{{end}}
 
   release:macos:
-    desc: 'Build and publish the macOS DMG to GitHub Releases (VERSION=x.y.z required)'
+    desc: 'Disabled while the signed release flow is built'
     platforms: [darwin]
     preconditions:
-      # build-dmg.sh falls back to bundle version 0.0.0 when git describes no
-      # tag (Apple requires period-separated integers, and the repo carries no
-      # tags). That fallback is fine for a local build and wrong for a
-      # release: it would ship an app whose version string names nothing.
-      - sh: '[ -n "{{.VERSION}}" ]'
-        msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:macos'
-      - sh: 'command -v gh >/dev/null'
-        msg: 'gh is not installed — brew install gh && gh auth login'
+      - sh: 'false'
+        msg: 'release:macos is being rebuilt (signing, notarization, draft release); it publishes nothing for now'
     cmds:
-      - VERSION={{.VERSION}} ./packaging/macos/build-dmg.sh
-      - task: macos:verify
-      - task: macos:sources
-      # The DMG asserts, in the license notice build-dmg.sh writes into the
-      # bundle, that corresponding source for the GPL/LGPL tools it carries is
-      # "available as a release asset". Attaching this is therefore a license
-      # obligation, not a convenience — a release without it makes the shipped
-      # notice false. It is a few KB of Homebrew recipes, not a source dump.
-      - tar -czf dist/macos/corresponding-source-{{.VERSION}}.tar.gz -C dist/macos sources
-      - task: release:ensure
-      - >-
-        gh release upload v{{.VERSION}}
-        dist/macos/Tidecomb-Server-{{.VERSION}}-{{.ARCH | default "arm64"}}.dmg
-        dist/macos/corresponding-source-{{.VERSION}}.tar.gz
-        --clobber
+      - 'false'
 
   release:windows:
     desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; test it on a Windows machine first)'

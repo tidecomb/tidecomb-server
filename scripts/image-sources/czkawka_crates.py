@@ -32,7 +32,8 @@ import tomllib
 import urllib.request
 
 ROOT = "czkawka_cli"
-# Crates that only build for Windows, Apple or WebAssembly targets.
+# Crates that only build for Windows, Apple or WebAssembly targets: left out for
+# the Linux image. packaging/macos passes its own pattern, which keeps Apple's.
 OTHER_PLATFORMS = re.compile(r"^(windows|winapi|objc2|block2$|core-foundation|wasm-bindgen|js-sys$|web-sys$)")
 # Names that start like a notice, or end like MIT-LICENSE; and below, anything
 # in a LICENSES folder.
@@ -44,7 +45,7 @@ SOURCE_CODE = (".rs", ".c", ".h", ".cpp", ".py", ".sh")
 ADDED = pathlib.Path(__file__).resolve().with_name("crate-licenses")
 
 
-def closure(lock_path):
+def closure(lock_path, skip=OTHER_PLATFORMS):
     packages = tomllib.loads(pathlib.Path(lock_path).read_text())["package"]
     by_name = collections.defaultdict(list)
     for p in packages:
@@ -53,7 +54,7 @@ def closure(lock_path):
     while todo:
         p = todo.pop()
         key = (p["name"], p["version"])
-        if key in seen or OTHER_PLATFORMS.match(p["name"]):
+        if key in seen or skip.match(p["name"]):
             continue
         seen[key] = p
         for dep in p.get("dependencies", []):
@@ -94,10 +95,10 @@ def fetch_one(crate, directory):
     path.write_bytes(data)
 
 
-def fetch(lock, directory):
+def fetch(lock, directory, skip=OTHER_PLATFORMS):
     directory = pathlib.Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    crates = closure(lock)
+    crates = closure(lock, skip)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda c: fetch_one(c, directory), crates))
     print(f"{len(crates)} crates in {directory}")
@@ -110,7 +111,7 @@ def is_notice(path):
     return bool(NOTICE_FILE.search(path[-1]) or any(map(LICENSE_DIR.match, path[:-1])))
 
 
-def notices(lock, directory, out):
+def notices(lock, directory, out, skip=OTHER_PLATFORMS):
     directory, out = pathlib.Path(directory), pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     index = ["Rust crates that czkawka_cli's Cargo.lock reaches, a superset of those compiled in.",
@@ -121,7 +122,7 @@ def notices(lock, directory, out):
              "", "name\tversion\tlicense\tlicense files shipped by the crate\tfiles added by this image"]
     without = supplemented = 0
     libraw = False
-    for name, version, _ in closure(lock):
+    for name, version, _ in closure(lock, skip):
         stem = f"{name}-{version}"
         copied = []
         with tarfile.open(directory / f"{stem}.crate") as archive:

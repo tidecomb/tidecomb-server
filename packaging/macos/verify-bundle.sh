@@ -121,10 +121,9 @@ rm -rf "$TMP"
 
 # 4. The bundled ffmpeg/libheif are stock Homebrew builds (2026-08-21) — they
 #    DO carry the GPL x264/x265 encoders, deliberately (kid3-cli was already
-#    GPL, and H.265 re-encoding needs libx265). What matters now is not their
-#    absence but that every GPL/LGPL text this pulls in actually shipped —
-#    the licensing surface got bigger, so the check has to keep up with it.
-echo "== ffmpeg/libheif licensing =="
+#    GPL, and H.265 re-encoding needs libx265). License texts and sources are
+#    check_bundle.py's job.
+echo "== ffmpeg/libheif builds =="
 if [ -x "$HELPERS/ffmpeg" ]; then
     if "$HELPERS/ffmpeg" -hide_banner -encoders 2>/dev/null | grep -qiE 'libx264|libx265'; then
         pass "ffmpeg has the libx264/libx265 encoders (expected — stock Homebrew build)"
@@ -141,15 +140,6 @@ if [ -n "$gpl_files" ]; then
 else
     bad "no libx264/libx265 dylib found in the bundle — ffmpeg should have pulled them in"
 fi
-
-# Every bundled GPL/LGPL tool needs its license shipped alongside it.
-echo "== license texts for every bundled tool =="
-LIC="$APP/Contents/Resources/licenses"
-for want in ffmpeg-GPLv3-LICENSE.txt exiftool-README.txt exiftool-Artistic-LICENSE.txt \
-            kid3-LICENSE.txt libheif-LICENSE.txt libde265-LICENSE.txt \
-            x264-LICENSE.txt x265-LICENSE.txt czkawka-LICENSE.txt README.txt; do
-    if [ -s "$LIC/$want" ]; then pass "$want"; else bad "missing license text: $want"; fi
-done
 
 # 5. Signature, and the version strings Apple validates at notarization.
 echo "== signature and bundle metadata =="
