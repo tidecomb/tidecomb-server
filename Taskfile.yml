@@ -165,13 +165,13 @@ tasks:
       - dist/macos/sources/**/*
 
   macos:deps:
-    desc: Install the Homebrew tools the macOS DMG build needs
+    desc: Install the tools the macOS DMG build needs
     platforms: [darwin]
     cmds:
-      # kid3 is a GUI cask on macOS, not a formula — `brew install kid3` fails.
-      # Xcode proper (not just the CLI tools) is also required, for swiftc.
-      - brew install go node ffmpeg exiftool libheif dylibbundler
-      - brew install --cask kid3
+      # Only build tools. The media tools that go into the app are downloads
+      # pinned in packaging/macos/pins.json, so none of them is installed here.
+      # Python must be 3.12 or newer, which the system python3 is not.
+      - brew install go node python
       - 'echo "Xcode must be installed separately (swiftc builds the menu-bar wrapper)"'
 
   macos:clean:
