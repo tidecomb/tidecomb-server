@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -113,8 +114,9 @@ type photo struct {
 	orientation int    // EXIF orientation (1 when unset)
 	kind        string // jpeg, png, heic
 	bits        int    // HEIC bit depth, 8 when 0
-	// upscales: a known gap, the server stretches this photo to the requested
-	// thumbnail size when it is smaller (a JPEG is left at its own size).
+	// upscales: a known gap on macOS, where HEIC is rendered by sips: the server
+	// stretches this photo to the requested thumbnail size when it is smaller (a
+	// JPEG is left at its own size, and so is a HEIC rendered by libheif).
 	upscales bool
 }
 
@@ -207,7 +209,7 @@ func TestPhotoThumbnails(t *testing.T) {
 			}
 			gapSeen := false
 			defer func() {
-				if p.upscales && !gapSeen {
+				if p.upscales && runtime.GOOS == "darwin" && !gapSeen {
 					t.Errorf("%s is pinned as stretched to the requested size, but is not: unpin it", p.name)
 				}
 			}()
@@ -239,7 +241,7 @@ func TestPhotoThumbnails(t *testing.T) {
 					t.Errorf("%s: %dx%d is over the requested edge", tier, w, h)
 				}
 				if want := min(edge, srcLong); long != want && srcLong >= 160 {
-					if p.upscales && long > srcLong {
+					if p.upscales && runtime.GOOS == "darwin" && long > srcLong {
 						t.Logf("known gap: %s is stretched to %d from %d", tier, long, srcLong)
 						gapSeen = true
 					} else {

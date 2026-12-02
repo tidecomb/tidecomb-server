@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -441,7 +442,7 @@ func TestEmbeddedCover(t *testing.T) {
 			if w, derr := decodeWarnings(src); derr != nil {
 				t.Errorf("after the write the file does not decode: %v %s", derr, w)
 			} else if w != "" {
-				rec["decode_note"] = strings.TrimSpace(strings.ReplaceAll(w, "\n", " "))[:min(len(w), 60)]
+				rec["decode_note"] = regexp.MustCompile(`\[[^\]]*\] `).ReplaceAllString(strings.TrimSpace(w), "")
 				for _, line := range strings.Split(w, "\n") {
 					if line != "" && !strings.Contains(line, "timescale not set") {
 						t.Errorf("after the write the file does not decode cleanly: %s", line)

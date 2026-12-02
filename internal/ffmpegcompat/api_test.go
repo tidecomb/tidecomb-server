@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/db"
@@ -67,15 +68,30 @@ func newAPI(t *testing.T, lib config.Library, fill func(dir string)) *api {
 	return &api{t: t, h: h, store: store, lib: lib, thumbs: thumbs, idsByPath: ids}
 }
 
-// get returns the status, content type and body of an authenticated GET.
+// get returns the status, content type and body of an authenticated GET. A 503
+// is the server saying it is busy (renders are limited to what the machine can
+// do at once, so a small container serves a few at a time), never that it is
+// broken, and the clients try again after the Retry-After it names: so does
+// this, for up to a minute, before giving the 503 back.
 func (a *api) get(path string) (int, string, []byte) {
 	a.t.Helper()
-	req := httptest.NewRequest("GET", path, nil)
-	req.Header.Set("Authorization", "Bearer "+apiToken)
-	rec := httptest.NewRecorder()
-	a.h.ServeHTTP(rec, req)
-	body, _ := io.ReadAll(rec.Result().Body)
-	return rec.Code, rec.Header().Get("Content-Type"), body
+	deadline := time.Now().Add(time.Minute)
+	for {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer "+apiToken)
+		rec := httptest.NewRecorder()
+		a.h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusServiceUnavailable && time.Now().Before(deadline) {
+			wait := time.Second
+			if n, err := strconv.Atoi(rec.Header().Get("Retry-After")); err == nil && n >= 0 && n < 5 {
+				wait = time.Duration(n) * time.Second
+			}
+			time.Sleep(max(wait, 100*time.Millisecond))
+			continue
+		}
+		body, _ := io.ReadAll(rec.Result().Body)
+		return rec.Code, rec.Header().Get("Content-Type"), body
+	}
 }
 
 // id is the record id of a file by its path in the library.
