@@ -1,0 +1,478 @@
+{
+ "about": "What Tidecomb Server.app bundles. See pins.py. Moving a version means new checksums here, then a build and the functional tests.",
+ "components": [
+  {
+   "name": "ffmpeg",
+   "version": "9.1",
+   "kind": "bottle",
+   "license": "GPL-3.0-or-later",
+   "copyleft": true,
+   "repo": "ffmpeg",
+   "sha256": "a4b1830a5c173d21b3185d885fffdf337857d3eea621d165f3a7e742f8bb6eab",
+   "license_files": [
+    "COPYING.GPLv3",
+    "COPYING.GPLv2",
+    "COPYING.LGPLv3",
+    "COPYING.LGPLv2.1",
+    "LICENSE.md"
+   ],
+   "sources": [
+    {
+     "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+     "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+    }
+   ]
+  },
+  {
+   "name": "x264",
+   "version": "r3222",
+   "kind": "bottle",
+   "license": "GPL-2.0-or-later",
+   "copyleft": true,
+   "repo": "x264",
+   "sha256": "b631667b5ad55c6c3ae383484f658c5b4ba14da8a2fbb1d537975695852529ca",
+   "license_files": [
+    "COPYING",
+    "AUTHORS"
+   ],
+   "sources": [
+    {
+     "url": "https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2",
+     "git_commit": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55"
+    }
+   ]
+  },
+  {
+   "name": "x265",
+   "version": "4.3",
+   "kind": "bottle",
+   "license": "GPL-2.0-or-later",
+   "copyleft": true,
+   "repo": "x265",
+   "sha256": "46dd2b3656ec8e99438a789b627e41a25e3a24407dc76a3a6b88cf159b447858",
+   "license_files": [
+    "COPYING"
+   ],
+   "sources": [
+    {
+     "url": "https://github.com/Multicorewareinc/x265/releases/download/4.3/x265_4.3.tar.gz",
+     "sha256": "83c53e4c8bbb8f1e33ed59e10a7d621d1d7801ca853910c3eb41f038b8ffb121"
+    }
+   ]
+  },
+  {
+   "name": "libheif",
+   "version": "1.23.7",
+   "kind": "bottle",
+   "license": "LGPL-3.0-or-later (library); MIT (heif-convert, heif-thumbnailer)",
+   "copyleft": true,
+   "repo": "libheif",
+   "sha256": "fbd2a57774b892db8fbfc27a480e2df3d0873dfb89060eab07430185971f9fcd",
+   "license_files": [
+    "COPYING"
+   ],
+   "sources": [
+    {
+     "url": "https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz",
+     "sha256": "f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475"
+    }
+   ]
+  },
+  {
+   "name": "libde265",
+   "version": "1.1.3",
+   "kind": "bottle",
+   "license": "LGPL-3.0-or-later",
+   "copyleft": true,
+   "repo": "libde265",
+   "sha256": "46ae0a2e5d873fb1fe88b2855a67668eb805712073acb5d532fd3081fc2cbfe0",
+   "license_files": [
+    "COPYING",
+    "AUTHORS"
+   ],
+   "sources": [
+    {
+     "url": "https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz",
+     "sha256": "554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905"
+    }
+   ]
+  },
+  {
+   "name": "lame",
+   "version": "4.0",
+   "kind": "bottle",
+   "license": "LGPL-2.0-or-later",
+   "copyleft": true,
+   "repo": "lame",
+   "sha256": "b0fe0cfb39c74a53b7635833fe3293a62c886b084bc5ccc8ed7cd177803182e4",
+   "license_files": [
+    "COPYING",
+    "LICENSE"
+   ],
+   "sources": [
+    {
+     "url": "https://downloads.sourceforge.net/project/lame/lame/4.0/lame-4.0.tar.gz",
+     "sha256": "3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb"
+    }
+   ]
+  },
+  {
+   "name": "mpg123",
+   "version": "1.33.7",
+   "kind": "bottle",
+   "license": "LGPL-2.1-only",
+   "copyleft": true,
+   "repo": "mpg123",
+   "sha256": "5fcd87caeb9b6e6730d7de5c7738e785c84814c641d1ba9ac578a142d2b033f5",
+   "license_files": [
+    "COPYING"
+   ],
+   "sources": [
+    {
+     "url": "https://www.mpg123.de/download/mpg123-1.33.7.tar.bz2",
+     "sha256": "31d0e35a4ca567ec9b5ebda6c3062bb4435d6d3eacd6ef0d95cadd7854dc03ee"
+    }
+   ]
+  },
+  {
+   "name": "whisper.cpp",
+   "version": "1.9.2",
+   "kind": "bottle",
+   "license": "MIT",
+   "copyleft": false,
+   "repo": "whisper-cpp",
+   "formula": "whisper.cpp",
+   "sha256": "c96d59cc9322a25f3b488b5f01d2a91aa6e2298ba2f39239108e1c85cb549460",
+   "license_files": [
+    "LICENSE",
+    "AUTHORS"
+   ],
+   "sources": [
+    {
+     "url": "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.2.tar.gz",
+     "sha256": "a6abd064fcca8b85e794d205abf328c522e9451db43a3eadc178b883b7d0e9cd"
+    }
+   ],
+   "note": "whisper-cli has miniaudio and stb_vorbis compiled in, from examples/ in this source.",
+   "source_license_blocks": [
+    {
+     "file": "examples/miniaudio.h",
+     "from": "This software is available as a choice of",
+     "name": "miniaudio-LICENSE.txt"
+    },
+    {
+     "file": "examples/stb_vorbis.c",
+     "from": "This software is available under 2 licenses",
+     "name": "stb_vorbis-LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "name": "ggml",
+   "version": "0.22.0",
+   "kind": "bottle",
+   "license": "MIT",
+   "copyleft": false,
+   "repo": "ggml",
+   "sha256": "aa966c4e6493048c0cf5267229df63729633602c0978d238c2cc96fda1960b52",
+   "license_files": [
+    "LICENSE",
+    "AUTHORS"
+   ]
+  },
+  {
+   "name": "aom",
+   "version": "3.15.3",
+   "kind": "bottle",
+   "license": "BSD-2-Clause",
+   "copyleft": false,
+   "repo": "aom",
+   "sha256": "1700f28827f8c737481b7f0b702aadd0c2c760108a3cf9fa8c227e4bfe17e518",
+   "license_files": [
+    "LICENSE",
+    "AUTHORS"
+   ]
+  },
+  {
+   "name": "dav1d",
+   "version": "1.5.5",
+   "kind": "bottle",
+   "license": "BSD-2-Clause",
+   "copyleft": false,
+   "repo": "dav1d",
+   "sha256": "b6d59d5f336a5f3b053e5e4de4aecd17c0d6c2a6e38e116fa5803241f7af1019",
+   "license_files": [
+    "COPYING"
+   ]
+  },
+  {
+   "name": "jpeg-turbo",
+   "version": "3.2.1",
+   "kind": "bottle",
+   "license": "IJG AND BSD-3-Clause AND Zlib",
+   "copyleft": false,
+   "repo": "jpeg-turbo",
+   "sha256": "d11374b84a9782d88a6f33409c564e92e172a3fb8658eb09aa297063c8271e61",
+   "license_files": [
+    "LICENSE.md",
+    "README.md"
+   ]
+  },
+  {
+   "name": "xz",
+   "version": "5.8.4",
+   "kind": "bottle",
+   "license": "0BSD (liblzma)",
+   "copyleft": false,
+   "repo": "xz",
+   "sha256": "d291ad2277682238329b0e4d249e5e2c948c4b10cd64dba1963d897330ad88dd",
+   "license_files": [
+    "COPYING",
+    "COPYING.0BSD"
+   ]
+  },
+  {
+   "name": "libomp",
+   "version": "22.1.8",
+   "kind": "bottle",
+   "license": "Apache-2.0 WITH LLVM-exception",
+   "copyleft": false,
+   "repo": "libomp",
+   "sha256": "7460e688895afb5df8c5f22a9e0ba2bffb0e46df265afe68eac56d538cd2496f",
+   "license_files": [
+    "LICENSE.TXT"
+   ]
+  },
+  {
+   "name": "openssl@4",
+   "version": "4.1.0",
+   "kind": "bottle",
+   "license": "Apache-2.0",
+   "copyleft": false,
+   "repo": "openssl/4",
+   "formula": "openssl@4",
+   "sha256": "382f63e829b116d5fb9a2b186147e489631b5bbbb06ac0089f795a3fed1085c4",
+   "license_files": [
+    "LICENSE.txt",
+    "AUTHORS.md"
+   ]
+  },
+  {
+   "name": "opus",
+   "version": "1.6.1",
+   "kind": "bottle",
+   "license": "BSD-3-Clause",
+   "copyleft": false,
+   "repo": "opus",
+   "sha256": "5e8146a64fab2683ea447aaa7d0de0b1d717539b4cdabd1fedd4a510e4be0d1e",
+   "license_files": [
+    "COPYING",
+    "AUTHORS"
+   ]
+  },
+  {
+   "name": "libpng",
+   "version": "1.6.59",
+   "kind": "bottle",
+   "license": "libpng-2.0",
+   "copyleft": false,
+   "repo": "libpng",
+   "sha256": "de1c24778cb63a442682c1e6a391560662046a68c2f0c207ecb4abbc81e98cff",
+   "license_files": [
+    "LICENSE",
+    "AUTHORS"
+   ]
+  },
+  {
+   "name": "webp",
+   "version": "1.6.0",
+   "kind": "bottle",
+   "license": "BSD-3-Clause",
+   "copyleft": false,
+   "repo": "webp",
+   "sha256": "89d7380c156284433cf5a130b82423b1a3d83b4aac88fe88ba35d174bcc9d3b6",
+   "license_files": [
+    "COPYING",
+    "AUTHORS"
+   ]
+  },
+  {
+   "name": "svt-av1",
+   "version": "4.3.0",
+   "kind": "bottle",
+   "license": "BSD-3-Clause-Clear",
+   "copyleft": false,
+   "repo": "svt-av1",
+   "sha256": "8e980b08d0073e24fcd7ce255745020719396cc96f6ce83dee146722e210a5e2",
+   "license_files": [
+    "LICENSE.md",
+    "LICENSE-BSD2.md"
+   ]
+  },
+  {
+   "name": "libtiff",
+   "version": "4.7.2",
+   "kind": "bottle",
+   "license": "libtiff",
+   "copyleft": false,
+   "repo": "libtiff",
+   "sha256": "9a0ff1ac153879e9fb324951f33fc52c797149a6de44176e4fb80f0c8adad9a8",
+   "license_files": [
+    "LICENSE.md"
+   ]
+  },
+  {
+   "name": "libvmaf",
+   "version": "3.2.1",
+   "kind": "bottle",
+   "license": "BSD-2-Clause-Patent",
+   "copyleft": false,
+   "repo": "libvmaf",
+   "sha256": "703f56cd94ba6bb86ee1463bec792d8ad6f9841f67152fa6e93040b966bbf82f",
+   "license_files": [
+    "LICENSE"
+   ]
+  },
+  {
+   "name": "libvpx",
+   "version": "1.17.0",
+   "kind": "bottle",
+   "license": "BSD-3-Clause",
+   "copyleft": false,
+   "repo": "libvpx",
+   "sha256": "f98fa074f8eef7b2de3346fb83d4da15e7e6284fd13bf65210d855043f78f8c1",
+   "license_files": [
+    "LICENSE",
+    "AUTHORS"
+   ]
+  },
+  {
+   "name": "zstd",
+   "version": "1.6.0",
+   "kind": "bottle",
+   "license": "BSD-3-Clause OR GPL-2.0-only",
+   "copyleft": false,
+   "repo": "zstd",
+   "sha256": "406c93bb4ed7d09e857ba4d00e30fb72c2f6e7d610bd5e888a498b9269c957c4",
+   "license_files": [
+    "LICENSE"
+   ]
+  },
+  {
+   "name": "exiftool",
+   "version": "13.55",
+   "kind": "bottle",
+   "license": "Artistic-1.0-Perl OR GPL-1.0-or-later",
+   "copyleft": false,
+   "repo": "exiftool",
+   "sha256": "caf71016613eee3fe2ecf3c8ad6dca5e03b75af0559f9461b736bccf5088bc54",
+   "license_files": [
+    "README"
+   ]
+  },
+  {
+   "name": "kid3",
+   "version": "3.10.1",
+   "kind": "dmg",
+   "license": "GPL-2.0-or-later",
+   "copyleft": true,
+   "url": "https://downloads.sourceforge.net/project/kid3/kid3/3.10.1/kid3-3.10.1-Darwin-arm64.dmg",
+   "sha256": "b8d5339c8b2e584e073a42f8f90fce8cc6865e121040d1a10d476d74d0a54950",
+   "take": [
+    "kid3.app/Contents/MacOS/kid3-cli",
+    "kid3.app/Contents/Frameworks/libkid3-core.dylib",
+    "kid3.app/Contents/Frameworks/QtCore.framework",
+    "kid3.app/Contents/Frameworks/QtNetwork.framework",
+    "kid3.app/Contents/Frameworks/QtXml.framework",
+    "kid3.app/Contents/PlugIns/libtaglibmetadata.dylib"
+   ],
+   "sources": [
+    {
+     "url": "https://download.kde.org/stable/kid3/3.10.1/kid3-3.10.1.tar.xz",
+     "fallback_url": "https://download.kde.org/Attic/kid3/3.10.1/kid3-3.10.1.tar.xz",
+     "sha256": "020c357c74c39c931435b49e7409328d0b7f6da5491b58c2f732ed7236ea9a45"
+    }
+   ],
+   "source_license_files": [
+    "LICENSE",
+    "COPYING"
+   ]
+  },
+  {
+   "name": "taglib",
+   "version": "2.3.1",
+   "kind": "inside",
+   "inside": "kid3",
+   "license": "LGPL-2.1-only OR MPL-1.1",
+   "copyleft": true,
+   "note": "Linked statically into libtaglibmetadata.dylib. Version from kid3 3.10.1's build.sh; the stripped binary does not state it.",
+   "sources": [
+    {
+     "url": "https://github.com/taglib/taglib/archive/v2.3.1.tar.gz",
+     "sha256": "72c3176432b065978dee670b674aaeae7d9a9f37c721ee578181e9231832bca1"
+    }
+   ],
+   "source_license_files": [
+    "COPYING.LGPL",
+    "COPYING.MPL"
+   ]
+  },
+  {
+   "name": "utfcpp",
+   "version": "4.1.1",
+   "kind": "inside",
+   "inside": "kid3",
+   "license": "BSL-1.0",
+   "copyleft": false,
+   "note": "Headers compiled into TagLib. Version from kid3 3.10.1's build.sh.",
+   "sources": [
+    {
+     "url": "https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.1.1.tar.gz",
+     "sha256": "1ca68016f0abc24172998e39ce0d8f8e2b7a26f7579a0ff85d4e1b9a7aea56f8"
+    }
+   ],
+   "source_license_files": [
+    "LICENSE"
+   ]
+  },
+  {
+   "name": "qtbase",
+   "version": "6.11.1",
+   "kind": "inside",
+   "inside": "kid3",
+   "license": "LGPL-3.0-only",
+   "copyleft": true,
+   "note": "QtCore, QtNetwork and QtXml, as shipped in kid3's disk image.",
+   "sources": [
+    {
+     "url": "https://download.qt.io/archive/qt/6.11/6.11.1/submodules/qtbase-everywhere-src-6.11.1.tar.xz",
+     "sha256": "d9594a31228aa23ad6b531719a29b45f0f3989fe6c136d45767ea179f233c1ac"
+    }
+   ],
+   "source_license_files": [
+    "LICENSES/LGPL-3.0-only.txt",
+    "LICENSES/GPL-3.0-only.txt"
+   ]
+  },
+  {
+   "name": "czkawka",
+   "version": "12.0.1",
+   "kind": "file",
+   "file": "czkawka_cli",
+   "license": "MIT (czkawka_cli; its crates have their own licenses, LGPL-2.1 and MPL-2.0 among them)",
+   "copyleft": true,
+   "url": "https://github.com/qarmin/czkawka/releases/download/12.0.1/mac_czkawka_cli_heif_avif_arm64",
+   "sha256": "cfe0fbc66042414bd5b4603446ff1614a006fc4e067183df0451df8d8c32a31d",
+   "sources": [
+    {
+     "url": "https://github.com/qarmin/czkawka/archive/refs/tags/12.0.1.tar.gz",
+     "sha256": "0503f6969a2184fbe2b6b6d786a4ae1b50779f4ce62b57223d1407c70f500587"
+    }
+   ],
+   "source_license_files": [
+    "czkawka_cli/LICENSE_MIT",
+    "czkawka_core/LICENSE_MIT"
+   ]
+  }
+ ]
+}

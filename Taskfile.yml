@@ -90,6 +90,19 @@ tasks:
       - go vet ./...
       - go test ./...
 
+  compat:
+    desc: 'Run the ffmpeg compatibility suite against this machine''s ffmpeg (report: COMPAT_REPORT=file)'
+    cmds:
+      - go test ./internal/ffmpegcompat -count=1 -v
+
+  compat:images:
+    desc: 'Compare the ffmpeg in two images: task compat:images OLD=ghcr.io/...:0.1.5 NEW=ghcr.io/...:0.1.6 [ARCH=arm64]'
+    preconditions:
+      - sh: test -n "{{.OLD}}" -a -n "{{.NEW}}"
+        msg: 'give OLD=<image> and NEW=<image>'
+    cmds:
+      - scripts/ffmpeg-compat/compare.sh {{.OLD}} {{.NEW}} {{.ARCH}}
+
   # ----------------------------------------------------------- macOS app
   # Packages the server as a menu-bar app in a DMG. Full rationale and the
   # signing phases: packaging/macos/README.md.
@@ -116,10 +129,48 @@ tasks:
       - ./.data/envfile-tests
 
   macos:verify:
-    desc: Check a built Tidecomb Server.app is self-contained (no Homebrew dependency)
+    desc: Check a built Tidecomb Server.app (its tools run and do what the server asks; contents, licenses and source list are complete)
     platforms: [darwin]
     cmds:
       - ./packaging/macos/verify-bundle.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
+      - ./packaging/macos/compat-check.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
+      # Needs the unpacked pins that the build leaves in dist/macos/pins.
+      - >-
+        python3 -I packaging/macos/check_bundle.py
+        '{{.APP | default "dist/macos/Tidecomb Server.app"}}' dist/macos/pins .cache/macos-pins
+
+  macos:compat:
+    desc: 'Run only the ffmpeg compatibility suite against the built app (about 2 minutes; COMPAT_HANG_RUNS=n for a longer hang test)'
+    platforms: [darwin]
+    cmds:
+      - ./packaging/macos/compat-check.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
+
+  macos:pins:check:
+    desc: >-
+      Report which pinned macOS helpers have a newer release at least 7 days old; changes nothing
+      (exit 1: a pin could move, 2: a source could not be read)
+    platforms: [darwin]
+    cmds:
+      - python3 -I packaging/macos/pins_check.py {{.CLI_ARGS}}
+
+  macos:test:pins:
+    desc: Show the pin report judging versions right, on canned data (no network, a second)
+    cmds:
+      - python3 -I packaging/macos/test_pins_check.py
+
+  macos:test:release:
+    desc: Show the signing, notary and publish checks refusing bad input (publishes nothing, sends nothing)
+    platforms: [darwin]
+    cmds:
+      - python3 -I packaging/macos/test_release.py 'dist/macos/Tidecomb Server.app'
+
+  macos:test:gates:
+    desc: Show every packaging check failing on a broken copy of the built app (about 5 minutes)
+    platforms: [darwin]
+    cmds:
+      - >-
+        python3 -I packaging/macos/test_gates.py
+        'dist/macos/Tidecomb Server.app' dist/macos/pins .cache/macos-pins
 
   # Fast host test loop: rebuild the app (no DMG — skips notarization/source
   # collection), swap it into /Applications, relaunch. The library config and
@@ -133,45 +184,49 @@ tasks:
     cmds:
       - SKIP_DMG=1 ./packaging/macos/build-dmg.sh
       - ./packaging/macos/verify-bundle.sh "dist/macos/Tidecomb Server.app"
-      - |
-        # Graceful quit first so the wrapper stops its tidecomb child and releases the
-        # DB; then force-clear any stragglers before overwriting the bundle. Quit by
-        # bundle id: the current one, and the pre-2026-11-24 one (an older install is
-        # still running under it until it is replaced).
-        osascript -e 'quit app id "com.tidecomb.mediaserver"' 2>/dev/null || true
-        osascript -e 'quit app id "com.tidecomb.server"' 2>/dev/null || true
-        pkill -x TidecombServer 2>/dev/null || true
-        pkill -f '/Applications/Tidecomb Server.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
-        # The server was "Tidecomb.app" before the rename, which is now the macOS
-        # client's name. Remove that path only when it is the old server (by bundle
-        # id), never the client.
-        old=/Applications/Tidecomb.app
-        if [ -d "$old" ] && [ "$(defaults read "$old/Contents/Info" CFBundleIdentifier 2>/dev/null)" = com.tidecomb.server ]; then
-          pkill -f "$old/Contents/MacOS/" 2>/dev/null || true
-          rm -rf "$old"
-          echo "Removed the pre-rename server app ($old)."
-        fi
-        rm -rf "/Applications/Tidecomb Server.app"
-        cp -R "dist/macos/Tidecomb Server.app" "/Applications/Tidecomb Server.app"
-        open "/Applications/Tidecomb Server.app"
+      - ./packaging/macos/install-app.sh "dist/macos/Tidecomb Server.app"
       - 'echo "Reinstalled and relaunched — open http://127.0.0.1:8080/ (or reload it). Your library config + index are untouched at ~/Library/Application Support/tidecomb/index.db."'
 
-  macos:sources:
-    desc: Assemble the GPL/LGPL corresponding-source link manifest to publish with the DMG (a few KB)
+  macos:install:signed:
+    desc: >-
+      Install the Developer ID signed app that release:macos:build left in dist/macos, without rebuilding,
+      to test the release's own signature. Replaces the installed app; data is kept.
     platforms: [darwin]
+    preconditions:
+      - sh: '[ -d "dist/macos/Tidecomb Server.app" ]'
+        msg: 'No built app: run task release:macos:build VERSION=x.y.z -- --candidate first'
     cmds:
-      - ./packaging/macos/collect-sources.sh
-    generates:
-      - dist/macos/sources/**/*
+      # Refuses an ad-hoc or reinstall build, or one missing hardened runtime, a timestamp or the team.
+      - python3 -I packaging/macos/signing.py check-app "dist/macos/Tidecomb Server.app"
+      - >-
+        echo "Installing $(defaults read "$PWD/dist/macos/Tidecomb Server.app/Contents/Info" CFBundleShortVersionString),
+        built $(stat -f '%Sm' "dist/macos/Tidecomb Server.app"); HEAD is $(git rev-parse --short HEAD), committed
+        $(git log -1 --format=%cd --date=format:'%b %e %H:%M')"
+      - ./packaging/macos/install-app.sh "dist/macos/Tidecomb Server.app"
+      - 'echo "Installed and relaunched. It is signed but not notarized, so this is a test, not a release."'
+
+  macos:sources:
+    desc: 'Check every source link of what the DMG bundles, then write the sources archive (VERSION=x.y.z)'
+    platforms: [darwin]
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required, e.g. VERSION=0.1.0 task macos:sources'
+    cmds:
+      # --fresh downloads from each link: with this source arrangement the links
+      # are what is delivered, so a cached copy would prove nothing.
+      - python3 -I packaging/macos/sources.py verify .cache/macos-pins --fresh
+      - >-
+        python3 -I packaging/macos/sources.py pack dist/macos/pins .cache/macos-pins '{{.VERSION}}'
+        'dist/macos/tidecomb-server-{{.VERSION}}-macos-sources.tar.gz'
 
   macos:deps:
-    desc: Install the Homebrew tools the macOS DMG build needs
+    desc: Install the tools the macOS DMG build needs
     platforms: [darwin]
     cmds:
-      # kid3 is a GUI cask on macOS, not a formula — `brew install kid3` fails.
-      # Xcode proper (not just the CLI tools) is also required, for swiftc.
-      - brew install go node ffmpeg exiftool libheif dylibbundler
-      - brew install --cask kid3
+      # Only build tools. The media tools that go into the app are downloads
+      # pinned in packaging/macos/pins.json, so none of them is installed here.
+      # Python must be 3.12 or newer, which the system python3 is not.
+      - brew install go node python
       - 'echo "Xcode must be installed separately (swiftc builds the menu-bar wrapper)"'
 
   macos:clean:
@@ -221,12 +276,15 @@ tasks:
   # ~50 MB DMG would make every clone pay for it forever, which is why dist/
   # stays gitignored.
   #
-  # Note the repo is private, so a plain `curl` of an asset URL 404s. Testers
-  # download from the Releases page while signed in to GitHub; anyone
-  # scripting it wants `gh release download`.
+  # The macOS release is two tasks that never overlap (packaging/macos/release.py
+  # has the order and the checks): build makes and checks the file and publishes
+  # nothing; publish uploads that same file to a DRAFT release. A person tests
+  # the draft's download and publishes it on GitHub.
+  #
+  # release:notes and release:ensure are the Windows task's.
   release:notes:
     internal: true
-    desc: 'Write the Downloads section (DMG/zip/GHCR pointer) for the v{{.VERSION}} release notes'
+    desc: 'Write the Downloads section for the v{{.VERSION}} release notes'
     preconditions:
       - sh: '[ -n "{{.VERSION}}" ]'
         msg: 'VERSION is required'
@@ -235,67 +293,57 @@ tasks:
       - |
         cat > dist/release-notes.md <<'NOTES'
         ## Downloads
-        - **macOS** — `Tidecomb-Server-{{.VERSION}}-<arch>.dmg` (+ `corresponding-source-{{.VERSION}}.tar.gz`, a GPL/LGPL license obligation named in the DMG's own notice — not optional)
         - **Windows** — `tidecomb-{{.VERSION}}-windows-<arch>.zip`
-        - **Linux** — no binary asset here; pull the container image instead:
-          ```
-          docker pull {{.GHCR_IMAGE}}:{{.VERSION}}
-          ```
         NOTES
 
-  # Both platform tasks funnel through here so either can run first — same
-  # fix release:windows already had (gh release create hard-fails on a tag
-  # that exists), generalized so release:macos gets it too rather than
-  # assuming it always goes first.
+  # Creates the release for the Windows zip. A macOS release of the same version
+  # is created first as a draft by release:macos:publish; this then finds it.
   release:ensure:
     internal: true
-    desc: 'Create the v{{.VERSION}} GitHub release if it does not exist yet, with the standard notes'
+    desc: 'Create the v{{.VERSION}} GitHub release if it does not exist yet'
     deps: [release:notes]
     preconditions:
       - sh: '[ -n "{{.VERSION}}" ]'
         msg: 'VERSION is required'
       - sh: 'command -v gh >/dev/null'
         msg: 'gh is not installed'
+      - sh: 'git fetch -q --no-tags origin main && git merge-base --is-ancestor HEAD FETCH_HEAD'
+        msg: 'HEAD is not on origin/main: a release is made from main'
     cmds:
-      # --prerelease while builds are only ad-hoc signed: they trip Gatekeeper
-      # on every Mac but the one that built them, so they are not a general
-      # release yet. Drop it (SIGNED=1) once notarized builds ship.
+      # --target: without it a new tag goes on GitHub's default branch, whatever
+      # was built. --prerelease: the Windows zip is not signed.
       - >-
         gh release view v{{.VERSION}} >/dev/null 2>&1 ||
         gh release create v{{.VERSION}}
+        --target "$(git rev-parse HEAD)"
         --title "v{{.VERSION}}"
         --notes-file dist/release-notes.md
         --generate-notes
-        {{if not .SIGNED}}--prerelease{{end}}
+        --prerelease
 
-  release:macos:
-    desc: 'Build and publish the macOS DMG to GitHub Releases (VERSION=x.y.z required)'
+  release:macos:build:
+    desc: >-
+      Build, sign and check a macOS release; publishes nothing (VERSION=x.y.z;
+      -- --candidate --submit-to-apple --keep-sources <dir>)
     platforms: [darwin]
     preconditions:
-      # build-dmg.sh falls back to bundle version 0.0.0 when git describes no
-      # tag (Apple requires period-separated integers, and the repo carries no
-      # tags). That fallback is fine for a local build and wrong for a
-      # release: it would ship an app whose version string names nothing.
       - sh: '[ -n "{{.VERSION}}" ]'
-        msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:macos'
+        msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:macos:build'
+    cmds:
+      # Without --submit-to-apple nothing leaves this Mac; with it the build is
+      # sent to Apple's notary service.
+      - python3 -I packaging/macos/release.py build '{{.VERSION}}' {{.CLI_ARGS}}
+
+  release:macos:publish:
+    desc: 'Upload the checked macOS build to a DRAFT GitHub release, without rebuilding (VERSION=x.y.z)'
+    platforms: [darwin]
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required'
       - sh: 'command -v gh >/dev/null'
         msg: 'gh is not installed — brew install gh && gh auth login'
     cmds:
-      - VERSION={{.VERSION}} ./packaging/macos/build-dmg.sh
-      - task: macos:verify
-      - task: macos:sources
-      # The DMG asserts, in the license notice build-dmg.sh writes into the
-      # bundle, that corresponding source for the GPL/LGPL tools it carries is
-      # "available as a release asset". Attaching this is therefore a license
-      # obligation, not a convenience — a release without it makes the shipped
-      # notice false. It is a few KB of Homebrew recipes, not a source dump.
-      - tar -czf dist/macos/corresponding-source-{{.VERSION}}.tar.gz -C dist/macos sources
-      - task: release:ensure
-      - >-
-        gh release upload v{{.VERSION}}
-        dist/macos/Tidecomb-Server-{{.VERSION}}-{{.ARCH | default "arm64"}}.dmg
-        dist/macos/corresponding-source-{{.VERSION}}.tar.gz
-        --clobber
+      - python3 -I packaging/macos/release.py publish '{{.VERSION}}'
 
   release:windows:
     desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; test it on a Windows machine first)'

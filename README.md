@@ -144,12 +144,12 @@ cd tidecomb-server
 
 ## Install (macOS)
 
-There is no signed and notarized macOS download yet. On a Mac, build the app
-from the source above. You need Homebrew, Go, Node.js and
-[Task](https://taskfile.dev):
+For an Apple Silicon Mac with macOS 26 or later. There is no signed and notarized
+macOS download yet, so build the app from the source above. You need Xcode, Go,
+Node.js, Python 3.12 or newer and [Task](https://taskfile.dev):
 
 ```sh
-task macos:deps     # once: the Homebrew tools the build needs
+task macos:deps     # once: installs Go, Node.js and Python with Homebrew
 task macos:dmg      # builds the app and an ad-hoc signed DMG in dist/macos/
 ```
 

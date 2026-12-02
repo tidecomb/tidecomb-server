@@ -129,7 +129,7 @@ func Available() bool {
 //
 // # The two mechanisms this leans on
 //
-// build-dmg.sh's patch-ggml-backend-dir step rewrites the compiled-in
+// packaging/macos/bundle.py's patch_ggml step rewrites the compiled-in
 // Cellar path inside the bundled libggml.dylib to the relative string ".".
 // Pointed at a real (if relative) location again, ggml's own directory
 // scan works as designed — including its chip-generation scoring, which

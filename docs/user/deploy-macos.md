@@ -6,6 +6,8 @@ and not as a bare CLI binary. `Tidecomb Server.app` supervises the same
 ffmpeg, exiftool, kid3-cli and the libheif tools — so there is **no Homebrew
 dependency on the machine that installs it**.
 
+It needs an Apple Silicon Mac with **macOS 26 or later**.
+
 - How the bundle is assembled, and the tool-specific traps in doing so:
   [`packaging/macos/README.md`](../../packaging/macos/README.md).
 
@@ -118,121 +120,77 @@ System Settings > Privacy & Security > Files and Folders.
 ## Building the DMG
 
 ```sh
-task macos:deps     # once: Homebrew tools
+task macos:deps     # once: Go, Node.js and Python 3.12 or newer
 task macos:dmg      # frontend -> app bundle -> ad-hoc signed DMG -> verify
 ```
 
-Output lands in `dist/macos/`. `macos:dmg` runs `macos:verify` at the end;
-run it alone against any bundle with `task macos:verify APP=path/to.app`.
+You also need Xcode, for the menu-bar app. The media tools that go into the app
+are **not** taken from your Mac: the build downloads the versions listed in
+[`packaging/macos/pins.json`](../../packaging/macos/pins.json), checks each
+against its SHA-256 and keeps them in `.cache/`. Installing or upgrading
+Homebrew packages does not change what is bundled.
 
-Useful overrides: `ARCH=amd64` for Intel, `VERSION=x.y.z` to set the bundle
-version (untagged builds fall back to `0.0.0`, since Apple requires
-period-separated integers), and `DEVELOPER_ID=...` for a distribution build.
+Output lands in `dist/macos/`. `macos:dmg` runs `macos:verify` at the end.
+`VERSION=x.y.z` sets the bundle version (other builds fall back to `0.0.0`,
+since Apple requires period-separated integers).
 
 ### Verify before you trust it
 
-The failure this guards against is a bundle that works perfectly on the build
-machine because Homebrew is installed, and breaks on every other Mac. **A
-valid code signature does not imply a working bundle** — the first build on
-2026-08-06 signed cleanly while libheif could not load libde265 at all, so
-HEIC thumbnails were dead and nothing else showed a symptom.
+The failure this guards against is a bundle that works on the build machine and
+breaks on every other Mac. **A valid code signature does not imply a working
+bundle** — the first build on 2026-08-06 signed cleanly while libheif could not
+load libde265 at all, so HEIC thumbnails were dead and nothing else showed a
+symptom.
 
-`task macos:verify` checks the things that actually fail: no Mach-O in the
-bundle references `/opt/homebrew`, no library carries a duplicate `LC_RPATH`
-(dyld rejects those outright), every helper runs with Homebrew stripped from
-`PATH`, the signature validates, and the version strings are shaped the way
-notarization requires.
+`task macos:verify` runs two checks:
+
+- the tools run with nothing else on `PATH`, kid3 writes and reads back a tag,
+  and the signature and version strings are valid;
+- everything in the app comes from a pinned download or from Tidecomb, nothing
+  needs a newer macOS than 26 or loads a library from outside the app, no DVD or
+  Blu-ray library is named in it, and every license text and source entry is
+  there.
 
 ## Distribution
 
-DMGs are published to GitHub Releases with `task release:macos`. The release
-also carries the corresponding-source asset that the bundled GPL/LGPL tools
-oblige us to attach, and testers have to get past Gatekeeper (below).
+**No macOS download is published yet.** An app you build yourself is ad-hoc
+signed: it runs on the Mac that built it, and Gatekeeper blocks it on other
+Macs.
 
-Builds are **ad-hoc signed** until Developer ID signing is set up:
-they run on the machine that built them, because a locally built app carries no
-quarantine attribute, but Gatekeeper blocks them on every other Mac. `spctl -a`
-reporting `rejected` is expected, and released builds are marked prerelease for
-that reason. Testers can get past it (System Settings → Privacy & Security →
-Open Anyway, or `xattr -dr com.apple.quarantine`), which is fine for a handful
-of people who know you and wrong as a general distribution story.
+A published build is signed with a Developer ID certificate and notarized by
+Apple. It is made in two steps, neither of which can do the other's job:
+`task release:macos:build` builds, checks, signs and (when asked) notarizes, and
+publishes nothing; `task release:macos:publish` uploads that same file to a
+draft GitHub release. See
+[`packaging/macos/README.md`](../../packaging/macos/README.md).
 
-Developer ID signing and notarization are not set up yet.
+## Licenses and source
 
-**License texts are handled.** `build-dmg.sh` collects them from the packages
-actually bundled — ffmpeg, libheif, libde265, x264/x265, and exiftool's
-upstream README — and the two that ship no usable license file — the kid3
-cask, and exiftool's Artistic option — are committed under
-`packaging/macos/licenses/`. `Resources/licenses/README.txt` indexes what
-covers what.
+The app carries third-party software under the GPL, the LGPL, the MPL and
+permissive licenses. Inside it, under
+`Contents/Resources/licenses/`:
 
-### ffmpeg and libheif bundle stock Homebrew binaries
+- `README.txt` lists every bundled component, its version and license;
+- a folder per component holds its license texts, and the `third-party-*` files
+  hold the notices for Rust crates, Go modules and web packages;
+- `SOURCES.txt` says where to get the source of each GPL, LGPL and MPL part,
+  with the SHA-256 of each download or the Git commit.
 
-Through 2026-08-20 the app built its own LGPL-only ffmpeg and a decode-only
-libheif, with every GPL-capable encoder disabled, to avoid the GPL-3.0
-Homebrew's `--enable-gpl` build and libheif's x265 encoder link would
-otherwise carry. That's dropped now: `kid3-cli` was already bundled and is
-GPL-2.0+/3.0, so the from-source build never kept the *DMG* GPL-free, only
-these two components' own classification — at the cost of real maintenance
-(a 40s+25s build step, hand-pinned checksums, the auto-detection traps below
-if this is ever revisited). It also blocked H.265 re-encoding of phone video
-to shrink library size, a planned feature that needs `libx265` — which the
-old build deliberately excluded (the Docker image's Ubuntu `ffmpeg` package
-already has it; this brings the Mac build in line rather than leaving it
-unable to do what the container can).
+The source links are the upstream projects' own downloads; Tidecomb does not
+host a copy. A release also attaches an archive with that list, the Homebrew
+build recipes and Tidecomb's packaging scripts. The bundled programs are not
+patched; to run from inside the app, their library references are rewritten,
+one path compiled into libggml is replaced, and they are signed again.
 
-`tidecomb` still only ever *exec's* these tools, never links them, so nothing about
-the server's own licensing changed. What changed is the source-availability
-duty the DMG carries for these two components — same shape as it already
-carried for kid3/libde265/Qt (below).
+ExifTool is a Perl script and is in the app as source, at
+`Contents/Resources/exiftool`.
 
-For the record, the two traps the from-source build existed partly to avoid
-re-discovering: `-DWITH_X265=OFF` alone didn't stop libheif's CMake from
-auto-detecting x264 (present as an ffmpeg dependency) and pulling in a GPL
-decoder plugin, and `-DENABLE_PLUGIN_LOADING=OFF` was needed because
-plugin-loaded decoders resolve a build-time-compiled path that can't work
-inside a relocatable `.app`. Neither applies to a stock install.
+The LGPL libraries are separate files in `Contents/Helpers`. If you replace one,
+sign the app again with your own identity, or it will not start.
 
-### Corresponding source
+FFmpeg and libheif are Homebrew's builds. FFmpeg's includes the x264 and x265
+encoders (the server uses x265 to re-encode video to HEVC), so it is under the
+GPL version 3.
 
-Distributing the GPL/LGPL helpers obliges us to make their source available.
-Of the routes the licenses allow, this project takes the simplest — GPLv2
-§3(a) / GPLv3 §6(a), *accompany the binary with the source*:
-
-```sh
-task macos:sources     # assembles dist/macos/sources/ (a few KB, not a copy of source)
-```
-
-Publish that directory's contents as assets on the **same release** as the
-DMG. The obligation is then discharged at release time. The alternative, a
-written offer (§3(b)/§6(b)), was deliberately **not** chosen: it is a binding
-commitment by a named entity to supply source to any third party who asks, for
-three years, and it buys nothing here beyond a smaller upload.
-
-Every bundled copyleft component — ffmpeg, libx264, libx265, libheif,
-libde265, kid3-cli/libkid3-core, Qt — is an **unmodified** upstream release
-built by Homebrew or by the kid3 project's own cask; none of it is patched or
-reconfigured by this project (that stopped being true only for ffmpeg/libheif
-under the old from-source build, and even then no patches were applied). So
-`task macos:sources` doesn't re-download and re-host tarballs we'd just be
-forwarding unchanged — it collects each component's Homebrew formula/cask
-(`brew cat`), which already names the exact upstream source URL, checksum,
-and any patches Homebrew applies, plus a quick-reference manifest. That
-recipe file **is** "the scripts used to control compilation" the license
-asks for; the URL it names is already a stable, public, checksummed place to
-get the source. Re-hosting a copy would only add archive size (this used to
-run ~64 MB; the manifest is a few KB) without adding any assurance the recipe
-doesn't already provide.
-
-exiftool needs nothing extra — it is a Perl script, already shipped in readable
-source form at `Contents/Resources/exiftool`.
-
-Re-run `task macos:sources` on the machine that built the DMG — it reads
-installed-package versions directly (`brew list --versions`, plus the bundled
-kid3.app's Qt framework for the one component with no standalone Homebrew
-formula here), so it can't silently drift from what actually shipped.
-
-The exact tool versions bundled **in a running server**, each linked to its
-upstream source, are also listed on that server's Settings > Server page —
-better transparency for someone auditing a live instance than a release-page
-asset they'd have to go find.
+The tool versions in a running server, each with a link to its project, are also
+listed on its Settings > Server page.

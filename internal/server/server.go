@@ -277,6 +277,10 @@ type Server struct {
 	// do. The mode actually in force is fallbackMode(), which narrows this
 	// by the operator's stored setting and never widens it.
 	fallbackFlagMode FallbackMode
+	// rotations caches a file's display rotation for the HLS fallback
+	// (videoRotation), by path, until the file changes.
+	rotations sync.Map
+
 	// transcodeMaxWidth/Height bound a re-encoded picture; 0 means the hls
 	// package default.
 	transcodeMaxWidth, transcodeMaxHeight int

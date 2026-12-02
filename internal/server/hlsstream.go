@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"io"
 	"log/slog"
 	"net/http"
@@ -462,18 +463,24 @@ func (s *Server) hlsFile(w http.ResponseWriter, r *http.Request) (*search.Result
 	// refusal it can act on beats one that arrives after the player has
 	// committed to a source. 501 rather than 503: no amount of waiting
 	// changes a configuration.
+	abs, err := s.absPath(r.Context(), rec)
+	if err != nil {
+		jsonError(w, http.StatusNotFound, err.Error())
+		return nil, "", none
+	}
 	plan := hls.PlanFor(strv(rec.VideoCodec), strv(rec.AudioCodec))
+	if plan.Video == hls.Copy {
+		// A copy into MPEG-TS cannot carry the display rotation a phone video
+		// has, so such a file must be re-encoded (which applies it). Only a
+		// copy plan needs the question asked.
+		plan = plan.WithRotation(s.videoRotation(abs))
+	}
 	if mode := s.fallbackMode(r.Context()); !mode.allows(plan) {
 		err := errFallbackOff
 		if mode == FallbackCopy {
 			err = errFallbackEncodeOff
 		}
 		jsonError(w, http.StatusNotImplemented, err.Error())
-		return nil, "", none
-	}
-	abs, err := s.absPath(r.Context(), rec)
-	if err != nil {
-		jsonError(w, http.StatusNotFound, err.Error())
 		return nil, "", none
 	}
 	return rec, abs, plan
@@ -651,4 +658,30 @@ func (s *Server) hlsSegmentError(w http.ResponseWriter, r *http.Request, rec *se
 		Err:    err,
 	})
 	s.internalError(w, err)
+}
+
+// videoRotation is the display rotation of the file's video, in degrees (0 for
+// none or when the file cannot be read). It is asked for every segment of a
+// copy session, so the answer is kept until the file changes.
+func (s *Server) videoRotation(abs string) int {
+	info, err := os.Stat(abs)
+	if err != nil {
+		return 0
+	}
+	type entry struct {
+		mtime time.Time
+		size  int64
+		rot   int
+	}
+	if v, ok := s.rotations.Load(abs); ok {
+		if e := v.(entry); e.mtime.Equal(info.ModTime()) && e.size == info.Size() {
+			return e.rot
+		}
+	}
+	tech, err := mediainfo.Probe(abs)
+	if err != nil {
+		return 0
+	}
+	s.rotations.Store(abs, entry{info.ModTime(), info.Size(), tech.Rotation})
+	return tech.Rotation
 }

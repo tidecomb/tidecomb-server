@@ -38,8 +38,8 @@ else
     pass "exiftool script has no hardcoded Homebrew path"
 fi
 
-# 2. dyld rejects a library carrying the same LC_RPATH twice, and dylibbundler
-#    produces exactly that for any lib that shipped with multiple rpaths.
+# 2. dyld rejects a library carrying the same LC_RPATH twice, which relocating
+#    a library that shipped with several rpaths can produce (dylibbundler did).
 echo "== duplicate LC_RPATH =="
 dups=0
 while IFS= read -r f; do
@@ -61,12 +61,22 @@ echo "== helpers run without Homebrew on PATH =="
 TMP="$(mktemp -d)"
 for tool in ffmpeg ffprobe exiftool kid3-cli heif-convert heif-thumbnailer; do
     [ -e "$HELPERS/$tool" ] || { bad "$tool is not bundled"; continue; }
-    out="$(env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" "$tool" -version </dev/null 2>&1)"
+    flag=-version
+    [ "$tool" = exiftool ] && flag=-ver   # exiftool's own spelling
+    out="$(env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" "$tool" $flag </dev/null 2>&1)"
     case "$out" in
         *"Library not loaded"*|*"dyld["*|*"image not found"*)
             bad "$tool: $(printf '%s' "$out" | grep -m1 -o 'Library not loaded.*\|dyld\[.*')" ;;
         "") bad "$tool produced no output at all" ;;
-        *)  pass "$tool" ;;
+        *)
+            # Output of any kind is not proof it ran: a script with no interpreter
+            # prints an error. Each tool must say what it is.
+            case "$tool:$out" in
+                ffmpeg:"ffmpeg version"*|ffprobe:"ffprobe version"*|kid3-cli:*|heif-convert:[0-9]*|heif-thumbnailer:[0-9]*)
+                    pass "$tool" ;;
+                exiftool:[0-9]*.[0-9]*) pass "$tool $out" ;;
+                *) bad "$tool did not print its version: $(printf '%s' "$out" | head -1)" ;;
+            esac ;;
     esac
 done
 # czkawka_cli takes a double-dash --version, unlike the tools above.
@@ -121,10 +131,9 @@ rm -rf "$TMP"
 
 # 4. The bundled ffmpeg/libheif are stock Homebrew builds (2026-08-21) — they
 #    DO carry the GPL x264/x265 encoders, deliberately (kid3-cli was already
-#    GPL, and H.265 re-encoding needs libx265). What matters now is not their
-#    absence but that every GPL/LGPL text this pulls in actually shipped —
-#    the licensing surface got bigger, so the check has to keep up with it.
-echo "== ffmpeg/libheif licensing =="
+#    GPL, and H.265 re-encoding needs libx265). License texts and sources are
+#    check_bundle.py's job.
+echo "== ffmpeg/libheif builds =="
 if [ -x "$HELPERS/ffmpeg" ]; then
     if "$HELPERS/ffmpeg" -hide_banner -encoders 2>/dev/null | grep -qiE 'libx264|libx265'; then
         pass "ffmpeg has the libx264/libx265 encoders (expected — stock Homebrew build)"
@@ -141,15 +150,6 @@ if [ -n "$gpl_files" ]; then
 else
     bad "no libx264/libx265 dylib found in the bundle — ffmpeg should have pulled them in"
 fi
-
-# Every bundled GPL/LGPL tool needs its license shipped alongside it.
-echo "== license texts for every bundled tool =="
-LIC="$APP/Contents/Resources/licenses"
-for want in ffmpeg-GPLv3-LICENSE.txt exiftool-README.txt exiftool-Artistic-LICENSE.txt \
-            kid3-LICENSE.txt libheif-LICENSE.txt libde265-LICENSE.txt \
-            x264-LICENSE.txt x265-LICENSE.txt czkawka-LICENSE.txt README.txt; do
-    if [ -s "$LIC/$want" ]; then pass "$want"; else bad "missing license text: $want"; fi
-done
 
 # 5. Signature, and the version strings Apple validates at notarization.
 echo "== signature and bundle metadata =="

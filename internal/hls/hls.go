@@ -122,6 +122,19 @@ var copyVideo = map[string]bool{"h264": true}
 // but MPEG-TS has no mapping for them at all.
 var copyAudio = map[string]bool{"aac": true, "mp3": true}
 
+// WithRotation adjusts a plan for a video that carries a display rotation
+// (degrees, as ffprobe reports it; a phone held upright writes one rather than
+// turning the pixels). MPEG-TS has nowhere to store a rotation, so a copied
+// video would be sent sideways: it has to be re-encoded, which applies the
+// rotation to the pixels. A plan that drops or already encodes the video is
+// unchanged.
+func (p Plan) WithRotation(degrees int) Plan {
+	if degrees%360 != 0 && p.Video == Copy {
+		p.Video = Encode
+	}
+	return p
+}
+
 // PlanFor decides how to produce segments for a file carrying the given
 // codecs, as reported by ffprobe and stored in the index
 // (search.Result.VideoCodec / AudioCodec). Either may be empty, meaning

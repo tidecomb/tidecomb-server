@@ -8,19 +8,106 @@ TC-0003.
 
 ```
 packaging/macos/
+  pins.json               every bundled third-party component: version, SHA-256, license, source
+  pins.py                 downloads, verifies and unpacks the pins
+  bundle.py               puts the pinned tools into the app and rewrites their library references
+  licenses.py             writes the license texts and notices into the app
+  sources.py              the source list; checks each link; packs the sources archive
+  build-dmg.sh            assembles and signs the .app, and for a local build the .dmg
+  make-dmg.sh             app -> disk image
+  signing.py              finds the Developer ID identity; checks what it signed
+  install-app.sh          replaces the installed app with a built one and relaunches it
+  release.py              the release: build (publishes nothing), then publish (draft)
+  check_bundle.py         checks what the built app holds
+  verify-bundle.sh        checks that the bundled tools run
+  compat-check.sh         runs internal/ffmpegcompat against the bundled ffmpeg (about 2 minutes)
+  test_gates.py           shows check_bundle, pins and sources failing on bad input
+  test_release.py         shows the signing, notary and publish checks refusing bad input
+  pins_check.py           reports which pins have a newer release (changes nothing)
+  test_pins_check.py      shows that report judging versions right, on canned data
   Info.plist              LSUIElement menu-bar app metadata (__*_VERSION__ substituted)
-  entitlements.plist      hardened-runtime entitlements (distribution build only)
-  TidecombApp/
-    main.swift            menu-bar wrapper: supervises `tidecomb serve`, menu, restart + rollback
-    EnvFile.swift         parse/validate/merge the user's server.env (Foundation only, unit-tested)
-    AdvancedSettings.swift  the "Advanced Settings…" editor window
-  TidecombAppTests/
-    main.swift            EnvFile checks, run by `task macos:test` (bare swiftc, no XCTest)
-  licenses/               bundled-tool license texts (see licenses/README.md)
-  build-dmg.sh            assembles the .app and (on macOS) the .dmg
-  verify-bundle.sh        checks a built .app is genuinely self-contained
-  collect-sources.sh      assembles the corresponding-source manifest (task macos:sources)
+  TidecombApp/            the Swift menu-bar wrapper
+  TidecombAppTests/       EnvFile checks, run by `task macos:test` (bare swiftc, no XCTest)
+  licenses/               the one license text kept by hand (see licenses/README.md)
 ```
+
+## Pinned downloads
+
+Nothing third-party comes from what is installed on the build Mac. `pins.json` names each download by version and
+SHA-256: Homebrew's macOS 26 bottles (fetched from ghcr.io by digest), kid3's disk image and upstream's
+`czkawka_cli`. Entries of kind `inside` are code compiled into another component (TagLib, utfcpp, Qt). Downloads are
+cached in `.cache/macos-pins/`, named by checksum and verified on each use. Homebrew may stop serving old bottles; the
+cache is then the only copy this project holds.
+
+**The ffmpeg compatibility suite** (`task macos:compat`, also a step of `task macos:verify` and of the release
+build) runs `internal/ffmpegcompat` with the app's `Helpers` first on `PATH` and only `/usr/bin` and the Go toolchain
+after it, on generated media: smart cut, Encode, HLS, thumbnails, photos, chapters, subtitles, waveform and capped
+audio. It fails the build on any failing case, on a suite that ran against another ffmpeg than the bundled one, and on
+fewer than 150 recorded cases (a run that mostly skipped). The per-case report is kept in
+`dist/macos/compat-report.jsonl`; to compare a new pin with the old one, keep the old report and run
+`scripts/ffmpeg-compat/diff-reports.sh old.jsonl new.jsonl`. Run it after **every** ffmpeg, x264 or x265 change.
+
+**Learning that a version moved.** `task macos:pins:check` lists each pin against the newest release where it is
+published (Homebrew's formula API and bottle registry, KDE's listing for kid3, GitHub for czkawka). It marks a newer
+release `eligible` once it is 7 days old, as `task security:pins` does for the scanners, and `waiting` before that. It
+writes nothing and reads only public pages. Exit 1 means a pin could move, 2 means a source could not be read. It cannot
+tell whether a release fixes a security problem: read each eligible component's release notes. A pin that Homebrew
+renamed or split into version streams (`whisper.cpp`, and `openssl@4` by its own name) names its formula in a `formula` field. Run it
+before every release and whenever a security advisory names a bundled component; `task macos:test:pins` shows the report
+itself judging correctly.
+
+**Changing a version** is a deliberate edit, and the pin report does not make it:
+
+1. Pick the version and its `arm64_tahoe` (or `all`) bottle digest from
+   `https://ghcr.io/v2/homebrew/core/<name>/manifests/<version>`; kid3 and czkawka are their projects' downloads.
+2. Update `version`, `sha256`, `license_files` and, for a copyleft component, `sources` (the recipe inside the new
+   bottle names the source URL and checksum). czkawka's version and source digest also appear in the `Dockerfile`.
+   After a kid3 change, take TagLib's, utfcpp's and Qt's versions again from kid3's `build.sh` and the app.
+3. `task macos:dmg` (which runs the compatibility suite), `task macos:test:gates`, then the functional tests below on a signed build.
+   The compatibility suite is the regression test for a moved ffmpeg, x264 or x265 pin (`task compat:images` compares against the container images).
+
+## Release
+
+```sh
+task release:macos:build VERSION=x.y.z                                # signed, nothing sent anywhere
+task release:macos:build VERSION=x.y.z -- --submit-to-apple           # also notarized and stapled
+task release:macos:publish VERSION=x.y.z                              # DRAFT release of that same file
+```
+
+`build` needs a clean tree at `origin/main` (`--candidate` allows another commit, for testing; it cannot be
+published), a Developer ID Application certificate in the keychain and, to notarize, a notarytool keychain profile
+(`tidecomb-notary`, or `$NOTARY_PROFILE`):
+`xcrun notarytool store-credentials tidecomb-notary --apple-id <id> --team-id <team>`, which prompts for an
+app-specific password. No identity, team id or credential belongs in the repository. `--keep-sources <dir>` keeps a
+private copy of the verified source downloads, to fall back on if a link dies.
+
+Order, stopping at the first failure: preflight, dashboard from the lock file, build and sign, tool check, ffmpeg
+compatibility suite, content check, signature check, every source link; then, with `--submit-to-apple`, notarize and staple the app, make and sign
+the disk image, notarize and staple it, and check it as Gatekeeper would. `publish` never rebuilds.
+
+**Before publishing**, on the signed app, with a separate `--data-dir` and `--db-path` and generated media: scan,
+thumbnail, HEIC view and convert, RAW, rating and title writes (MP4 and MKV), transcription (including the model
+download), similar-media detection, an HEVC encode and an HEVC smart cut. On the draft: download the image in a
+browser on another Mac and open it with no Gatekeeper bypass.
+
+**Testing on this Mac.** `task macos:reinstall` rebuilds an ad-hoc signed app from the working tree and installs it: the same
+code and pinned helpers as a release, but not the release's signature or checks. `task macos:install:signed` installs the
+Developer ID signed app that `release:macos:build` left in `dist/macos` (it rebuilds nothing, refuses an app that is not
+signed for release, and prints when that app was built beside the current commit's time, so a stale build is easy to spot). Both replace the installed app
+and keep its data. The last test before publishing is still the notarized image, opened as a downloaded file.
+
+The hardened runtime has **no entitlements**. Add one only for a failure seen on a signed build.
+
+## Assumptions to recheck
+
+The source arrangement is links and build recipes, not our own copy (2026-12-01). It has had **no legal review**.
+
+| Assumption | How it is rechecked | If it stops holding |
+|---|---|---|
+| Every source link works and serves the same bytes | `release.py` downloads each one at build and again at publish | Point the pin at another copy of the same checksum, or host the source ourselves (`--keep-sources` copies) |
+| A link keeps working while the DMG is offered | **Nothing checks this after publishing.** Run `python3 -I packaging/macos/sources.py verify .cache/macos-pins --fresh` from time to time | Same, or withdraw the download |
+| Links, with the recipes, meet the GPL 2 and LGPL 2.1 terms | Legal review | Attach the source itself to the release |
+| Homebrew serves the pinned bottles | Any build with an empty cache | Keep the cache, or repin |
 
 ## ffmpeg and libheif are stock Homebrew builds
 
@@ -43,8 +130,7 @@ only ever *exec's* these tools (never links them), so this doesn't change
 what license the server's own code can carry — see the licensing section of
 `TC-0003`. What it does change is the
 source-availability duty the DMG carries for ffmpeg/libheif specifically,
-which `task macos:sources` and the Settings > Server page (source links next
-to each tool) exist to discharge.
+which `sources.py` and the list it writes into the app exist to meet.
 
 Two traps that applied to the from-source build are gone with it, and are
 recorded here only because the general shape — "Homebrew auto-detects more
@@ -55,8 +141,8 @@ needed because plugin-loaded decoders resolve a build-time-compiled path that
 can't work inside a relocatable `.app`.
 
 Upstream renamed `heif-convert` to `heif-dec` in recent libheif releases;
-Homebrew ships both names from an identical binary, and
-`internal/server/media.go` falls back to `heif-convert`, so both resolve.
+`bundle.py` copies it in as `heif-convert`, a name `internal/server/media.go`
+looks for.
 
 The assembled bundle:
 
@@ -71,7 +157,7 @@ Tidecomb Server.app/Contents/
     kid3-cli   -> kid3/MacOS/kid3-cli
     exiftool   -> ../Resources/exiftool/exiftool
   Resources/exiftool/            the Perl script + its Image/ and File/ modules
-  Resources/licenses/            GPL/LGPL license texts
+  Resources/licenses/            license texts, notices and SOURCES.txt
 ```
 
 The wrapper prepends `Contents/Helpers` to `PATH` before launching `tidecomb serve`,
@@ -90,50 +176,9 @@ Two tools cannot simply be copied into `Helpers/`, hence the indirection above:
 - **kid3-cli** links `libkid3-core` and Qt via `@executable_path/../Frameworks`,
   so it needs that relative layout mirrored (~9 MB of the 79 MB cask).
 
-## Build phases
-
-**Phase 1 — now, Linux or macOS (no Apple account):**
-```sh
-task build:web      # build web/dist so the dashboard is embedded
-task macos:dmg      # cross-compiles tidecomb, stages Tidecomb Server.app under dist/macos/
-```
-On Linux this stops after staging the `.app` tree (Swift/helpers/signing/DMG
-need macOS) and prints what remains.
-
-**Phase 2 — on the M4, no Apple account (done 2026-08-06):**
-```sh
-brew install ffmpeg exiftool libheif dylibbundler go node
-brew install --cask kid3     # kid3 is a GUI cask on macOS, not a formula
-task build:web               # embed the dashboard before building tidecomb
-task macos:dmg               # compiles the wrapper, bundles arm64 tools, ad-hoc signs, builds the DMG
-```
-Xcode proper (not just the CLI tools) supplies the `swiftc` used for the
-wrapper. Produces a locally runnable, ad-hoc-signed app: a locally built app
-has no quarantine attribute, so Gatekeeper won't block it — a full functional
-test at zero Apple cost. `spctl -a` still reports `rejected` for an ad-hoc
-build; that is expected and only matters for distribution.
-
-To confirm the bundle is genuinely self-contained, run every helper with
-Homebrew off `PATH` — this is what catches a tool that still reaches into
-`/opt/homebrew`:
-
-```sh
-H="dist/macos/Tidecomb Server.app/Contents/Helpers"
-for t in ffmpeg ffprobe exiftool kid3-cli heif-convert; do
-    env -i PATH="$PWD/$H:/usr/bin:/bin" "$t" -version 2>&1 | head -1
-done
-```
-
-**Phase 3 — distribution ($99 Apple Developer account):**
-```sh
-DEVELOPER_ID="Developer ID Application: Your Name (TEAMID)" task macos:dmg
-xcrun notarytool submit dist/macos/Tidecomb-*.dmg --keychain-profile <p> --wait
-xcrun stapler staple dist/macos/Tidecomb-*.dmg
-```
-Then publish to GitHub Releases. Add the license texts under `licenses/` first.
-
 ## Scope
 
-Start **arm64-only** (Apple Silicon). Set `ARCH=amd64` for an Intel build, or
-ship separate per-arch DMGs (Jellyfin's approach). `VERSION=x.y.z` overrides the
-`git describe` default.
+**arm64 only** (Apple Silicon), macOS 26 or later. Another architecture needs its own pins.
+
+For a local build: `task macos:dmg` (ad-hoc signed; it opens on this Mac only). On Linux the script stops after
+staging the `.app` tree.

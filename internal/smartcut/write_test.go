@@ -627,8 +627,8 @@ func TestWriteHEVCMatchesSourceWPP(t *testing.T) {
 			// makes no pool of its own.
 			src := synthHEVCFixture(t, dir, "clip.mp4", 12, "0,1.52,3.0,3.2,6.0,9.52",
 				"-x265-params", "pools=4:"+setting)
-			if got, ok := sourceWPP(context.Background(), src); !ok || got != wpp {
-				t.Fatalf("fixture: sourceWPP = %t (read %t), want %t", got, ok, wpp)
+			if got, ok := sourceHEVC(context.Background(), src); !ok || (got["entropy_coding_sync_enabled_flag"] == 1) != wpp {
+				t.Fatalf("fixture: sourceHEVC = %v (read %t), want WPP %t", got, ok, wpp)
 			}
 			// 2.0 re-encodes a head and a tail; 3.0 only a tail, so the
 			// joined track takes the source's parameter sets instead.
@@ -644,26 +644,32 @@ func TestWriteHEVCMatchesSourceWPP(t *testing.T) {
 }
 
 func TestEdgeX265Args(t *testing.T) {
-	log := []byte("[trace_headers @ 0x1] 24          entropy_coding_sync_enabled_flag                            1 = 1\n")
-	wpp, ok := parseWPP(log)
-	if !wpp || !ok {
-		t.Fatalf("parseWPP = %t, %t; want true, true", wpp, ok)
+	log := []byte(`[trace_headers @ 0x1] 174         log2_min_luma_coding_block_size_minus3                      1 = 0
+[trace_headers @ 0x1] 175         log2_diff_max_min_luma_coding_block_size                  011 = 2
+[trace_headers @ 0x1] 178         log2_min_luma_transform_block_size_minus2                   1 = 0
+[trace_headers @ 0x1] 179         log2_diff_max_min_luma_transform_block_size             00100 = 3
+[trace_headers @ 0x1] 188         sample_adaptive_offset_enabled_flag                         0 = 0
+[trace_headers @ 0x1] 24          entropy_coding_sync_enabled_flag                            1 = 1
+[trace_headers @ 0x1] 20          pps_cb_qp_offset                                      00111 = -3
+[trace_headers @ 0x1] 170         sps_max_num_reorder_pics[0]                               1 = 0
+`)
+	p := parseHEVC(log)
+	if p["pps_cb_qp_offset"] != -3 || p["entropy_coding_sync_enabled_flag"] != 1 || p["sample_adaptive_offset_enabled_flag"] != 0 {
+		t.Fatalf("parseHEVC = %v", p)
 	}
-	if _, ok := parseWPP([]byte("no parameter sets here")); ok {
-		t.Error("a log without the field must read as unknown")
+	if q := parseHEVC([]byte("no parameter sets here")); len(q) != 0 {
+		t.Errorf("a log without the fields must read as empty, got %v", q)
 	}
-	for _, c := range []struct {
-		pool    string
-		wpp, ok bool
-		want    string
-	}{
-		{"pools=8", true, true, "-x265-params pools=8:wpp=1"},
-		{"", false, true, "-x265-params wpp=0"},
-		{"pools=8", false, false, "-x265-params pools=8"},
-		{"", false, false, ""},
-	} {
-		if got := strings.Join(edgeX265Args(c.pool, c.wpp, c.ok), " "); got != c.want {
-			t.Errorf("edgeX265Args(%q, %t, %t) = %q, want %q", c.pool, c.wpp, c.ok, got, c.want)
+	got := strings.Join(edgeX265Args("pools=8", p), " ")
+	for _, want := range []string{"pools=8", "wpp=1", "sao=0", "cbqpoffs=-3", "ctu=32", "min-cu-size=8", "max-tu-size=32", "bframes=0"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("edgeX265Args = %q, missing %q", got, want)
 		}
+	}
+	if got := strings.Join(edgeX265Args("", nil), " "); got != "" {
+		t.Errorf("an unread source with no pool must add nothing, got %q", got)
+	}
+	if got := strings.Join(edgeX265Args("pools=8", nil), " "); got != "-x265-params pools=8" {
+		t.Errorf("an unread source keeps the pool only, got %q", got)
 	}
 }

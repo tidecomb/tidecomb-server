@@ -67,6 +67,10 @@ type Spec struct {
 	// Inputs are extra "-i" sources appended after Src, for callers that
 	// mux in a second file such as an ffmetadata sidecar.
 	Inputs []string
+	// InputOpts are input-side arguments for the Inputs, by position: InputOpts[i]
+	// goes immediately before the "-i" of Inputs[i]. Shorter than Inputs is fine.
+	// smartcut sets "-display_rotation" on its joined video this way.
+	InputOpts [][]string
 	// Args are the output-side arguments: stream maps, codecs, movflags.
 	// The caller owns these entirely; nothing is added or filtered.
 	Args []string
@@ -160,7 +164,10 @@ func Run(ctx context.Context, s Spec) error {
 	args := []string{"-v", "error", "-y", "-progress", "pipe:1"}
 	args = append(args, s.SrcArgs...)
 	args = append(args, "-i", s.Src)
-	for _, in := range s.Inputs {
+	for i, in := range s.Inputs {
+		if i < len(s.InputOpts) {
+			args = append(args, s.InputOpts[i]...)
+		}
 		args = append(args, "-i", in)
 	}
 	args = append(args, s.Args...)
