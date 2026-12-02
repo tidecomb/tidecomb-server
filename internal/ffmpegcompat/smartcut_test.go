@@ -62,17 +62,31 @@ var sources = []source{
 	x265("hevc-wpp-off", "wpp=0"),
 	x265("hevc-closed-gop", "no-open-gop=1:wpp=1"),
 	x265("hevc-open-gop", "open-gop=1:wpp=1"),
-	// Known gap, same class as WPP: the edges are made with x265's default
-	// 64-pixel CTU, and a source with another size cannot share the track.
-	gap(x265("hevc-ctu16", "ctu=16:min-cu-size=8:wpp=1"), "*", "refused"),
-	gap(x265("hevc-ctu32", "ctu=32:wpp=1"), "*", "refused"),
+	x265("hevc-ctu16", "ctu=16:min-cu-size=8:wpp=1"),
+	x265("hevc-ctu32", "ctu=32:wpp=1"),
 	x265("hevc-ctu64", "ctu=64:wpp=1"),
-	// Known gap: a tail-only cut of a source without B-frames writes
-	// timestamps that go backwards (found by this suite, 2026-12-01).
-	gap(x265("hevc-no-bframes", "bframes=0:wpp=1"), "3-8", "warns"),
+	x265("hevc-no-bframes", "bframes=0:wpp=1"),
 	x265("hevc-many-bframes", "bframes=8:b-adapt=2:wpp=1"),
 	x265("hevc-slices", "slices=4:wpp=0"),
-	gap(x265("hevc-no-sao", "no-sao=1:wpp=1"), "*", "refused"),
+	x265("hevc-no-sao", "no-sao=1:wpp=1"),
+	// More SPS/PPS tools an encoder may set differently from the edges.
+	x265("hevc-no-signhide", "no-signhide=1:wpp=1"),
+	x265("hevc-no-weightp", "no-weightp=1:no-weightb=1:wpp=1"),
+	x265("hevc-tskip", "tskip=1:wpp=1"),
+	x265("hevc-no-strong-intra", "no-strong-intra-smoothing=1:wpp=1"),
+	x265("hevc-constrained-intra", "constrained-intra=1:wpp=1"),
+	x265("hevc-no-aq", "aq-mode=0:wpp=1"),
+	x265("hevc-tu-depth", "tu-intra-depth=3:tu-inter-depth=3:wpp=1"),
+	x265("hevc-one-ref", "ref=1:wpp=1"),
+	x265("hevc-many-refs", "ref=5:wpp=1"),
+	x265("hevc-no-tmvp", "no-temporal-mvp=1:wpp=1"),
+	x265("hevc-no-pyramid", "no-b-pyramid=1:wpp=1"),
+	x265("hevc-scaling-list", "scaling-list=default:wpp=1"),
+	x265("hevc-cb-offset", "cbqpoffs=3:crqpoffs=3:wpp=1"),
+	x265("hevc-no-deblock", "no-deblock=1:wpp=1"),
+	// Everything unlike the edges' defaults at once.
+	x265("hevc-everything-different", "wpp=0:ctu=16:min-cu-size=8:no-sao=1:no-signhide=1:no-weightp=1:no-weightb=1:tskip=1:"+
+		"no-strong-intra-smoothing=1:constrained-intra=1:aq-mode=0:no-temporal-mvp=1:bframes=0:cbqpoffs=-2:crqpoffs=2:ref=5"),
 	x265("hevc-no-amp", "no-amp=1:rect=0:wpp=1"),
 	{name: "hevc-main10", codec: "libx265", pixfmt: "yuv420p10le", tag: "hvc1",
 		args: []string{"-preset", "veryfast", "-crf", "20", "-x265-params", "pools=4:wpp=1"}},
@@ -137,6 +151,7 @@ func TestSmartCut(t *testing.T) {
 	for _, s := range sources {
 		s := s
 		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
 			if s.apple && runtime.GOOS != "darwin" {
 				t.Skip("Apple's encoder is on macOS only")
 			}

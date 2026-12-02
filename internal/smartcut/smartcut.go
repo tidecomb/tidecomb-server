@@ -690,8 +690,8 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 	}
 	sp.format = tech.VideoFormat
 	if codec == encodeprofile.CodecH265 {
-		wpp, ok := sourceWPP(ctx, src)
-		sp.x265 = edgeX265Args(x265.PoolParam(ctx), wpp, ok)
+		hp, _ := sourceHEVC(ctx, src)
+		sp.x265 = edgeX265Args(x265.PoolParam(ctx), hp)
 	}
 	plan.Notes = mediainfo.DropNote(sp.fates)
 	// The same "Streams:" block an encode's log opens with.
