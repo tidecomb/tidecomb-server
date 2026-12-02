@@ -82,43 +82,230 @@ func decodeWarnings(path string) (string, error) {
 
 var psnrLine = regexp.MustCompile(`psnr_avg:(\S+)`)
 
-// minPSNR compares got's frames, in order, with want's frames from start for
-// dur seconds, and returns the lowest per-frame PSNR (dB; +Inf for identical
-// frames). Both are decoded, so this sees what a player would show. A cut
-// that is a frame early or late, or has a wrong edge, shows up as a low
-// minimum even when every count looks right.
-func minPSNR(got, want string, start, dur float64, dir string) (float64, int, error) {
-	stats := filepath.Join(dir, "psnr.txt")
-	defer os.Remove(stats)
-	_, err := ffmpeg("-v", "error", "-i", got,
-		"-ss", strconv.FormatFloat(start, 'f', 6, 64), "-t", strconv.FormatFloat(dur, 'f', 6, 64), "-i", want,
-		"-lavfi", "[0:v][1:v]psnr=stats_file="+stats, "-f", "null", "-")
+// rawFrames decodes path's video (from..from+dur seconds of it, when dur > 0) to
+// raw 8-bit 4:2:0 frames, in presentation order, one slice per frame.
+func rawFrames(path string, from, dur float64, onTimeline bool) ([][]byte, error) {
+	w, h, err := frameSize(path)
 	if err != nil {
-		return 0, 0, fmt.Errorf("psnr: %w", err)
+		return nil, err
 	}
-	data, err := os.ReadFile(stats)
+	args := []string{"-nostdin", "-v", "error"}
+	if from > 0 {
+		args = append(args, "-ss", strconv.FormatFloat(from, 'f', 6, 64))
+	}
+	if dur > 0 {
+		args = append(args, "-t", strconv.FormatFloat(dur, 'f', 6, 64))
+	}
+	mode := []string{"-fps_mode", "passthrough"}
+	if onTimeline { // sample at the clip's rate by presentation time, as a player shows it
+		mode = []string{"-fps_mode", "cfr", "-r", strconv.Itoa(fps)}
+	}
+	args = append(args, "-i", path, "-an", "-sn", "-map", "0:v:0")
+	args = append(args, mode...)
+	args = append(args,
+		"-pix_fmt", "yuv420p", "-s", fmt.Sprintf("%dx%d", w, h), "-f", "rawvideo", "-")
+	out, err := exec.Command("ffmpeg", args...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("decoding %s: %w", filepath.Base(path), err)
+	}
+	size := w * h * 3 / 2
+	var frames [][]byte
+	for len(out) >= size {
+		frames = append(frames, out[:size])
+		out = out[size:]
+	}
+	return frames, nil
+}
+
+func frameSize(path string) (w, h int, err error) {
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+		"-of", "csv=p=0", path).Output()
 	if err != nil {
 		return 0, 0, err
 	}
-	min, n := math.Inf(1), 0
-	for _, line := range strings.Split(string(data), "\n") {
-		m := psnrLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
+	_, err = fmt.Sscanf(strings.TrimSpace(string(out)), "%d,%d", &w, &h)
+	return w, h, err
+}
+
+// psnrStats compares got's frames, in order, with want's frames from start for
+// dur seconds, pairing them by position, and returns the lowest and the mean
+// PSNR (dB; identical frames count as 60) and the number of frames compared.
+// Both are decoded, so this sees what a player would show: a cut that is a
+// frame early or late, or has a wrong edge, scores low even when every count
+// looks right. It is done here, not with ffmpeg's psnr filter, which pairs
+// frames by timestamp and misreads B-frame streams across timebases.
+func psnrStats(got, want string, start, dur float64, dir string) (min, mean float64, n int, err error) {
+	return psnrCompare(got, want, start, dur, false)
+}
+
+// psnrOnTimeline is psnrStats with both sides sampled by presentation time
+// instead of paired by position: for an encode that keeps the source's
+// timeline (-fps_mode cfr) and so may repeat a frame where the source has a gap.
+func psnrOnTimeline(got, want string, start, dur float64) (min, mean float64, n int, err error) {
+	return psnrCompare(got, want, start, dur, true)
+}
+
+func psnrCompare(got, want string, start, dur float64, onTimeline bool) (min, mean float64, n int, err error) {
+	a, err := rawFrames(got, 0, dur, onTimeline)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	b, err := rawFrames(want, start, dur, onTimeline)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	n = len(a)
+	if len(b) < n {
+		n = len(b)
+	}
+	if n == 0 {
+		return 0, 0, 0, fmt.Errorf("no frames to compare")
+	}
+	min = math.Inf(1)
+	sum := 0.0
+	for i := 0; i < n; i++ {
+		var se float64
+		for j := range a[i] {
+			d := float64(a[i][j]) - float64(b[i][j])
+			se += d * d
 		}
-		v := math.Inf(1)
-		if m[1] != "inf" {
-			if v, err = strconv.ParseFloat(m[1], 64); err != nil {
-				return 0, 0, err
-			}
+		p := 60.0
+		if se > 0 {
+			p = math.Min(60, 10*math.Log10(255*255/(se/float64(len(a[i])))))
 		}
-		n++
-		if v < min {
-			min = v
+		sum += p
+		if p < min {
+			min = p
 		}
 	}
-	return min, n, nil
+	return min, sum / float64(n), n, nil
+}
+
+// minPSNR is psnrStats' worst frame.
+func minPSNR(got, want string, start, dur float64, dir string) (float64, int, error) {
+	min, _, n, err := psnrStats(got, want, start, dur, dir)
+	return min, n, err
 }
 
 // contextBG keeps call sites short.
 func contextBG() context.Context { return context.Background() }
+
+// clip describes a synthetic source of any container and codec mix, for the
+// Encode and HLS tests. Nothing here is a real file: the picture is testsrc2
+// and the sound a tone (two tones for a second audio track).
+type clip struct {
+	name    string
+	ext     string
+	vargs   []string // video encoder and settings
+	aargs   []string // audio encoder, applied to every audio track
+	audios  int      // audio tracks, default 1
+	noAudio bool
+	subs    bool   // one SRT subtitle track (Matroska only)
+	secs    int    // default clipSecs
+	fmt     string // forced output format, "" for the extension's
+	// gap names a known problem with this clip. The test then expects to see
+	// one, and fails when it no longer does, so a fix is noticed.
+	gap string
+}
+
+func (c clip) seconds() int {
+	if c.secs > 0 {
+		return c.secs
+	}
+	return clipSecs
+}
+
+// synth writes the clip into dir and returns its path. A clip this ffmpeg
+// cannot make (an encoder it lacks) returns an error, which callers skip on:
+// it is the build's gap, recorded by TestToolchain, not the case's.
+func (c clip) synth(dir string) (string, error) {
+	path := filepath.Join(dir, c.name+c.ext)
+	d := strconv.Itoa(c.seconds())
+	args := []string{"-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc2=size=" + clipSize + ":rate=" + strconv.Itoa(fps) + ":duration=" + d}
+	audios := c.audios
+	if audios == 0 && !c.noAudio {
+		audios = 1
+	}
+	for i := 0; i < audios; i++ {
+		args = append(args, "-f", "lavfi", "-i", "sine=frequency="+strconv.Itoa(440+110*i)+":duration="+d)
+	}
+	next := 1 + audios
+	if c.subs {
+		srt := filepath.Join(dir, c.name+".srt")
+		if err := os.WriteFile(srt, []byte("1\n00:00:01,000 --> 00:00:03,000\nfirst line\n\n2\n00:00:05,000 --> 00:00:07,000\nsecond line\n"), 0o644); err != nil {
+			return "", err
+		}
+		args = append(args, "-i", srt)
+	}
+	args = append(args, "-map", "0:v")
+	for i := 0; i < audios; i++ {
+		args = append(args, "-map", strconv.Itoa(1+i)+":a")
+	}
+	if c.subs {
+		args = append(args, "-map", strconv.Itoa(next)+":s", "-c:s", "srt")
+	}
+	args = append(args, c.vargs...)
+	args = append(args, c.aargs...)
+	if c.fmt != "" {
+		args = append(args, "-f", c.fmt)
+	}
+	args = append(args, "-t", d, path)
+	if out, err := ffmpeg(args...); err != nil {
+		return "", fmt.Errorf("%v: %s", err, out)
+	}
+	return path, nil
+}
+
+// streamCounts reports how many streams of each type path holds.
+func streamCounts(path string) (map[string]int, error) {
+	out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		return nil, err
+	}
+	n := map[string]int{}
+	for _, f := range strings.Fields(string(out)) {
+		n[strings.Trim(f, ",")]++
+	}
+	return n, nil
+}
+
+// probeField returns one ffprobe field of the first stream of a type
+// ("v:0"), or "" if there is none.
+func probeField(path, sel, field string) string {
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", sel, "-show_entries", "stream="+field,
+		"-of", "default=nw=1:nk=1", path).Output()
+	if err != nil {
+		return ""
+	}
+	if f := strings.Fields(string(out)); len(f) > 0 {
+		return f[0]
+	}
+	return ""
+}
+
+// duration is the container's duration in seconds.
+func duration(path string) float64 {
+	out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		return 0
+	}
+	f, _ := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	return f
+}
+
+// firstPTS is the presentation time of a segment's first video packet: where a
+// player puts it on the timeline.
+func firstPTS(t *testing.T, path string) float64 {
+	t.Helper()
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-of", "csv=p=0",
+		"-show_entries", "packet=pts_time", "-read_intervals", "%+#1", path).Output()
+	if err != nil {
+		t.Fatalf("ffprobe %s: %v", path, err)
+	}
+	f, err := strconv.ParseFloat(strings.Trim(strings.TrimSpace(string(out)), ","), 64)
+	if err != nil {
+		t.Fatalf("pts of %s from %q: %v", path, out, err)
+	}
+	return f
+}
