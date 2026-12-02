@@ -17,7 +17,7 @@ for l in sys.stdin:
 
 echo "-- toolchain"
 for pair in "$la:$a" "$lb:$b"; do
-  grep '"kind":"toolchain"' "${pair#*:}" | python3 -c '
+  { grep '"kind":"toolchain"' "${pair#*:}" || true; } | python3 -c '
 import json,sys
 d=json.loads(sys.stdin.read() or "{}"); d.pop("key",None); print(sys.argv[1]+":", json.dumps(d, sort_keys=True))' "${pair%%:*}"
 done
