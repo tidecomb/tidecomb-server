@@ -102,6 +102,51 @@ def notary_cases():
                 "Gatekeeper does not accept")
 
 
+def wait_cases():
+    print("== waiting for the notary credentials (a locked screen)")
+
+    def fake(results):
+        """A checker that answers from `results`, and a clock that only the sleeps advance."""
+        state = {"calls": 0, "now": 0.0, "slept": 0}
+
+        def check():
+            answer = results[min(state["calls"], len(results) - 1)]
+            state["calls"] += 1
+            return answer
+
+        def sleep(seconds):
+            state["now"] += seconds
+            state["slept"] += 1
+
+        return state, dict(check=check, sleep=sleep, clock=lambda: state["now"])
+
+    locked = (False, "Error: No Keychain password item found for profile: x")
+    state, use = fake([(True, "")])
+    release.wait_for_profile(**use)
+    report("readable at once: no waiting", state["slept"] == 0, state)
+    state, use = fake([locked, locked, (True, "")])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.wait_for_profile(limit=600, interval=30, **use)
+    except SystemExit as error:
+        report("unreadable twice, then readable: waits and goes on", False, f"it gave up: {error}")
+    else:
+        report("unreadable twice, then readable: waits and goes on", state["slept"] == 2 and state["calls"] == 3, state)
+    state, use = fake([locked])
+    refuses("never readable: stops at the limit and says why",
+            lambda: release.wait_for_profile(limit=120, interval=30, **use), "could not be read for 2 minutes")
+    report("it tried every interval and not more", state["slept"] == 4 and state["calls"] == 5, state)
+    process = release.keep_awake()
+    try:
+        report("keep awake runs caffeinate for this process",
+               process is not None and process.poll() is None and "-d" in process.args and "-w" in process.args,
+               process and process.args)
+    finally:
+        if process:
+            process.terminate()
+            process.wait()
+
+
 def version_cases():
     for bad in ["", "1.2", "v1.2.3", "1.2.3-rc1", "01.2.3", "1.2.3;x"]:
         refuses(f"refuses the version '{bad}'", lambda: release.check_version(bad), "VERSION must be")
@@ -267,6 +312,7 @@ def main(argv):
     app = pathlib.Path(argv[0]).resolve()
     signature_cases()
     notary_cases()
+    wait_cases()
     print("== versions")
     version_cases()
     with tempfile.TemporaryDirectory() as work:

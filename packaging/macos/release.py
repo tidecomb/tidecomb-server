@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -128,7 +129,51 @@ def notary_result(output):
     return result.get("status") == "Accepted", result.get("id")
 
 
+def profile_works():
+    """(ok, output) of asking the notary service for the submission history: it needs the
+    stored credentials and sends no build."""
+    return capture("xcrun", "notarytool", "history", "--keychain-profile", NOTARY_PROFILE)
+
+
+def wait_for_profile(limit=3600, interval=30, check=profile_works, sleep=time.sleep, clock=time.monotonic):
+    """Returns once the stored notary credentials can be read; stops after `limit` seconds.
+
+    The first submission is made minutes after the build starts and the second about half
+    an hour later. While the Mac's screen is locked the credential lookup fails, and
+    notarytool reports that as "No Keychain password item found" although the item is
+    there (2026-12-02: the image submission failed that way after the app had been
+    accepted). Waiting here lets unlocking the Mac fix it, with no build lost."""
+    deadline = clock() + limit
+    waited = False
+    while True:
+        ok, text = check()
+        if ok:
+            if waited:
+                print("release: the notary credentials can be read again", flush=True)
+            return
+        if clock() >= deadline:
+            die(f"the notary credentials '{NOTARY_PROFILE}' could not be read for {limit // 60} minutes: {text}")
+        if not waited:
+            step("cannot read the notary credentials (a locked screen does this): unlock the Mac; "
+                 f"trying again every {interval}s for up to {limit // 60} minutes")
+            waited = True
+        sleep(interval)
+
+
+def keep_awake():
+    """Keeps the display and the Mac awake until this process ends (caffeinate -d -i -w).
+
+    The display sleeping locks the screen, which is what made the credentials unreadable.
+    Locking the screen by hand still does it. Returns the process, or None if there is no caffeinate."""
+    try:
+        return subprocess.Popen(["caffeinate", "-d", "-i", "-w", str(os.getpid())])
+    except OSError as problem:
+        print(f"release: warning: could not keep the Mac awake ({problem}); do not let the screen lock", flush=True)
+        return None
+
+
 def notarize(path):
+    wait_for_profile()
     step(f"sending {path.name} to Apple's notary service (this can take several minutes)")
     result = subprocess.run(
         ["xcrun", "notarytool", "submit", str(path), "--keychain-profile", NOTARY_PROFILE,
@@ -186,9 +231,10 @@ def build(version, candidate, submit, keep_sources):
     identity, team = signing.identity()
     if submit:
         # Contacts Apple to try the stored credentials; sends no build.
-        ok, text = capture("xcrun", "notarytool", "history", "--keychain-profile", NOTARY_PROFILE)
+        ok, text = profile_works()
         if not ok:
             die(f"the notary profile '{NOTARY_PROFILE}' does not work: {text}")
+        keep_awake()  # a submission waits half an hour or more; the screen must not lock meanwhile
 
     out = release_dir(version)
     shutil.rmtree(out, ignore_errors=True)  # an earlier record must not survive a failed run
