@@ -81,6 +81,13 @@ published), a Developer ID Application certificate in the keychain and, to notar
 app-specific password. No identity, team id or credential belongs in the repository. `--keep-sources <dir>` keeps a
 private copy of the verified source downloads, to fall back on if a link dies.
 
+A notarized build takes about 75 minutes, most of it two waits at Apple (the app took 34 minutes on the first run). The build
+keeps the display and the Mac awake with `caffeinate` while it runs, because a locked screen makes the stored notary
+credentials unreadable (notarytool then says "No Keychain password item found", although the item is there; this failed the
+image submission on 2026-12-02 after the app had been accepted). Before each submission it checks the credentials and, if
+they cannot be read, waits and retries every 30 seconds for up to an hour instead of failing, so unlocking the Mac is
+enough. Locking the screen by hand still blocks it until you unlock.
+
 Order, stopping at the first failure: preflight, dashboard from the lock file, build and sign, tool check, ffmpeg
 compatibility suite, content check, signature check, every source link; then, with `--submit-to-apple`, notarize and staple the app, make and sign
 the disk image, notarize and staple it, and check it as Gatekeeper would. `publish` never rebuilds.
