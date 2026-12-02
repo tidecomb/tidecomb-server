@@ -28,7 +28,7 @@ func editSource(dir, name string, extra ...string) error {
 		"-f", "lavfi", "-i", "sine=frequency=440:duration=10",
 		"-force_key_frames", "0,1.52,3.0,3.2,6.0,9.52", "-pix_fmt", "yuv420p"}
 	args = append(args, extra...)
-	args = append(args, "-shortest", filepath.Join(dir, name))
+	args = append(args, "-t", "10", filepath.Join(dir, name))
 	if o, err := ffmpeg(args...); err != nil {
 		return fmt.Errorf("%v: %s", err, o)
 	}
