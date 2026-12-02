@@ -234,26 +234,28 @@ def real_signature_cases(app, work):
         return
     identity, team = signing.identity()
     report("the untouched app passes", signing.check_app(app, team) == [], str(signing.check_app(app, team)[:5]))
+    # Entitlements can only be attached to a program, not to a library.
     victim = pathlib.Path("Contents/Helpers/lib/libopus.0.dylib")
+    program = pathlib.Path("Contents/Helpers/ffprobe")
     entitlements = work / "get-task-allow.plist"
     entitlements.write_text('<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
                             '<key>com.apple.security.get-task-allow</key><true/></dict></plist>')
     base = ["--force", "--sign", identity]
     cases = [
-        ("a removed signature", ["--remove-signature"], "signature does not verify"),
-        ("an ad-hoc signature", ["--force", "--sign", "-"], "unsigned or ad-hoc"),
-        ("a signature without a secure timestamp", base + ["--options", "runtime", "--timestamp=none"],
-         "no secure timestamp"),
-        ("a signature without hardened runtime", base + ["--timestamp"], "no hardened runtime"),
-        ("a binary with get-task-allow",
+        ("a removed signature", victim, ["--remove-signature"], "signature does not verify"),
+        ("an ad-hoc signature", victim, ["--force", "--sign", "-"], "unsigned or ad-hoc"),
+        ("a signature without a secure timestamp", victim,
+         base + ["--options", "runtime", "--timestamp=none"], "no secure timestamp"),
+        ("a signature without hardened runtime", victim, base + ["--timestamp"], "no hardened runtime"),
+        ("a program with get-task-allow", program,
          base + ["--timestamp", "--options", "runtime", "--entitlements", str(entitlements)], "get-task-allow"),
     ]
-    for name, arguments, expected in cases:
+    for name, path, arguments, expected in cases:
         target = work / "App.app"
         shutil.rmtree(target, ignore_errors=True)
         subprocess.run(["cp", "-Rc", str(app), str(target)], check=True)
-        codesign(*arguments, str(target / victim))
-        found = [f for f in signing.check_app(target, team) if f.startswith(str(victim))]
+        codesign(*arguments, str(target / path))
+        found = [f for f in signing.check_app(target, team) if f.startswith(str(path))]
         report(f"refuses {name}", any(expected in f for f in found), str(found or "not reported"))
     found = signing.check_app(app, "ZZZZZ99999")
     report("refuses an app signed by another team", any("expected team" in f for f in found))
