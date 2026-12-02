@@ -493,33 +493,47 @@ func TestSmartCutStartJustBeforeKeyframe(t *testing.T) {
 	}
 }
 
-// A known gap, pinned: a cut whose start is not on a frame boundary and has a
-// re-encoded head. The join places the middle by the head's *requested* length
-// (here 0.17 s), but the head holds whole frames (4 x 0.04 s), so the seam falls
-// a quarter of a frame off the frame grid and a decode reports a duplicate
-// timestamp ("non monotonically increasing dts"). The picture plays; a
-// frame-exact consumer sees the seam off by a fraction of a frame. When this
-// starts to decode cleanly, the cut has been fixed: remove the pin.
-func TestSmartCutOffGridStartKnownGap(t *testing.T) {
+// A start that falls between two frames has a head holding whole frames, shorter
+// than "keyframe minus requested start". The join is placed by the head's real
+// length, so the seam stays on the frame grid and the result decodes without a
+// duplicate-timestamp warning. (It once did not: TC-0212 row 10.)
+func TestSmartCutOffGridStart(t *testing.T) {
 	requireFFmpeg(t)
-	var s shape
-	for _, c := range shapes {
-		if c.name == "mp4-h264" {
-			s = c
+	for _, name := range []string{"mp4-h264", "vfr", "interlaced"} {
+		var s shape
+		for _, c := range shapes {
+			if c.name == name {
+				s = c
+			}
 		}
-	}
-	dir := t.TempDir()
-	f, err := s.synthWith(dir, clipSecs, "-force_key_frames", keyframes)
-	if err != nil {
-		t.Skipf("could not make the source: %v", err)
-	}
-	dst := filepath.Join(dir, "off-grid.mp4")
-	if _, err := smartcut.Write(contextBG(), filepath.Join(dir, f), dst, videocut.Range{Start: 3.03, End: 8}, profile, nil, smartcut.WriteOptions{}); err != nil {
-		t.Fatalf("refused: %v", err)
-	}
-	w, _ := decodeWarnings(dst)
-	record("smartcut-off-grid", map[string]any{"kind": "smartcut-off-grid", "warns": w != ""})
-	if w == "" {
-		t.Errorf("a start of 3.03 s (between frames) now decodes cleanly: the known gap (TC-0212 row 10) is fixed, remove this pin")
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			f, err := s.synthWith(dir, clipSecs, "-force_key_frames", keyframes)
+			if err != nil {
+				t.Skipf("could not make %s: %v", name, err)
+			}
+			for _, start := range []float64{2.43, 2.5, 2.57, 2.6, 2.71} {
+				dst := filepath.Join(dir, fmt.Sprintf("off-%g.mp4", start))
+				_, err := smartcut.Write(contextBG(), filepath.Join(dir, f), dst, videocut.Range{Start: start, End: 8}, profile, nil, smartcut.WriteOptions{})
+				rec := map[string]any{"kind": "smartcut-off-grid", "source": name, "start": start}
+				if err != nil {
+					rec["outcome"] = "refused"
+					record(fmt.Sprintf("smartcut-off-grid %s %g", name, start), rec)
+					t.Errorf("start %g: refused: %v", start, err)
+					continue
+				}
+				w, _ := decodeWarnings(dst)
+				rec["outcome"], rec["clean"] = "cut", w == ""
+				record(fmt.Sprintf("smartcut-off-grid %s %g", name, start), rec)
+				if w != "" {
+					t.Errorf("start %g: %s", start, w)
+				}
+				if d := math.Abs(duration(dst) - (8 - start)); d > 0.2 {
+					t.Errorf("start %g: %.2fs long, want %.2fs", start, duration(dst), 8-start)
+				}
+				os.Remove(dst)
+			}
+		})
 	}
 }
