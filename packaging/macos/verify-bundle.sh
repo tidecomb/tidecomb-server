@@ -61,7 +61,9 @@ echo "== helpers run without Homebrew on PATH =="
 TMP="$(mktemp -d)"
 for tool in ffmpeg ffprobe exiftool kid3-cli heif-convert heif-thumbnailer; do
     [ -e "$HELPERS/$tool" ] || { bad "$tool is not bundled"; continue; }
-    out="$(env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" "$tool" -version </dev/null 2>&1)"
+    flag=-version
+    [ "$tool" = exiftool ] && flag=-ver   # exiftool's own spelling
+    out="$(env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" "$tool" $flag </dev/null 2>&1)"
     case "$out" in
         *"Library not loaded"*|*"dyld["*|*"image not found"*)
             bad "$tool: $(printf '%s' "$out" | grep -m1 -o 'Library not loaded.*\|dyld\[.*')" ;;
