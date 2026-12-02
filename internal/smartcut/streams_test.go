@@ -243,3 +243,18 @@ func TestRotationArgs(t *testing.T) {
 		}
 	}
 }
+
+// An encode of a stretch with no frame in it leaves a zero-byte file, which is
+// how a head shorter than a frame is recognised.
+func TestVideoPacketsOfAnEmptySegment(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "empty.ts")
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := videoPackets(context.Background(), p); err != nil || n != 0 {
+		t.Errorf("videoPackets(empty file) = %d, %v; want 0, nil", n, err)
+	}
+	if _, err := videoPackets(context.Background(), filepath.Join(t.TempDir(), "missing.ts")); err == nil {
+		t.Error("a missing file should be an error, not an empty head")
+	}
+}

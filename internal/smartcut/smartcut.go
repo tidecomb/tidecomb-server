@@ -103,6 +103,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -735,6 +736,8 @@ func logSegment(opts WriteOptions, line string) {
 // fails Write's own decode check; Write refuses the cut.
 func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, plan Plan, codec encodeprofile.Codec, profile encodeprofile.Profile, sp streamPlan, scratch *scratchFiles, fixup func(string) error, opts WriteOptions) error {
 	var segments []segment
+	// headKept is false once a head turns out to hold no frame.
+	headKept := plan.HeadEncode
 
 	// Progress spans the two encodes as one: the head reports 0..head,
 	// the tail head..head+tail.
@@ -774,7 +777,20 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		if err := runFFmpegProgress(ctx, "smart cut head", args, progress(0)); err != nil {
 			return err
 		}
-		segments = append(segments, segment{head, plan.MiddleStart - r.Start})
+		if n, err := videoPackets(ctx, head); err == nil && n == 0 {
+			// The start is less than one frame before the keyframe, so no frame
+			// of the source lies between them: at 12.5 frames a second that is a
+			// window of 80 ms, on a variable frame rate source more. The first
+			// frame at or after the start is the keyframe itself, so the cut
+			// begins there (audio and the rest follow, below). Joining an empty
+			// head would fail ("Impossible to open ...head.ts").
+			logSegment(opts, fmt.Sprintf("smart cut: no frame lies between the start and the keyframe at %ss; starting at the keyframe",
+				videocut.FormatSeconds(plan.MiddleStart)))
+			headKept = false
+			r.Start = plan.MiddleStart
+		} else {
+			segments = append(segments, segment{head, plan.MiddleStart - r.Start})
+		}
 	}
 
 	mid, err := scratch.add(dir, ".tcsmartcut-*-mid.ts")
@@ -798,7 +814,7 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 	if err := runFFmpeg(ctx, "smart cut middle", midArgs); err != nil {
 		return err
 	}
-	if plan.HeadEncode && codec == encodeprofile.CodecH265 {
+	if headKept && codec == encodeprofile.CodecH265 {
 		// The middle's first keyframe follows a re-encoded head: mark it
 		// a broken link so it may start a new sequence (markBrokenLink).
 		if err := markBrokenLink(mid); err != nil {
@@ -893,4 +909,20 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		OnOutput:  opts.OnOutput,
 	})
 	return err
+}
+
+// videoPackets counts the video packets in a finished segment, 0 when it holds
+// none (an encode of a stretch with no frame in it writes an empty file).
+func videoPackets(ctx context.Context, path string) (int, error) {
+	// ffmpeg leaves a zero-byte file when nothing was encoded, which ffprobe
+	// cannot open at all.
+	if fi, err := os.Stat(path); err == nil && fi.Size() == 0 {
+		return 0, nil
+	}
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "packet=pts", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		return 0, err
+	}
+	return len(strings.Fields(string(out))), nil
 }
