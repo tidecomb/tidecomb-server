@@ -10,6 +10,8 @@
 # ffmpeg, which is how macOS is compared with a container. Set REPORT_DIR to keep
 # the two reports (old.jsonl, new.jsonl) for diff-reports.sh.
 #
+# COMPAT_HANG_RUNS (runs per command in the hang test) is passed through.
+#
 # The suite is compiled once for linux/ARCH (default: this machine's) and copied
 # into throwaway containers, so the images need only ffmpeg/ffprobe, which the
 # server image has. Nothing is built or pushed, and each container is removed.
@@ -36,7 +38,7 @@ run() { # image label
     (cd "$work" && COMPAT_REPORT="$work/$label.jsonl" ./local.test -test.v -test.count=1 >"$work/$label.log" 2>&1; echo $? >"$work/$label.status") || true
     return
   fi
-  docker create --platform "linux/$arch" --name "$name" --entrypoint /bin/sh "$image" \
+  docker create --platform "linux/$arch" --name "$name" -e COMPAT_HANG_RUNS="${COMPAT_HANG_RUNS:-}" --entrypoint /bin/sh "$image" \
     -c 'cd /tmp && COMPAT_REPORT=/tmp/report.jsonl ./compat.test -test.v -test.count=1 > /tmp/test.log 2>&1; echo $? > /tmp/status' >/dev/null
   docker cp "$work/compat.test" "$name:/tmp/compat.test"
   docker start -a "$name" >/dev/null || true
