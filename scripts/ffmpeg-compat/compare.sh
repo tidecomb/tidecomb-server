@@ -6,6 +6,10 @@
 #
 #   scripts/ffmpeg-compat/compare.sh OLD_IMAGE NEW_IMAGE [ARCH]
 #
+# An image may be "local": the suite then runs on this machine with its own
+# ffmpeg, which is how macOS is compared with a container. Set REPORT_DIR to keep
+# the two reports (old.jsonl, new.jsonl) for diff-reports.sh.
+#
 # The suite is compiled once for linux/ARCH (default: this machine's) and copied
 # into throwaway containers, so the images need only ffmpeg/ffprobe, which the
 # server image has. Nothing is built or pushed, and each container is removed.
@@ -22,9 +26,16 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ffmpeg-compat.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 CGO_ENABLED=0 GOOS=linux GOARCH=$arch go test -c -o "$work/compat.test" "$repo/internal/ffmpegcompat"
+if [ "$old" = local ] || [ "$new" = local ]; then
+  (cd "$repo" && go test -c -o "$work/local.test" ./internal/ffmpegcompat)
+fi
 
 run() { # image label
   local image=$1 label=$2 name="ffmpeg-compat-$$-$2"
+  if [ "$image" = local ]; then
+    (cd "$work" && COMPAT_REPORT="$work/$label.jsonl" ./local.test -test.v -test.count=1 >"$work/$label.log" 2>&1; echo $? >"$work/$label.status") || true
+    return
+  fi
   docker create --platform "linux/$arch" --name "$name" --entrypoint /bin/sh "$image" \
     -c 'cd /tmp && COMPAT_REPORT=/tmp/report.jsonl ./compat.test -test.v -test.count=1 > /tmp/test.log 2>&1; echo $? > /tmp/status' >/dev/null
   docker cp "$work/compat.test" "$name:/tmp/compat.test"
@@ -42,25 +53,15 @@ for l in old new; do
   echo "$l: go test exit $(cat "$work/$l.status"); $(grep -c '^    --- FAIL' "$work/$l.log" 2>/dev/null || true) failing, $(grep -c '^    --- SKIP' "$work/$l.log" 2>/dev/null || true) skipped sources; $(grep -vc '"kind":"toolchain"' "$work/$l.jsonl") cases recorded"
 done
 
-# One line per case, minus the toolchain row (its differences are the point of
-# the bump, shown separately).
-norm() { grep -v '"kind":"toolchain"' "$1" | python3 -c '
-import json,sys
-for l in sys.stdin:
-    d=json.loads(l); k=d.pop("key"); print(k, "|", json.dumps(d, sort_keys=True))
-'; }
-echo; echo "-- toolchain"
-for l in old new; do grep '"kind":"toolchain"' "$work/$l.jsonl" | python3 -c '
-import json,sys
-d=json.loads(sys.stdin.read() or "{}"); d.pop("key",None); print("'$l':", json.dumps(d, sort_keys=True))'; done
-echo; echo "-- case outcomes that differ (old < > new)"
-if diff <(norm "$work/old.jsonl") <(norm "$work/new.jsonl"); then
-  echo "none"; rc=0
-else
-  rc=1
+if [ -n "${REPORT_DIR:-}" ]; then
+  mkdir -p "$REPORT_DIR"; cp "$work/old.jsonl" "$work/new.jsonl" "$REPORT_DIR/"
 fi
+echo
+rc=0
+"$(dirname "$0")/diff-reports.sh" "$work/old.jsonl" "$work/new.jsonl" old new || rc=1
 if [ "$(cat "$work/old.status")" != "$(cat "$work/new.status")" ]; then
-  echo; echo "-- failures in new only:"; diff <(grep -- '--- FAIL' "$work/old.log" | sort) <(grep -- '--- FAIL' "$work/new.log" | sort) || true
+  echo; echo "-- failing cases that differ:"
+  diff <(grep -- '--- FAIL' "$work/old.log" | sort) <(grep -- '--- FAIL' "$work/new.log" | sort) || true
   rc=1
 fi
 exit $rc
