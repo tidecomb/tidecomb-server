@@ -46,17 +46,7 @@ func shapesExcept(names ...string) []shape {
 // expected to show up: the case fails when it does not, so a fix is not silent.
 var shapeGaps = func() map[string]string {
 	g := map[string]string{}
-	const hlsRot = "HLS copies the video into MPEG-TS, which has no display rotation, so a rotated h264 file (a phone held upright) is sent sideways or upside down"
-	const cutRot = "a smart cut re-encodes the head and tail upright but copies the middle without its display rotation, so a rotated video changes orientation partway through the cut"
 	const cutFrame = "a start less than one frame before a keyframe leaves an empty head segment and the cut is refused with an ffmpeg message (the window is 80 to 120 ms at 12.5 and 8 frames a second)"
-	for _, r := range []string{"rotated-90", "rotated-180", "rotated-270"} {
-		for _, n := range []int{0, 1, 5} {
-			g[fmt.Sprintf("shapes-hls %s segment %d", r, n)] = hlsRot
-		}
-		for _, c := range cuts {
-			g[fmt.Sprintf("shapes-smartcut %s %g-%g", r, c.Start, c.End)] = cutRot
-		}
-	}
 	g["shapes-smartcut vfr 3-8"] = cutFrame
 	g["shapes-smartcut interlaced 3-8"] = cutFrame
 	return g
@@ -291,7 +281,9 @@ func TestShapesHLS(t *testing.T) {
 			}
 			src := filepath.Join(dir, name)
 			vc, ac := probeField(src, "v:0", "codec_name"), probeField(src, "a:0", "codec_name")
-			plan := hls.PlanFor(vc, ac)
+			// What the server does before it starts a session (hlsFile): a rotated
+			// video cannot be copied into MPEG-TS. TestShapesHLSServer checks the server does it.
+			plan := hls.PlanFor(vc, ac).WithRotation(rotationOf(src))
 			sess, err := hls.New(contextBG(), hls.Options{Src: src, Dir: filepath.Join(dir, "session"), Duration: duration(src), Plan: plan})
 			if err != nil {
 				t.Fatal(err)
@@ -394,5 +386,66 @@ func TestShapesSmartCut(t *testing.T) {
 				os.Remove(dst)
 			}
 		})
+	}
+}
+
+// TestShapesHLSServer asks the real server for the first HLS segments of the
+// rotated shapes: whatever plan it makes, they must play the right way up.
+func TestShapesHLSServer(t *testing.T) {
+	requireFFmpeg(t)
+	var rotated []shape
+	for _, s := range shapes {
+		if s.rotate != 0 {
+			rotated = append(rotated, s)
+		}
+	}
+	api := newAPI(t, config.Library{}, func(dir string) {
+		for _, s := range rotated {
+			// An AC-3 track makes the plan "copy the video, re-encode the audio": the
+			// case a rotation used to be lost in.
+			if _, err := s.synthWith(dir, 14, "-g", "50"); err != nil {
+				t.Logf("%s not made: %v", s.name, err)
+			}
+		}
+		for _, s := range rotated {
+			p := filepath.Join(dir, s.name+s.ext)
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			if o, err := ffmpeg("-v", "error", "-y", "-i", p, "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-c:a", "ac3", filepath.Join(dir, s.name+"-ac3.mkv")); err != nil {
+				t.Logf("ac3 copy of %s: %s", s.name, o)
+			}
+			os.Remove(p)
+		}
+	})
+	for _, s := range rotated {
+		name := s.name + "-ac3.mkv"
+		if _, ok := api.idsByPath[name]; !ok {
+			continue
+		}
+		code, _, body := api.get("/api/files/" + api.id(name) + "/hls/0.ts")
+		if code != 200 {
+			t.Errorf("%s: status %d: %.200s", name, code, body)
+			continue
+		}
+		seg := writeTemp(t.TempDir(), "0.ts", body)
+		problems := shapeProblems(t.TempDir(), seg, -1, filepath.Join(api.lib.Path, name), 0.5, s, 1920, 1080)
+		record("shapes-hls-server "+s.name, map[string]any{"kind": "shapes-hls-server", "source": s.name, "ok": len(problems) == 0})
+		for _, p := range problems {
+			t.Errorf("%s: %s", name, p)
+		}
+		// The offline download (?transcode=video) copies the video into an MP4,
+		// which does carry a rotation.
+		code, _, body = api.get("/api/files/" + api.id(name) + "/stream?transcode=video")
+		if code != 200 {
+			t.Errorf("%s download: status %d: %.200s", name, code, body)
+			continue
+		}
+		dl := writeTemp(t.TempDir(), "dl.mp4", body)
+		dp := shapeProblems(t.TempDir(), dl, 0.5, filepath.Join(api.lib.Path, name), 0.5, s, 1920, 1080)
+		record("shapes-download "+s.name, map[string]any{"kind": "shapes-download", "source": s.name, "ok": len(dp) == 0})
+		for _, p := range dp {
+			t.Errorf("%s download: %s", name, p)
+		}
 	}
 }
