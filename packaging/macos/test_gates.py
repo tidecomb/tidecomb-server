@@ -86,6 +86,23 @@ def changed_script(contents):
         f.write("\n# changed\n")
 
 
+def placeholder_left(contents):
+    with open(contents / "Resources" / "exiftool" / "lib" / "File" / "Which.pm", "ab") as f:
+        f.write(b"\n# @@HOMEBREW_PREFIX@@/opt/x\n")
+
+
+def script_without_interpreter(contents):
+    path = contents / "Resources" / "exiftool" / "exiftool"
+    data = path.read_bytes().split(b"\n", 1)
+    path.write_bytes(b"#!/nonexistent/perl\n" + data[1])
+
+
+def placeholder_shebang(contents):
+    path = contents / "Resources" / "exiftool" / "exiftool"
+    data = path.read_bytes().split(b"\n", 1)
+    path.write_bytes(b"#!@@HOMEBREW_PERL@@\n" + data[1])
+
+
 def missing_component(contents):
     shutil.rmtree(contents / "Helpers" / "kid3")
     (contents / "Helpers" / "kid3-cli").unlink()
@@ -129,6 +146,9 @@ APP_CASES = [
     ("an unknown binary", unknown_binary, "extra-tool: a binary that no pinned download holds"),
     ("a stray file", stray_file, "notes.sh: not identical to any file"),
     ("a changed Perl script", changed_script, "exiftool/exiftool: not identical to any file"),
+    ("a Homebrew placeholder left in a file", placeholder_left, "holds an unreplaced Homebrew placeholder"),
+    ("a script with an interpreter that is not in macOS", script_without_interpreter, "is not a program in macOS"),
+    ("the exiftool script as the bottle ships it", placeholder_shebang, "holds an unreplaced Homebrew placeholder"),
     ("a component left out", missing_component, "pins.json has kid3, but nothing from it"),
     ("a binary for a newer macOS", newer_binary, "needs macOS 27.0"),
     ("Info.plist claiming an older macOS", old_plist, "Info.plist states macOS 13.0"),

@@ -36,6 +36,20 @@ PINS = HERE / "pins.json"
 BOTTLE_TAGS = ("arm64_tahoe", "all")
 
 
+# A bottle's Perl scripts start with a placeholder that Homebrew replaces with
+# the Perl it was installed with. The app uses the system Perl, a path every Mac
+# has; Homebrew's own would not exist on a user's Mac.
+PERL_PLACEHOLDER = b"#!@@HOMEBREW_PERL@@\n"
+SYSTEM_PERL = b"#!/usr/bin/perl\n"
+
+
+def relocated(data):
+    """A script's bytes as they are in the app: the placeholder line replaced."""
+    if data.startswith(PERL_PLACEHOLDER):
+        return SYSTEM_PERL + data[len(PERL_PLACEHOLDER):]
+    return data
+
+
 def die(message):
     sys.exit(f"pins: {message}")
 

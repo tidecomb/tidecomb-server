@@ -152,7 +152,13 @@ def bundle_exiftool(extracted, contents, components):
     libexec = pins.keg(extracted, component) / "libexec"
     target = contents / "Resources" / "exiftool"
     (target / "lib").mkdir(parents=True)
-    shutil.copyfile(libexec / "bin" / "exiftool", target / "exiftool")
+    script = (libexec / "bin" / "exiftool").read_bytes()
+    fixed = pins.relocated(script)
+    # Stop, rather than ship a script with no interpreter, if a newer bottle
+    # starts differently.
+    if fixed == script or b"@@HOMEBREW" in fixed:
+        die("exiftool: the script does not start with the expected Perl placeholder line")
+    (target / "exiftool").write_bytes(fixed)
     for folder in ("Image", "File"):
         shutil.copytree(libexec / "lib" / "perl5" / folder, target / "lib" / folder)
     for path in target.rglob("*"):

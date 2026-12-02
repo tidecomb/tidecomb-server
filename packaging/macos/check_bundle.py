@@ -7,6 +7,8 @@ account for.
 It reads the app, not the build script's account of it:
   - every file is ours, a binary of a pinned download (matched by Mach-O UUID),
     a file identical to one in a pinned download, or a license text
+  - no file holds an unreplaced Homebrew placeholder (@@HOMEBREW_...@@), and every
+    script's interpreter is a system program that exists
   - every pinned component is in the app
   - no binary needs a newer macOS than MIN_MACOS, which Info.plist also states
   - libraries load only from macOS or from inside the app
@@ -20,6 +22,7 @@ verify-bundle.sh checks that the tools run; test_gates.py shows these checks
 failing on broken copies. Whether the source links work is sources.py's job.
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -82,7 +85,10 @@ def pinned_files(extracted, components):
                 if found:
                     uuids[found] = c["name"]
             else:
-                hashes[pins.sha256(path)] = c["name"]
+                data = path.read_bytes()
+                hashes[hashlib.sha256(data).hexdigest()] = c["name"]
+                # The one change the build makes to a script (see pins.relocated).
+                hashes[hashlib.sha256(pins.relocated(data)).hexdigest()] = c["name"]
     return uuids, hashes
 
 
@@ -134,6 +140,22 @@ class Check:
             if c["kind"] != "inside" and c["name"] not in present:
                 self.fail(f"pins.json has {c['name']}, but nothing from it is in the app")
         return binaries
+
+    def placeholders_and_interpreters(self):
+        """A bottle's files can hold @@HOMEBREW_...@@ where Homebrew fills in a
+        path at install time. In a script it left no interpreter, and exiftool
+        did not run while every other check passed."""
+        for path in self.files():
+            name = self.relative(path)
+            data = path.read_bytes()
+            if b"@@HOMEBREW" in data:
+                self.fail(f"{name}: holds an unreplaced Homebrew placeholder")
+            if data.startswith(b"#!") and not name.startswith("Resources/licenses/"):
+                words = data.split(b"\n", 1)[0][2:].decode(errors="replace").split()
+                interpreter = words[0] if words else ""
+                system = interpreter.startswith(("/usr/bin/", "/bin/", "/usr/libexec/"))
+                if not (system and pathlib.Path(interpreter).is_file()):
+                    self.fail(f"{name}: its interpreter {interpreter or '(none)'} is not a program in macOS")
 
     def minimum_macos(self, binaries):
         with open(self.contents / "Info.plist", "rb") as f:
@@ -265,6 +287,7 @@ def main(argv):
         binaries = check.inventory(*pinned_files(extracted, components), components)
         if len(binaries) < len(OUR_BINARIES) + 1:
             check.fail("the app holds hardly any binaries")
+        check.placeholders_and_interpreters()
         check.minimum_macos(binaries)
         check.references(binaries)
         check.disc_libraries(binaries)

@@ -66,7 +66,15 @@ for tool in ffmpeg ffprobe exiftool kid3-cli heif-convert heif-thumbnailer; do
         *"Library not loaded"*|*"dyld["*|*"image not found"*)
             bad "$tool: $(printf '%s' "$out" | grep -m1 -o 'Library not loaded.*\|dyld\[.*')" ;;
         "") bad "$tool produced no output at all" ;;
-        *)  pass "$tool" ;;
+        *)
+            # Output of any kind is not proof it ran: a script with no interpreter
+            # prints an error. Each tool must say what it is.
+            case "$tool:$out" in
+                ffmpeg:"ffmpeg version"*|ffprobe:"ffprobe version"*|kid3-cli:*|heif-convert:[0-9]*|heif-thumbnailer:[0-9]*)
+                    pass "$tool" ;;
+                exiftool:[0-9]*.[0-9]*) pass "$tool $out" ;;
+                *) bad "$tool did not print its version: $(printf '%s' "$out" | head -1)" ;;
+            esac ;;
     esac
 done
 # czkawka_cli takes a double-dash --version, unlike the tools above.
