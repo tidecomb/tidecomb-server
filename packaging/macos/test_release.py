@@ -230,6 +230,11 @@ def publish_cases(work):
         report("  as a draft pinned to the built commit",
                "--draft" in command and command[command.index("--target") + 1] == "a" * 40, str(command))
 
+        notes = (out / "release-notes.md").read_text()
+        report("  its notes name both files, and the image to pull and its package page",
+               dmg in notes and archive in notes and f"docker pull {release.IMAGE}:latest\n" in notes
+               and release.PACKAGE_PAGE in notes, notes)
+
         case("with no record", "no record", record=None)
         case("a candidate build", "candidate", record={**good, "candidate": True})
         case("a record of another version", "another version", record={**good, "version": "9.9.8"})
