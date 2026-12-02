@@ -689,6 +689,7 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 		return plan, err
 	}
 	sp.format = tech.VideoFormat
+	sp.rotation = tech.Rotation
 	if codec == encodeprofile.CodecH265 {
 		hp, _ := sourceHEVC(ctx, src)
 		sp.x265 = edgeX265Args(x265.PoolParam(ctx), hp)
@@ -758,10 +759,13 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		}
 		args := []string{
 			"-ss", videocut.FormatSeconds(r.Start),
+		}
+		args = append(args, sp.decodeArgs()...)
+		args = append(args,
 			"-i", src,
 			// Ends just before the middle's first keyframe, never on it.
-			"-t", videocut.FormatSeconds(plan.MiddleStart - r.Start - videocut.SeekBias),
-		}
+			"-t", videocut.FormatSeconds(plan.MiddleStart-r.Start-videocut.SeekBias),
+		)
 		args = append(args, sp.segmentMaps()...)
 		args = append(args, segmentEncodeArgs(codec, profile.CRF, sp.format)...)
 		args = append(args, sp.x265...)
@@ -811,11 +815,14 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		args := []string{
 			// Starts just before its keyframe so the accurate seek keeps it.
 			"-ss", videocut.FormatSeconds(plan.MiddleEnd - videocut.SeekBias),
+		}
+		args = append(args, sp.decodeArgs()...)
+		args = append(args,
 			"-i", src,
 			// Measured from MiddleEnd-SeekBias, so this ends at End-SeekBias:
 			// the frame at End itself is outside the range.
-			"-t", videocut.FormatSeconds(r.End - plan.MiddleEnd),
-		}
+			"-t", videocut.FormatSeconds(r.End-plan.MiddleEnd),
+		)
 		args = append(args, sp.segmentMaps()...)
 		args = append(args, segmentEncodeArgs(codec, profile.CRF, sp.format)...)
 		args = append(args, sp.x265...)
@@ -876,11 +883,14 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 	logSegment(opts, "smart cut: finalizing")
 	err = remux.Run(ctx, remux.Spec{
 		Src: src, Dst: dst, Label: "smart cut", Prefix: "tcsmartcut",
-		SrcArgs:  []string{"-ss", videocut.FormatSeconds(r.Start)},
-		Inputs:   append([]string{joined}, sp.subInputs()...),
-		Args:     finalArgs,
-		Fixup:    fixup,
-		OnOutput: opts.OnOutput,
+		SrcArgs: []string{"-ss", videocut.FormatSeconds(r.Start)},
+		Inputs:  append([]string{joined}, sp.subInputs()...),
+		// MPEG-TS cannot carry a display rotation, so the joined video has lost it
+		// and gets it back here.
+		InputOpts: [][]string{sp.rotationArgs()},
+		Args:      finalArgs,
+		Fixup:     fixup,
+		OnOutput:  opts.OnOutput,
 	})
 	return err
 }

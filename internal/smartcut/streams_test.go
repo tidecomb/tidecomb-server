@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -218,6 +219,27 @@ func TestClipCues(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("cue %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// The edges of a rotated source are encoded from the coded pixels and the
+// rotation goes back on the joined video; an unrotated source gets neither.
+func TestRotationArgs(t *testing.T) {
+	for _, deg := range []int{90, -90, 180, -180, 270} {
+		p := streamPlan{rotation: deg}
+		if got := p.decodeArgs(); len(got) != 1 || got[0] != "-noautorotate" {
+			t.Errorf("rotation %d: decode args %v", deg, got)
+		}
+		want := []string{"-display_rotation", strconv.Itoa(deg)}
+		if got := p.rotationArgs(); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+			t.Errorf("rotation %d: args %v, want %v", deg, got, want)
+		}
+	}
+	for _, deg := range []int{0, 360} {
+		p := streamPlan{rotation: deg}
+		if p.decodeArgs() != nil || p.rotationArgs() != nil {
+			t.Errorf("rotation %d should add nothing", deg)
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/convert"
@@ -45,6 +46,11 @@ type streamPlan struct {
 	// format is the source video's pixel format and colour signalling,
 	// which the re-encoded head and tail must match (segmentEncodeArgs).
 	format mediainfo.VideoFormat
+	// rotation is the source's display rotation in degrees as ffprobe reports
+	// it, 0 for none. The copied middle keeps the coded pixels, so the edges are
+	// encoded from the coded pixels too (-noautorotate) and the rotation is put
+	// back once, on the joined video (rotationArgs, inputRotation).
+	rotation int
 	// x265 is the head and tail's "-x265-params" (edgeX265Args), nil for
 	// H.264.
 	x265 []string
@@ -230,4 +236,23 @@ func countStreams(streams []mediainfo.Stream) streamCounts {
 		}
 	}
 	return c
+}
+
+// decodeArgs are the input options for the head and tail encodes. For a rotated
+// source they turn autorotate off: the copied middle carries the coded pixels,
+// and edges that were rotated upright would differ from it in size and
+// orientation within one stream.
+func (p streamPlan) decodeArgs() []string {
+	if p.rotation%360 != 0 {
+		return []string{"-noautorotate"}
+	}
+	return nil
+}
+
+// rotationArgs puts the source's display rotation back on the joined video.
+func (p streamPlan) rotationArgs() []string {
+	if p.rotation%360 != 0 {
+		return []string{"-display_rotation", strconv.Itoa(p.rotation)}
+	}
+	return nil
 }
