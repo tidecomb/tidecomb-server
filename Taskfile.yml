@@ -184,28 +184,26 @@ tasks:
     cmds:
       - SKIP_DMG=1 ./packaging/macos/build-dmg.sh
       - ./packaging/macos/verify-bundle.sh "dist/macos/Tidecomb Server.app"
-      - |
-        # Graceful quit first so the wrapper stops its tidecomb child and releases the
-        # DB; then force-clear any stragglers before overwriting the bundle. Quit by
-        # bundle id: the current one, and the pre-2026-11-24 one (an older install is
-        # still running under it until it is replaced).
-        osascript -e 'quit app id "com.tidecomb.mediaserver"' 2>/dev/null || true
-        osascript -e 'quit app id "com.tidecomb.server"' 2>/dev/null || true
-        pkill -x TidecombServer 2>/dev/null || true
-        pkill -f '/Applications/Tidecomb Server.app/Contents/MacOS/tidecomb-server' 2>/dev/null || true
-        # The server was "Tidecomb.app" before the rename, which is now the macOS
-        # client's name. Remove that path only when it is the old server (by bundle
-        # id), never the client.
-        old=/Applications/Tidecomb.app
-        if [ -d "$old" ] && [ "$(defaults read "$old/Contents/Info" CFBundleIdentifier 2>/dev/null)" = com.tidecomb.server ]; then
-          pkill -f "$old/Contents/MacOS/" 2>/dev/null || true
-          rm -rf "$old"
-          echo "Removed the pre-rename server app ($old)."
-        fi
-        rm -rf "/Applications/Tidecomb Server.app"
-        cp -R "dist/macos/Tidecomb Server.app" "/Applications/Tidecomb Server.app"
-        open "/Applications/Tidecomb Server.app"
+      - ./packaging/macos/install-app.sh "dist/macos/Tidecomb Server.app"
       - 'echo "Reinstalled and relaunched — open http://127.0.0.1:8080/ (or reload it). Your library config + index are untouched at ~/Library/Application Support/tidecomb/index.db."'
+
+  macos:install:signed:
+    desc: >-
+      Install the Developer ID signed app that release:macos:build left in dist/macos, without rebuilding,
+      to test the release's own signature. Replaces the installed app; data is kept.
+    platforms: [darwin]
+    preconditions:
+      - sh: '[ -d "dist/macos/Tidecomb Server.app" ]'
+        msg: 'No built app: run task release:macos:build VERSION=x.y.z -- --candidate first'
+    cmds:
+      # Refuses an ad-hoc or reinstall build, or one missing hardened runtime, a timestamp or the team.
+      - python3 -I packaging/macos/signing.py check-app "dist/macos/Tidecomb Server.app"
+      - >-
+        echo "Installing $(defaults read "$PWD/dist/macos/Tidecomb Server.app/Contents/Info" CFBundleShortVersionString),
+        built $(stat -f '%Sm' "dist/macos/Tidecomb Server.app"); HEAD is $(git rev-parse --short HEAD), committed
+        $(git log -1 --format=%cd --date=format:'%b %e %H:%M')"
+      - ./packaging/macos/install-app.sh "dist/macos/Tidecomb Server.app"
+      - 'echo "Installed and relaunched. It is signed but not notarized, so this is a test, not a release."'
 
   macos:sources:
     desc: 'Check every source link of what the DMG bundles, then write the sources archive (VERSION=x.y.z)'

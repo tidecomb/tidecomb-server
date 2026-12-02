@@ -3,6 +3,7 @@
 
     signing.py identity                    the identity a release would use
     signing.py check <app> <team id>       every binary in the app
+    signing.py check-app <app>             the same, for the team of the keychain's identity
 
 No identity name or team id is stored in the repository: both are read from the
 keychain when needed. DEVELOPER_ID picks one if the keychain holds several.
@@ -128,6 +129,9 @@ def main(argv):
         print(identity()[0])
     elif len(argv) == 3 and argv[0] == "check":
         require_signed(argv[1], argv[2])
+        print("signing: every binary is signed for release")
+    elif len(argv) == 2 and argv[0] == "check-app":
+        require_signed(argv[1], identity()[1])
         print("signing: every binary is signed for release")
     else:
         sys.exit(__doc__)

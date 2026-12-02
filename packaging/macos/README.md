@@ -16,6 +16,7 @@ packaging/macos/
   build-dmg.sh            assembles and signs the .app, and for a local build the .dmg
   make-dmg.sh             app -> disk image
   signing.py              finds the Developer ID identity; checks what it signed
+  install-app.sh          replaces the installed app with a built one and relaunches it
   release.py              the release: build (publishes nothing), then publish (draft)
   check_bundle.py         checks what the built app holds
   verify-bundle.sh        checks that the bundled tools run
@@ -88,6 +89,12 @@ the disk image, notarize and staple it, and check it as Gatekeeper would. `publi
 thumbnail, HEIC view and convert, RAW, rating and title writes (MP4 and MKV), transcription (including the model
 download), similar-media detection, an HEVC encode and an HEVC smart cut. On the draft: download the image in a
 browser on another Mac and open it with no Gatekeeper bypass.
+
+**Testing on this Mac.** `task macos:reinstall` rebuilds an ad-hoc signed app from the working tree and installs it: the same
+code and pinned helpers as a release, but not the release's signature or checks. `task macos:install:signed` installs the
+Developer ID signed app that `release:macos:build` left in `dist/macos` (it rebuilds nothing, refuses an app that is not
+signed for release, and prints when that app was built beside the current commit's time, so a stale build is easy to spot). Both replace the installed app
+and keep its data. The last test before publishing is still the notarized image, opened as a downloaded file.
 
 The hardened runtime has **no entitlements**. Add one only for a failure seen on a signed build.
 
