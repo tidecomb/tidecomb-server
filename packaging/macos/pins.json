@@ -123,6 +123,7 @@
    "license": "MIT",
    "copyleft": false,
    "repo": "whisper-cpp",
+   "formula": "whisper.cpp",
    "sha256": "c96d59cc9322a25f3b488b5f01d2a91aa6e2298ba2f39239108e1c85cb549460",
    "license_files": [
     "LICENSE",
@@ -231,6 +232,7 @@
    "license": "Apache-2.0",
    "copyleft": false,
    "repo": "openssl/3",
+   "formula": "openssl@3.6",
    "sha256": "a1ef3283ad41feaedac5d41dafc4c2a71db6492c3a45a4d1755cfb19d02afc7b",
    "license_files": [
     "LICENSE.txt",

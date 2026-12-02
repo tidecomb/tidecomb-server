@@ -22,6 +22,8 @@ packaging/macos/
   compat-check.sh         runs internal/ffmpegcompat against the bundled ffmpeg (about 2 minutes)
   test_gates.py           shows check_bundle, pins and sources failing on bad input
   test_release.py         shows the signing, notary and publish checks refusing bad input
+  pins_check.py           reports which pins have a newer release (changes nothing)
+  test_pins_check.py      shows that report judging versions right, on canned data
   Info.plist              LSUIElement menu-bar app metadata (__*_VERSION__ substituted)
   TidecombApp/            the Swift menu-bar wrapper
   TidecombAppTests/       EnvFile checks, run by `task macos:test` (bare swiftc, no XCTest)
@@ -44,7 +46,16 @@ fewer than 150 recorded cases (a run that mostly skipped). The per-case report i
 `dist/macos/compat-report.jsonl`; to compare a new pin with the old one, keep the old report and run
 `scripts/ffmpeg-compat/diff-reports.sh old.jsonl new.jsonl`. Run it after **every** ffmpeg, x264 or x265 change.
 
-**Changing a version** is a deliberate edit, and nothing yet reports that a newer one exists:
+**Learning that a version moved.** `task macos:pins:check` lists each pin against the newest release where it is
+published (Homebrew's formula API and bottle registry, KDE's listing for kid3, GitHub for czkawka). It marks a newer
+release `eligible` once it is 7 days old, as `task security:pins` does for the scanners, and `waiting` before that. It
+writes nothing and reads only public pages. Exit 1 means a pin could move, 2 means a source could not be read. It cannot
+tell whether a release fixes a security problem: read each eligible component's release notes. A pin that Homebrew
+renamed or split into version streams (`whisper.cpp`, `openssl@3.6`) names its formula in a `formula` field. Run it
+before every release and whenever a security advisory names a bundled component; `task macos:test:pins` shows the report
+itself judging correctly.
+
+**Changing a version** is a deliberate edit, and the pin report does not make it:
 
 1. Pick the version and its `arm64_tahoe` (or `all`) bottle digest from
    `https://ghcr.io/v2/homebrew/core/<name>/manifests/<version>`; kid3 and czkawka are their projects' downloads.
@@ -52,6 +63,7 @@ fewer than 150 recorded cases (a run that mostly skipped). The per-case report i
    bottle names the source URL and checksum). czkawka's version and source digest also appear in the `Dockerfile`.
    After a kid3 change, take TagLib's, utfcpp's and Qt's versions again from kid3's `build.sh` and the app.
 3. `task macos:dmg` (which runs the compatibility suite), `task macos:test:gates`, then the functional tests below on a signed build.
+   The compatibility suite is the regression test for a moved ffmpeg, x264 or x265 pin (`task compat:images` compares against the container images).
 
 ## Release
 

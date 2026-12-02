@@ -145,6 +145,19 @@ tasks:
     cmds:
       - ./packaging/macos/compat-check.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
 
+  macos:pins:check:
+    desc: >-
+      Report which pinned macOS helpers have a newer release at least 7 days old; changes nothing
+      (exit 1: a pin could move, 2: a source could not be read)
+    platforms: [darwin]
+    cmds:
+      - python3 -I packaging/macos/pins_check.py {{.CLI_ARGS}}
+
+  macos:test:pins:
+    desc: Show the pin report judging versions right, on canned data (no network, a second)
+    cmds:
+      - python3 -I packaging/macos/test_pins_check.py
+
   macos:test:release:
     desc: Show the signing, notary and publish checks refusing bad input (publishes nothing, sends nothing)
     platforms: [darwin]
