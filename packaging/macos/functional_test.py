@@ -168,7 +168,11 @@ def generate(env, root):
     ff("-f", "lavfi", "-i", "sine=duration=5", "-c:a", "aac", str(media / "music" / "tone.m4a"))
     # Photos: p1 and p2 are one picture exported twice; p3 is a different one.
     ff("-f", "lavfi", "-i", "testsrc2=size=640x480", "-frames:v", "1", str(media / "photo" / "p1.jpg"))
-    ff("-i", str(media / "photo" / "p1.jpg"), "-vf", "scale=320:240", "-q:v", "6", str(media / "photo" / "p2.jpg"))
+    ff("-i", str(media / "photo" / "p1.jpg"), "-vf", "scale=600:450", "-q:v", "2", str(media / "photo" / "p2.jpg"))
+    # czkawka ignores files under 16 KiB by default, which would hide a pair.
+    for name in ("p1.jpg", "p2.jpg"):
+        if (media / "photo" / name).stat().st_size < 17000:
+            raise RuntimeError(f"{name} is too small for similar-media detection")
     ff("-f", "lavfi", "-i", "mandelbrot=size=640x480", "-ss", "3", "-frames:v", "1", str(media / "photo" / "p3.jpg"))
     ff("-f", "lavfi", "-i", "testsrc=size=640x480", "-frames:v", "1", str(root / "out" / "heic-source.png"))
     done = run("/usr/bin/sips", "-s", "format", "heic", str(root / "out" / "heic-source.png"),
