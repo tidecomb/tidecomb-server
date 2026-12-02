@@ -56,7 +56,7 @@ var tones = []tone{
 }
 
 func (a tone) make(dir string, coverJPG string) error {
-	args := []string{"-v", "error", "-y", "-f", "lavfi", "-i", toneExpr}
+	args := []string{"-v", "error", "-y", "-f", "lavfi", "-i", toneExpr, "-ac", "2"}
 	if a.video {
 		args = append(args, "-f", "lavfi", "-i", "smptebars=size=256x144:rate=25:duration=10", "-map", "1:v", "-map", "0:a", "-c:v", "libx264", "-pix_fmt", "yuv420p")
 	}
@@ -314,7 +314,7 @@ func TestCappedAudio(t *testing.T) {
 				}
 				src, _ := os.ReadFile(filepath.Join(api.lib.Path, a.name))
 				// Already at or under the cap (within the server's 5% tolerance): the original bytes.
-				if a.bps > 0 && a.bps*100 <= capBps*105 || (a.bps == 0 && false) {
+				if f := api.record(a.name); f.Audio != nil && f.Audio.Bitrate > 0 && f.Audio.Bitrate*100 <= int64(capBps)*1000*105 {
 					rec["original_bytes"] = string(body) == string(src)
 					record("capped-audio "+a.name+" "+cap, rec)
 					if string(body) != string(src) {
@@ -360,7 +360,7 @@ func TestCappedAudio(t *testing.T) {
 					t.Errorf("%.2f s from a %.2f s source", dur, srcDur)
 				}
 				bps := float64(len(body)) * 8 / dur / 1000
-				rec["kbps"] = math.Round(bps/10) * 10
+				rec["under_cap"] = bps <= float64(capBps)*1.15
 				if bps > float64(capBps)*1.15 {
 					t.Errorf("%.0f kbps is over the %s cap", bps, cap)
 				}
