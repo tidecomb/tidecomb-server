@@ -279,3 +279,25 @@ func TestCopyDrifts(t *testing.T) {
 		}
 	}
 }
+
+// A rotated video cannot be copied into MPEG-TS, which has no display rotation:
+// the copy plan becomes an encode, and nothing else changes.
+func TestPlanWithRotation(t *testing.T) {
+	copyPlan := PlanFor("h264", "ac3")
+	if copyPlan.Video != Copy {
+		t.Fatalf("setup: h264 should copy, got %v", copyPlan.Video)
+	}
+	for _, deg := range []int{90, -90, 180, -180, 270} {
+		if got := copyPlan.WithRotation(deg); got.Video != Encode || got.Audio != copyPlan.Audio {
+			t.Errorf("rotation %d: %+v, want the video encoded and the audio as it was", deg, got)
+		}
+	}
+	for _, deg := range []int{0, 360, -360} {
+		if got := copyPlan.WithRotation(deg); got != copyPlan {
+			t.Errorf("rotation %d changed the plan: %+v", deg, got)
+		}
+	}
+	if got := PlanFor("", "aac").WithRotation(90); got.Video != Drop {
+		t.Errorf("a plan with no video gained one: %+v", got)
+	}
+}
