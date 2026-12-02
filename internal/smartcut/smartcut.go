@@ -102,6 +102,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -756,40 +757,65 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 	}
 
 	if plan.HeadEncode {
-		head, err := scratch.add(dir, ".tcsmartcut-*-head.ts")
-		if err != nil {
-			return fmt.Errorf("smartcut: creating scratch file: %w", err)
+		// The head holds whole source frames: the first one at or after the
+		// requested start up to the keyframe. Its real length is the keyframe's time
+		// minus that frame's, which is shorter than "keyframe minus requested start"
+		// when the start falls between frames. The join is placed by this real
+		// length, so the seam lands on the frame grid.
+		firstFrame, found, ferr := firstFrameFrom(ctx, src, r.Start, plan.MiddleStart)
+		if ferr != nil {
+			// Cannot tell: fall back to the requested start (the join may then sit a
+			// fraction of a frame off the grid, as it always did).
+			firstFrame, found = r.Start, true
 		}
-		args := []string{
-			"-ss", videocut.FormatSeconds(r.Start),
-		}
-		args = append(args, sp.decodeArgs()...)
-		args = append(args,
-			"-i", src,
-			// Ends just before the middle's first keyframe, never on it.
-			"-t", videocut.FormatSeconds(plan.MiddleStart-r.Start-videocut.SeekBias),
-		)
-		args = append(args, sp.segmentMaps()...)
-		args = append(args, segmentEncodeArgs(codec, profile.CRF, sp.format)...)
-		args = append(args, sp.x265...)
-		args = append(args, "-f", "mpegts", head)
-		logSegment(opts, fmt.Sprintf("smart cut: encoding head segment (%ss)", videocut.FormatSeconds(plan.MiddleStart-r.Start)))
-		if err := runFFmpegProgress(ctx, "smart cut head", args, progress(0)); err != nil {
-			return err
-		}
-		if n, err := videoPackets(ctx, head); err == nil && n == 0 {
-			// The start is less than one frame before the keyframe, so no frame
-			// of the source lies between them: at 12.5 frames a second that is a
-			// window of 80 ms, on a variable frame rate source more. The first
-			// frame at or after the start is the keyframe itself, so the cut
-			// begins there (audio and the rest follow, below). Joining an empty
-			// head would fail ("Impossible to open ...head.ts").
+		headLen := plan.MiddleStart - firstFrame
+		if !found {
+			// The start is less than one frame before the keyframe, so no frame of
+			// the source lies between them (a window of 40 ms at 25 frames a second,
+			// 80 ms at 12.5, more on a variable frame rate source). The first frame
+			// at or after the start is the keyframe itself, so the cut begins there;
+			// joining an empty head would fail ("Impossible to open ...head.ts").
 			logSegment(opts, fmt.Sprintf("smart cut: no frame lies between the start and the keyframe at %ss; starting at the keyframe",
 				videocut.FormatSeconds(plan.MiddleStart)))
 			headKept = false
 			r.Start = plan.MiddleStart
 		} else {
-			segments = append(segments, segment{head, plan.MiddleStart - r.Start})
+			head, err := scratch.add(dir, ".tcsmartcut-*-head.ts")
+			if err != nil {
+				return fmt.Errorf("smartcut: creating scratch file: %w", err)
+			}
+			// Seek and trim from the first frame, not the requested start: from an
+			// off-grid start the trim lands a fraction of a frame late and lets the
+			// keyframe's own frame into the head, where it would repeat the middle's.
+			args := []string{
+				"-ss", videocut.FormatSeconds(firstFrame),
+			}
+			args = append(args, sp.decodeArgs()...)
+			args = append(args,
+				"-i", src,
+				// Ends just before the middle's first keyframe, never on it.
+				"-t", videocut.FormatSeconds(headLen-videocut.SeekBias),
+			)
+			args = append(args, sp.segmentMaps()...)
+			args = append(args, segmentEncodeArgs(codec, profile.CRF, sp.format)...)
+			args = append(args, sp.x265...)
+			args = append(args, "-f", "mpegts", head)
+			logSegment(opts, fmt.Sprintf("smart cut: encoding head segment (%ss)", videocut.FormatSeconds(headLen)))
+			if err := runFFmpegProgress(ctx, "smart cut head", args, progress(0)); err != nil {
+				return err
+			}
+			if n, err := videoPackets(ctx, head); err == nil && n == 0 {
+				// Same as above, found only after the encode (the frame list was not
+				// available, or disagreed with the encoder).
+				logSegment(opts, fmt.Sprintf("smart cut: the head holds no frame; starting at the keyframe at %ss",
+					videocut.FormatSeconds(plan.MiddleStart)))
+				headKept = false
+				r.Start = plan.MiddleStart
+			} else {
+				segments = append(segments, segment{head, headLen})
+				// The video begins at that frame, so the audio and the final trim do too.
+				r.Start = firstFrame
+			}
 		}
 	}
 
@@ -925,4 +951,32 @@ func videoPackets(ctx context.Context, path string) (int, error) {
 		return 0, err
 	}
 	return len(strings.Fields(string(out))), nil
+}
+
+// firstFrameFrom is the presentation time of the first video frame of src at or
+// after start and before end, found from the packet headers. found is false when
+// there is none: no frame lies in the stretch. A window read starts at the
+// keyframe before start, so its earlier packets are filtered out here.
+func firstFrameFrom(ctx context.Context, src string, start, end float64) (t float64, found bool, err error) {
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "packet=pts_time", "-of", "csv=p=0",
+		"-read_intervals", strconv.FormatFloat(start, 'f', 6, 64)+"%"+strconv.FormatFloat(end, 'f', 6, 64), src).Output()
+	if err != nil {
+		return 0, false, err
+	}
+	const eps = 1e-4 // pts_time is printed to 6 places
+	best := math.Inf(1)
+	for _, f := range strings.Fields(string(out)) {
+		v, perr := strconv.ParseFloat(strings.Trim(f, ","), 64)
+		if perr != nil {
+			continue
+		}
+		if v >= start-eps && v < end-eps && v < best {
+			best = v
+		}
+	}
+	if math.IsInf(best, 1) {
+		return 0, false, nil
+	}
+	return best, true, nil
 }
