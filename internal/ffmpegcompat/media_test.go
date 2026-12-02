@@ -164,21 +164,30 @@ func psnrCompare(got, want string, start, dur float64, onTimeline bool) (min, me
 	min = math.Inf(1)
 	sum := 0.0
 	for i := 0; i < n; i++ {
-		var se float64
-		for j := range a[i] {
-			d := float64(a[i][j]) - float64(b[i][j])
-			se += d * d
-		}
-		p := 60.0
-		if se > 0 {
-			p = math.Min(60, 10*math.Log10(255*255/(se/float64(len(a[i])))))
-		}
+		p := framePSNR(a[i], b[i])
 		sum += p
 		if p < min {
 			min = p
 		}
 	}
 	return min, sum / float64(n), n, nil
+}
+
+// framePSNR is the PSNR in dB between two raw frames of the same size, capped
+// at 60 for identical ones.
+func framePSNR(a, b []byte) float64 {
+	if len(a) != len(b) || len(a) == 0 {
+		return 0
+	}
+	var se float64
+	for j := range a {
+		d := float64(a[j]) - float64(b[j])
+		se += d * d
+	}
+	if se == 0 {
+		return 60
+	}
+	return math.Min(60, 10*math.Log10(255*255/(se/float64(len(a)))))
 }
 
 // minPSNR is psnrStats' worst frame.
