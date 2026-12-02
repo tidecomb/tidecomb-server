@@ -3,12 +3,12 @@
  "components": [
   {
    "name": "ffmpeg",
-   "version": "8.1.2_1",
+   "version": "9.1",
    "kind": "bottle",
    "license": "GPL-3.0-or-later",
    "copyleft": true,
    "repo": "ffmpeg",
-   "sha256": "90fde7486968511145ad359f060eb19adf4e4fa26184e60731dbcff3e4b0243b",
+   "sha256": "a4b1830a5c173d21b3185d885fffdf337857d3eea621d165f3a7e742f8bb6eab",
    "license_files": [
     "COPYING.GPLv3",
     "COPYING.GPLv2",
@@ -18,8 +18,8 @@
    ],
    "sources": [
     {
-     "url": "https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz",
-     "sha256": "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c"
+     "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+     "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
     }
    ]
   },
@@ -44,75 +44,93 @@
   },
   {
    "name": "x265",
-   "version": "4.2",
+   "version": "4.3",
    "kind": "bottle",
    "license": "GPL-2.0-or-later",
    "copyleft": true,
    "repo": "x265",
-   "sha256": "ee3075f8af9807bdb30a890b22c1e948a5930f6001c7123eb57faa87c4d15c85",
+   "sha256": "46dd2b3656ec8e99438a789b627e41a25e3a24407dc76a3a6b88cf159b447858",
    "license_files": [
     "COPYING"
    ],
    "sources": [
     {
-     "url": "https://bitbucket.org/multicoreware/x265_git/downloads/x265_4.2.tar.gz",
-     "sha256": "40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210"
+     "url": "https://github.com/Multicorewareinc/x265/releases/download/4.3/x265_4.3.tar.gz",
+     "sha256": "83c53e4c8bbb8f1e33ed59e10a7d621d1d7801ca853910c3eb41f038b8ffb121"
     }
    ]
   },
   {
    "name": "libheif",
-   "version": "1.23.1",
+   "version": "1.23.7",
    "kind": "bottle",
    "license": "LGPL-3.0-or-later (library); MIT (heif-convert, heif-thumbnailer)",
    "copyleft": true,
    "repo": "libheif",
-   "sha256": "bd2b2d40c046bf089fcc82fda8deeb930008007524b9a0afcd2f12dd050c46c3",
+   "sha256": "fbd2a57774b892db8fbfc27a480e2df3d0873dfb89060eab07430185971f9fcd",
    "license_files": [
     "COPYING"
    ],
    "sources": [
     {
-     "url": "https://github.com/strukturag/libheif/releases/download/v1.23.1/libheif-1.23.1.tar.gz",
-     "sha256": "0de0327f60fcd47de90d5654c6fe152232738d60d84fe084ec3e0f35e03b166a"
+     "url": "https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz",
+     "sha256": "f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475"
     }
    ]
   },
   {
    "name": "libde265",
-   "version": "1.1.1",
+   "version": "1.1.3",
    "kind": "bottle",
    "license": "LGPL-3.0-or-later",
    "copyleft": true,
    "repo": "libde265",
-   "sha256": "c5219a5acb398bdd8e7da040df9e0cdfe78bd17fea28fcbe4efa818350d24c52",
+   "sha256": "46ae0a2e5d873fb1fe88b2855a67668eb805712073acb5d532fd3081fc2cbfe0",
    "license_files": [
     "COPYING",
     "AUTHORS"
    ],
    "sources": [
     {
-     "url": "https://github.com/strukturag/libde265/releases/download/v1.1.1/libde265-1.1.1.tar.gz",
-     "sha256": "fd48a927e94ed74fc7ce8829d222b9d8599fcbfe8b6448ba66705babc56ab219"
+     "url": "https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz",
+     "sha256": "554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905"
     }
    ]
   },
   {
    "name": "lame",
-   "version": "3.100",
+   "version": "4.0",
    "kind": "bottle",
    "license": "LGPL-2.0-or-later",
    "copyleft": true,
    "repo": "lame",
-   "sha256": "59dc524bd852c6f9d5183deaf76cff3c0f8e546d96b707b4e00597f8526c8a99",
+   "sha256": "b0fe0cfb39c74a53b7635833fe3293a62c886b084bc5ccc8ed7cd177803182e4",
    "license_files": [
     "COPYING",
     "LICENSE"
    ],
    "sources": [
     {
-     "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz",
-     "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+     "url": "https://downloads.sourceforge.net/project/lame/lame/4.0/lame-4.0.tar.gz",
+     "sha256": "3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb"
+    }
+   ]
+  },
+  {
+   "name": "mpg123",
+   "version": "1.33.7",
+   "kind": "bottle",
+   "license": "LGPL-2.1-only",
+   "copyleft": true,
+   "repo": "mpg123",
+   "sha256": "5fcd87caeb9b6e6730d7de5c7738e785c84814c641d1ba9ac578a142d2b033f5",
+   "license_files": [
+    "COPYING"
+   ],
+   "sources": [
+    {
+     "url": "https://www.mpg123.de/download/mpg123-1.33.7.tar.bz2",
+     "sha256": "31d0e35a4ca567ec9b5ebda6c3062bb4435d6d3eacd6ef0d95cadd7854dc03ee"
     }
    ]
   },
@@ -164,12 +182,12 @@
   },
   {
    "name": "aom",
-   "version": "3.14.1",
+   "version": "3.15.3",
    "kind": "bottle",
    "license": "BSD-2-Clause",
    "copyleft": false,
    "repo": "aom",
-   "sha256": "beaab63a4f1daa53422eff4e1d005b95d2240ddcd3b8bffef91a72a7ed87ade3",
+   "sha256": "1700f28827f8c737481b7f0b702aadd0c2c760108a3cf9fa8c227e4bfe17e518",
    "license_files": [
     "LICENSE",
     "AUTHORS"
@@ -177,24 +195,24 @@
   },
   {
    "name": "dav1d",
-   "version": "1.5.3",
+   "version": "1.5.5",
    "kind": "bottle",
    "license": "BSD-2-Clause",
    "copyleft": false,
    "repo": "dav1d",
-   "sha256": "cda8a6b7d3184cb2a083b8629ae5f9b00f8e04b36da71d8f56f149cbdeebfdbf",
+   "sha256": "b6d59d5f336a5f3b053e5e4de4aecd17c0d6c2a6e38e116fa5803241f7af1019",
    "license_files": [
     "COPYING"
    ]
   },
   {
    "name": "jpeg-turbo",
-   "version": "3.2.0",
+   "version": "3.2.1",
    "kind": "bottle",
    "license": "IJG AND BSD-3-Clause AND Zlib",
    "copyleft": false,
    "repo": "jpeg-turbo",
-   "sha256": "02539b0736cfacdc6c4bb6a7d274d0c5c8b6e1faf9b5bab1e155168961d288aa",
+   "sha256": "d11374b84a9782d88a6f33409c564e92e172a3fb8658eb09aa297063c8271e61",
    "license_files": [
     "LICENSE.md",
     "README.md"
@@ -202,12 +220,12 @@
   },
   {
    "name": "xz",
-   "version": "5.8.3",
+   "version": "5.8.4",
    "kind": "bottle",
    "license": "0BSD (liblzma)",
    "copyleft": false,
    "repo": "xz",
-   "sha256": "55c891f5d47142fe923c87df0e3343d7ef2bc7d368c67892b4ad2c80e53069d5",
+   "sha256": "d291ad2277682238329b0e4d249e5e2c948c4b10cd64dba1963d897330ad88dd",
    "license_files": [
     "COPYING",
     "COPYING.0BSD"
@@ -226,14 +244,14 @@
    ]
   },
   {
-   "name": "openssl@3",
-   "version": "3.6.5",
+   "name": "openssl@4",
+   "version": "4.1.0",
    "kind": "bottle",
    "license": "Apache-2.0",
    "copyleft": false,
-   "repo": "openssl/3",
-   "formula": "openssl@3.6",
-   "sha256": "a1ef3283ad41feaedac5d41dafc4c2a71db6492c3a45a4d1755cfb19d02afc7b",
+   "repo": "openssl/4",
+   "formula": "openssl@4",
+   "sha256": "382f63e829b116d5fb9a2b186147e489631b5bbbb06ac0089f795a3fed1085c4",
    "license_files": [
     "LICENSE.txt",
     "AUTHORS.md"
@@ -254,12 +272,12 @@
   },
   {
    "name": "libpng",
-   "version": "1.6.58",
+   "version": "1.6.59",
    "kind": "bottle",
    "license": "libpng-2.0",
    "copyleft": false,
    "repo": "libpng",
-   "sha256": "afb3b4e1b5035a602d60668b8a16369704dfa32aca18330f4e0faaec54b3134f",
+   "sha256": "de1c24778cb63a442682c1e6a391560662046a68c2f0c207ecb4abbc81e98cff",
    "license_files": [
     "LICENSE",
     "AUTHORS"
@@ -280,12 +298,12 @@
   },
   {
    "name": "svt-av1",
-   "version": "4.2.0",
+   "version": "4.3.0",
    "kind": "bottle",
    "license": "BSD-3-Clause-Clear",
    "copyleft": false,
    "repo": "svt-av1",
-   "sha256": "bd6186cc963d1980f0d81d59ecef58c8fa6263eb1124211dd3537b224e04c9e0",
+   "sha256": "8e980b08d0073e24fcd7ce255745020719396cc96f6ce83dee146722e210a5e2",
    "license_files": [
     "LICENSE.md",
     "LICENSE-BSD2.md"
@@ -305,24 +323,24 @@
   },
   {
    "name": "libvmaf",
-   "version": "3.2.0",
+   "version": "3.2.1",
    "kind": "bottle",
    "license": "BSD-2-Clause-Patent",
    "copyleft": false,
    "repo": "libvmaf",
-   "sha256": "bb9f00a9f9ef91d725d1fcd23205642cedf8557e132f1e38bb9d16a22086beaa",
+   "sha256": "703f56cd94ba6bb86ee1463bec792d8ad6f9841f67152fa6e93040b966bbf82f",
    "license_files": [
     "LICENSE"
    ]
   },
   {
    "name": "libvpx",
-   "version": "1.16.0",
+   "version": "1.17.0",
    "kind": "bottle",
    "license": "BSD-3-Clause",
    "copyleft": false,
    "repo": "libvpx",
-   "sha256": "38d28c66d270e2d9b1826f16ec4721b6532a1c59c9ace22811cca3aac43b06ab",
+   "sha256": "f98fa074f8eef7b2de3346fb83d4da15e7e6284fd13bf65210d855043f78f8c1",
    "license_files": [
     "LICENSE",
     "AUTHORS"
@@ -330,12 +348,12 @@
   },
   {
    "name": "zstd",
-   "version": "1.5.7_1",
+   "version": "1.6.0",
    "kind": "bottle",
    "license": "BSD-3-Clause OR GPL-2.0-only",
    "copyleft": false,
    "repo": "zstd",
-   "sha256": "ce1a719bfb1e8f58fa5d68cbdeae72f5c599d6335641d8684720c1f7c4bc0a33",
+   "sha256": "406c93bb4ed7d09e857ba4d00e30fb72c2f6e7d610bd5e888a498b9269c957c4",
    "license_files": [
     "LICENSE"
    ]
