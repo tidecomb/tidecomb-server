@@ -113,7 +113,7 @@ same files.
 
 The image includes FFmpeg (as built here, GNU GPL version 3 or later) and libvmaf
 (BSD-2-Clause-Patent), built from their unmodified sources:
-[ffmpeg-8.1.3.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz) and
+[ffmpeg-9.1.tar.xz](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) and
 [libvmaf 3.2.1](https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz). Each image records the versions,
 checksums, licenses and build settings of its own copy:
 
