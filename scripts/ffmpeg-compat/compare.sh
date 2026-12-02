@@ -39,7 +39,7 @@ echo "== $old (old)"; run "$old" old
 echo "== $new (new)"; run "$new" new
 
 for l in old new; do
-  echo "$l: go test exit $(cat "$work/$l.status"); $(grep -c '^    --- FAIL' "$work/$l.log" 2>/dev/null || true) failing, $(grep -c '^    --- SKIP' "$work/$l.log" 2>/dev/null || true) skipped sources; $(grep -c '"kind":"smartcut"' "$work/$l.jsonl") cuts recorded"
+  echo "$l: go test exit $(cat "$work/$l.status"); $(grep -c '^    --- FAIL' "$work/$l.log" 2>/dev/null || true) failing, $(grep -c '^    --- SKIP' "$work/$l.log" 2>/dev/null || true) skipped sources; $(grep -vc '"kind":"toolchain"' "$work/$l.jsonl") cases recorded"
 done
 
 # One line per case, minus the toolchain row (its differences are the point of
@@ -47,7 +47,7 @@ done
 norm() { grep -v '"kind":"toolchain"' "$1" | python3 -c '
 import json,sys
 for l in sys.stdin:
-    d=json.loads(l); print(d["key"], "|", d.get("outcome"), d.get("reason",""), d.get("frames",""), "" if d.get("psnr_floor_ok",True) else "PSNR-LOW")
+    d=json.loads(l); k=d.pop("key"); print(k, "|", json.dumps(d, sort_keys=True))
 '; }
 echo; echo "-- toolchain"
 for l in old new; do grep '"kind":"toolchain"' "$work/$l.jsonl" | python3 -c '

@@ -19,11 +19,20 @@
 // compare.sh runs the same compiled suite in two images and prints what
 // differs, which is how an ffmpeg, x264 or x265 bump is reviewed.
 //
+// # What it covers
+//
+// Smart cut (smartcut_test.go): every source in a matrix of encoder settings,
+// cut three ways. Encode (encode_test.go): both profiles over eight inputs.
+// HLS (hls_test.go): stream copy, audio-only and full re-encode, plus a seek.
+// Pictures are compared by PSNR computed in Go from raw frames
+// (media_test.go), because ffmpeg's psnr filter misreads B-frame streams.
+//
 // # What a case is allowed to do
 //
 // Each source says what it expects: a smart cut that works, or one that is
-// refused, with the reason. A refusal that is expected but does not happen
-// fails the test too, so a limitation cannot quietly go away or come back.
+// refused or does not decode cleanly (a known gap, with the reason). A known
+// gap that stops happening fails the test too, so a limitation cannot quietly
+// go away or come back.
 //
 // # Adding to it
 //
