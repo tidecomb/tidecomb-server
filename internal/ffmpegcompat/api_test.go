@@ -1,7 +1,9 @@
 package ffmpegcompat
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -92,6 +94,28 @@ func (a *api) get(path string) (int, string, []byte) {
 		body, _ := io.ReadAll(rec.Result().Body)
 		return rec.Code, rec.Header().Get("Content-Type"), body
 	}
+}
+
+// send makes an authenticated request with an optional JSON body.
+func (a *api) send(method, path string, body any) (int, []byte) {
+	a.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			a.t.Fatal(err)
+		}
+		rd = bytes.NewReader(b)
+	}
+	req := httptest.NewRequest(method, path, rd)
+	req.Header.Set("Authorization", "Bearer "+apiToken)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	a.h.ServeHTTP(rec, req)
+	out, _ := io.ReadAll(rec.Result().Body)
+	return rec.Code, out
 }
 
 // id is the record id of a file by its path in the library.
