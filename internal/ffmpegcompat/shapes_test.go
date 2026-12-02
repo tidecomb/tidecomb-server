@@ -18,6 +18,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/mtest"
 	"github.com/tidecomb/tidecomb-server/internal/scan"
 	"github.com/tidecomb/tidecomb-server/internal/smartcut"
+	"github.com/tidecomb/tidecomb-server/internal/videocut"
 )
 
 // The thumbnail shapes (rotation, anamorphic, variable frame rate, interlaced,
@@ -44,13 +45,7 @@ func shapesExcept(names ...string) []shape {
 
 // shapeGaps are the known gaps, keyed "test shape" or "test shape cut". A gap is
 // expected to show up: the case fails when it does not, so a fix is not silent.
-var shapeGaps = func() map[string]string {
-	g := map[string]string{}
-	const cutFrame = "a start less than one frame before a keyframe leaves an empty head segment and the cut is refused with an ffmpeg message (the window is 80 to 120 ms at 12.5 and 8 frames a second)"
-	g["shapes-smartcut vfr 3-8"] = cutFrame
-	g["shapes-smartcut interlaced 3-8"] = cutFrame
-	return g
-}()
+var shapeGaps = map[string]string{}
 
 // judge reports problems for key. A known gap is logged; a gap that no longer
 // happens, or a problem with no gap, fails.
@@ -447,5 +442,84 @@ func TestShapesHLSServer(t *testing.T) {
 		for _, p := range dp {
 			t.Errorf("%s download: %s", name, p)
 		}
+	}
+}
+
+// A cut that starts less than one frame before a keyframe has no frame to
+// re-encode ahead of it: the first frame at or after the start is the keyframe.
+// At 25 frames a second that window is 40 ms, at 12.5 it is 80, and a variable
+// frame rate source has a wider one. All of them must cut, and be the length
+// asked for to within a frame.
+func TestSmartCutStartJustBeforeKeyframe(t *testing.T) {
+	requireFFmpeg(t)
+	for _, name := range []string{"mp4-h264", "vfr", "interlaced"} {
+		var s shape
+		for _, c := range shapes {
+			if c.name == name {
+				s = c
+			}
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			f, err := s.synthWith(dir, clipSecs, "-force_key_frames", keyframes)
+			if err != nil {
+				t.Skipf("could not make %s: %v", name, err)
+			}
+			src := filepath.Join(dir, f)
+			// Keyframes are at 3.0 (3.04 for the frame grids of the slower shapes).
+			for _, start := range []float64{2.99, 2.97, 3.0, 3.01} {
+				key := fmt.Sprintf("smartcut-edge %s %g", name, start)
+				dst := filepath.Join(dir, fmt.Sprintf("edge-%g.mp4", start))
+				_, err := smartcut.Write(contextBG(), src, dst, videocut.Range{Start: start, End: 8}, profile, nil, smartcut.WriteOptions{})
+				rec := map[string]any{"kind": "smartcut-edge", "source": name, "start": start}
+				if err != nil {
+					rec["outcome"] = "refused"
+					record(key, rec)
+					t.Errorf("start %g: refused: %v", start, err)
+					continue
+				}
+				rec["outcome"] = "cut"
+				record(key, rec)
+				if w, derr := decodeWarnings(dst); w != "" || derr != nil {
+					t.Errorf("start %g: does not decode cleanly: %v %s", start, derr, w)
+				}
+				if d := math.Abs(duration(dst) - (8 - start)); d > 0.2 {
+					t.Errorf("start %g: %.2fs long, want %.2fs", start, duration(dst), 8-start)
+				}
+				os.Remove(dst)
+			}
+		})
+	}
+}
+
+// A known gap, pinned: a cut whose start is not on a frame boundary and has a
+// re-encoded head. The join places the middle by the head's *requested* length
+// (here 0.17 s), but the head holds whole frames (4 x 0.04 s), so the seam falls
+// a quarter of a frame off the frame grid and a decode reports a duplicate
+// timestamp ("non monotonically increasing dts"). The picture plays; a
+// frame-exact consumer sees the seam off by a fraction of a frame. When this
+// starts to decode cleanly, the cut has been fixed: remove the pin.
+func TestSmartCutOffGridStartKnownGap(t *testing.T) {
+	requireFFmpeg(t)
+	var s shape
+	for _, c := range shapes {
+		if c.name == "mp4-h264" {
+			s = c
+		}
+	}
+	dir := t.TempDir()
+	f, err := s.synthWith(dir, clipSecs, "-force_key_frames", keyframes)
+	if err != nil {
+		t.Skipf("could not make the source: %v", err)
+	}
+	dst := filepath.Join(dir, "off-grid.mp4")
+	if _, err := smartcut.Write(contextBG(), filepath.Join(dir, f), dst, videocut.Range{Start: 3.03, End: 8}, profile, nil, smartcut.WriteOptions{}); err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	w, _ := decodeWarnings(dst)
+	record("smartcut-off-grid", map[string]any{"kind": "smartcut-off-grid", "warns": w != ""})
+	if w == "" {
+		t.Errorf("a start of 3.03 s (between frames) now decodes cleanly: the known gap (TC-0212 row 10) is fixed, remove this pin")
 	}
 }
