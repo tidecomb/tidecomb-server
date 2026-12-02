@@ -60,7 +60,9 @@ def drop_crate_notice(contents):
 
 
 def drop_source(contents):
-    edit(contents / LIC / "SOURCES.txt", b"https://bitbucket.org/multicoreware", b"https://example.invalid")
+    # x265's own link, read from the pins so a move of that pin cannot make this edit miss.
+    link = next(c for c in pins.load() if c["name"] == "x265")["sources"][0]["url"]
+    edit(contents / LIC / "SOURCES.txt", link.encode(), b"https://example.invalid")
 
 
 def disc_file_name(contents):
