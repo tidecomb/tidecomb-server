@@ -207,7 +207,7 @@ def build(version, candidate, submit, keep_sources):
 
     step("checking the app")
     must(str(HERE / "verify-bundle.sh"), str(APP))
-    # The bundled ffmpeg does what the server asks of it (about 70 s, generated media).
+    # The bundled ffmpeg does what the server asks of it (about 2 minutes, generated media).
     must(str(HERE / "compat-check.sh"), str(APP))
     must(sys.executable, "-I", str(HERE / "check_bundle.py"), str(APP), str(EXTRACTED), str(CACHE))
     signing.require_signed(APP, team)

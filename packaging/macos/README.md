@@ -19,7 +19,7 @@ packaging/macos/
   release.py              the release: build (publishes nothing), then publish (draft)
   check_bundle.py         checks what the built app holds
   verify-bundle.sh        checks that the bundled tools run
-  compat-check.sh         runs internal/ffmpegcompat against the bundled ffmpeg (about 70 s)
+  compat-check.sh         runs internal/ffmpegcompat against the bundled ffmpeg (about 2 minutes)
   test_gates.py           shows check_bundle, pins and sources failing on bad input
   test_release.py         shows the signing, notary and publish checks refusing bad input
   Info.plist              LSUIElement menu-bar app metadata (__*_VERSION__ substituted)
