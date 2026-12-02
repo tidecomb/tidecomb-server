@@ -226,6 +226,13 @@ sync, camera-roll upload). What is free and what is paid in the apps hasn't been
 decided yet; pricing, if any, is meant to cover one developer's hosting costs,
 not to be a business.
 
+## Supporting the project
+
+The server is free and stays free. If it's useful to you and you'd like to chip in,
+you can [sponsor Tidecomb on GitHub](https://github.com/sponsors/tidecomb), once or
+monthly. It's entirely optional, buys nothing extra, and nothing in the server or the
+dashboard asks for it.
+
 ## Documentation
 
 - [docs/user/usage.md](docs/user/usage.md) — configuration, scanning, searching
