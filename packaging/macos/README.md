@@ -51,7 +51,7 @@ published (Homebrew's formula API and bottle registry, KDE's listing for kid3, G
 release `eligible` once it is 7 days old, as `task security:pins` does for the scanners, and `waiting` before that. It
 writes nothing and reads only public pages. Exit 1 means a pin could move, 2 means a source could not be read. It cannot
 tell whether a release fixes a security problem: read each eligible component's release notes. A pin that Homebrew
-renamed or split into version streams (`whisper.cpp`, `openssl@3.6`) names its formula in a `formula` field. Run it
+renamed or split into version streams (`whisper.cpp`, and `openssl@4` by its own name) names its formula in a `formula` field. Run it
 before every release and whenever a security advisory names a bundled component; `task macos:test:pins` shows the report
 itself judging correctly.
 
