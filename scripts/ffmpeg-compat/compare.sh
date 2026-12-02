@@ -10,7 +10,8 @@
 # ffmpeg, which is how macOS is compared with a container. Set REPORT_DIR to keep
 # the two reports (old.jsonl, new.jsonl) for diff-reports.sh.
 #
-# COMPAT_HANG_RUNS (runs per command in the hang test) is passed through.
+# COMPAT_HANG_RUNS (runs per command in the hang test) and COMPAT_RUN (a -run
+# pattern, to run only some tests) are passed through.
 #
 # The suite is compiled once for linux/ARCH (default: this machine's) and copied
 # into throwaway containers, so the images need only ffmpeg/ffprobe, which the
@@ -35,11 +36,11 @@ fi
 run() { # image label
   local image=$1 label=$2 name="ffmpeg-compat-$$-$2"
   if [ "$image" = local ]; then
-    (cd "$work" && COMPAT_REPORT="$work/$label.jsonl" ./local.test -test.v -test.count=1 >"$work/$label.log" 2>&1; echo $? >"$work/$label.status") || true
+    (cd "$work" && COMPAT_REPORT="$work/$label.jsonl" ./local.test -test.v -test.count=1 -test.timeout 120m ${COMPAT_RUN:+-test.run "$COMPAT_RUN"} >"$work/$label.log" 2>&1; echo $? >"$work/$label.status") || true
     return
   fi
-  docker create --platform "linux/$arch" --name "$name" -e COMPAT_HANG_RUNS="${COMPAT_HANG_RUNS:-}" --entrypoint /bin/sh "$image" \
-    -c 'cd /tmp && COMPAT_REPORT=/tmp/report.jsonl ./compat.test -test.v -test.count=1 > /tmp/test.log 2>&1; echo $? > /tmp/status' >/dev/null
+  docker create --platform "linux/$arch" --name "$name" -e COMPAT_HANG_RUNS="${COMPAT_HANG_RUNS:-}" -e COMPAT_RUN="${COMPAT_RUN:-}" --entrypoint /bin/sh "$image" \
+    -c 'cd /tmp && COMPAT_REPORT=/tmp/report.jsonl ./compat.test -test.v -test.count=1 -test.timeout 120m ${COMPAT_RUN:+-test.run "$COMPAT_RUN"} > /tmp/test.log 2>&1; echo $? > /tmp/status' >/dev/null
   docker cp "$work/compat.test" "$name:/tmp/compat.test"
   docker start -a "$name" >/dev/null || true
   docker cp "$name:/tmp/report.jsonl" "$work/$label.jsonl" 2>/dev/null || : >"$work/$label.jsonl"
