@@ -90,6 +90,19 @@ tasks:
       - go vet ./...
       - go test ./...
 
+  compat:
+    desc: 'Run the ffmpeg compatibility suite against this machine''s ffmpeg (report: COMPAT_REPORT=file)'
+    cmds:
+      - go test ./internal/ffmpegcompat -count=1 -v
+
+  compat:images:
+    desc: 'Compare the ffmpeg in two images: task compat:images OLD=ghcr.io/...:0.1.5 NEW=ghcr.io/...:0.1.6 [ARCH=arm64]'
+    preconditions:
+      - sh: test -n "{{.OLD}}" -a -n "{{.NEW}}"
+        msg: 'give OLD=<image> and NEW=<image>'
+    cmds:
+      - scripts/ffmpeg-compat/compare.sh {{.OLD}} {{.NEW}} {{.ARCH}}
+
   # ----------------------------------------------------------- macOS app
   # Packages the server as a menu-bar app in a DMG. Full rationale and the
   # signing phases: packaging/macos/README.md.
