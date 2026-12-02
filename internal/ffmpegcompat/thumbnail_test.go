@@ -76,7 +76,11 @@ var shapes = []shape{
 const cardSecs = 4
 
 // synth writes the shape into dir and returns its file name.
-func (s shape) synth(dir string) (string, error) {
+func (s shape) synth(dir string) (string, error) { return s.synthWith(dir, cardSecs) }
+
+// synthWith is synth for a given length and extra encoder arguments (a GOP size
+// or forced keyframes), which go after the shape's own.
+func (s shape) synthWith(dir string, secs int, extra ...string) (string, error) {
 	name := s.name + s.ext
 	path := filepath.Join(dir, name)
 	vf := "drawbox=x=0:y=0:w=iw/3:h=ih/3:color=red:t=fill"
@@ -87,10 +91,11 @@ func (s shape) synth(dir string) (string, error) {
 	if s.rotate != 0 {
 		out = filepath.Join(dir, ".pre-"+name)
 	}
-	args := []string{"-v", "error", "-y", "-f", "lavfi", "-i", "smptebars=size=" + s.size + ":rate=25:duration=" + strconv.Itoa(cardSecs),
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=" + strconv.Itoa(cardSecs), "-vf", vf}
+	args := []string{"-v", "error", "-y", "-f", "lavfi", "-i", "smptebars=size=" + s.size + ":rate=25:duration=" + strconv.Itoa(secs),
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=" + strconv.Itoa(secs), "-vf", vf}
 	args = append(args, s.vargs...)
-	args = append(args, "-c:a", "aac", "-t", strconv.Itoa(cardSecs), out)
+	args = append(args, extra...)
+	args = append(args, "-c:a", "aac", "-t", strconv.Itoa(secs), out)
 	if o, err := ffmpeg(args...); err != nil {
 		return "", fmt.Errorf("%v: %s", err, o)
 	}

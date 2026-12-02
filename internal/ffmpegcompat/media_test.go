@@ -3,6 +3,7 @@ package ffmpegcompat
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -118,13 +119,30 @@ func rawFrames(path string, from, dur float64, onTimeline bool) ([][]byte, error
 }
 
 func frameSize(path string) (w, h int, err error) {
-	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-		"-of", "csv=p=0", path).Output()
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation",
+		"-of", "json", path).Output()
 	if err != nil {
 		return 0, 0, err
 	}
-	_, err = fmt.Sscanf(strings.TrimSpace(string(out)), "%d,%d", &w, &h)
-	return w, h, err
+	var j struct {
+		Streams []struct {
+			Width, Height int
+			SideData      []struct{ Rotation float64 } `json:"side_data_list"`
+		}
+	}
+	if err := json.Unmarshal(out, &j); err != nil || len(j.Streams) == 0 {
+		return 0, 0, fmt.Errorf("no video stream in %s: %v", path, err)
+	}
+	st := j.Streams[0]
+	w, h = st.Width, st.Height
+	// A decode applies the display rotation, so the frames it returns are the
+	// rotated size, not the coded one.
+	for _, sd := range st.SideData {
+		if r := int(math.Abs(sd.Rotation)) % 180; r == 90 {
+			w, h = h, w
+		}
+	}
+	return w, h, nil
 }
 
 // psnrStats compares got's frames, in order, with want's frames from start for

@@ -1,0 +1,398 @@
+package ffmpegcompat
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/tidecomb/tidecomb-server/internal/config"
+	"github.com/tidecomb/tidecomb-server/internal/encodeprofile"
+	"github.com/tidecomb/tidecomb-server/internal/hls"
+	"github.com/tidecomb/tidecomb-server/internal/mtest"
+	"github.com/tidecomb/tidecomb-server/internal/scan"
+	"github.com/tidecomb/tidecomb-server/internal/smartcut"
+)
+
+// The thumbnail shapes (rotation, anamorphic, variable frame rate, interlaced,
+// HDR, 4K, odd and tiny sizes) are the ways a real file differs from a plain
+// 16:9 clip. Here the same files go through the commands that rewrite video:
+// Encode, HLS and smart cut. Each result is judged the way a viewer would: it
+// decodes, it is the same picture the same way up, in the same shape, with the
+// colour it was tagged with.
+
+// shapesExcept is the shapes minus the named ones (the ones a test already covers).
+func shapesExcept(names ...string) []shape {
+	var out []shape
+	for _, s := range shapes {
+		skip := false
+		for _, n := range names {
+			skip = skip || n == s.name
+		}
+		if !skip {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// shapeGaps are the known gaps, keyed "test shape" or "test shape cut". A gap is
+// expected to show up: the case fails when it does not, so a fix is not silent.
+var shapeGaps = func() map[string]string {
+	g := map[string]string{}
+	const hlsRot = "HLS copies the video into MPEG-TS, which has no display rotation, so a rotated h264 file (a phone held upright) is sent sideways or upside down"
+	const cutRot = "a smart cut re-encodes the head and tail upright but copies the middle without its display rotation, so a rotated video changes orientation partway through the cut"
+	const cutFrame = "a start less than one frame before a keyframe leaves an empty head segment and the cut is refused with an ffmpeg message (the window is 80 to 120 ms at 12.5 and 8 frames a second)"
+	for _, r := range []string{"rotated-90", "rotated-180", "rotated-270"} {
+		for _, n := range []int{0, 1, 5} {
+			g[fmt.Sprintf("shapes-hls %s segment %d", r, n)] = hlsRot
+		}
+		for _, c := range cuts {
+			g[fmt.Sprintf("shapes-smartcut %s %g-%g", r, c.Start, c.End)] = cutRot
+		}
+	}
+	g["shapes-smartcut vfr 3-8"] = cutFrame
+	g["shapes-smartcut interlaced 3-8"] = cutFrame
+	return g
+}()
+
+// judge reports problems for key. A known gap is logged; a gap that no longer
+// happens, or a problem with no gap, fails.
+func judge(t *testing.T, key string, problems []string) {
+	t.Helper()
+	gap, pinned := shapeGaps[key]
+	switch {
+	case len(problems) == 0 && pinned:
+		t.Errorf("%s is pinned as a known gap (%s) but is fine: unpin it", key, gap)
+	case len(problems) > 0 && pinned:
+		t.Logf("known gap (%s): %s", gap, strings.Join(problems, "; "))
+	default:
+		for _, p := range problems {
+			t.Errorf("%s: %s", key, p)
+		}
+	}
+}
+
+// sarOf is the sample aspect ratio the stream carries, 1 when none.
+func sarOf(path string) float64 {
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=sample_aspect_ratio", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		return 1
+	}
+	var n, d float64
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%f:%f", &n, &d); err != nil || n == 0 || d == 0 {
+		return 1
+	}
+	return n / d
+}
+
+// rotationOf is the display rotation a stream carries, in degrees, 0 when none.
+func rotationOf(path string) int {
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream_side_data=rotation", "-of", "json", path).Output()
+	if err != nil {
+		return 0
+	}
+	var j struct {
+		Streams []struct {
+			SideData []struct{ Rotation float64 } `json:"side_data_list"`
+		}
+	}
+	if json.Unmarshal(out, &j) != nil || len(j.Streams) == 0 || len(j.Streams[0].SideData) == 0 {
+		return 0
+	}
+	return int(j.Streams[0].SideData[0].Rotation)
+}
+
+// colourOf is primaries, transfer and matrix as tagged.
+func colourOf(path string) [3]string {
+	var c [3]string
+	for i, f := range []string{"color_primaries", "color_transfer", "color_space"} {
+		c[i] = probeField(path, "v:0", f)
+	}
+	return c
+}
+
+func untagged(v string) bool { return v == "" || v == "unknown" || v == "unspecified" || v == "N/A" }
+
+// colourProblems: every colour tag the source had must still be there.
+func colourProblems(out, src string) []string {
+	var p []string
+	o, s := colourOf(out), colourOf(src)
+	for i, n := range []string{"primaries", "transfer", "matrix"} {
+		if !untagged(s[i]) && o[i] != s[i] {
+			p = append(p, fmt.Sprintf("colour %s was %s and is now %q: the picture will look wrong in a player", n, s[i], o[i]))
+		}
+	}
+	return p
+}
+
+// shownFrame decodes the frame at t as a player shows it (rotation applied):
+// its size and raw 4:2:0 pixels.
+func shownFrame(dir, path string, t float64) (w, h int, px []byte, err error) {
+	png := filepath.Join(dir, fmt.Sprintf(".frame-%d.png", int(t*1000)+1))
+	defer os.Remove(png)
+	args := []string{"-v", "error", "-y"}
+	if t >= 0 {
+		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 3, 64))
+	}
+	if o, e := ffmpeg(append(args, "-i", path, "-frames:v", "1", "-update", "1", png)...); e != nil {
+		return 0, 0, nil, fmt.Errorf("%v: %s", e, o)
+	}
+	return rawJPEG(dir, mustRead(png))
+}
+
+func mustRead(p string) []byte { b, _ := os.ReadFile(p); return b }
+
+// shapeProblems judges out's picture at outT against the source's at srcT: not
+// blank, the same corner red (so the same way up), the same shape as shown
+// (coded size times sample aspect, rotation applied), no larger than the limit
+// (0: none) and, unless the shape is loose, the same pixels.
+func shapeProblems(dir, out string, outT float64, src string, srcT float64, s shape, maxW, maxH int) []string {
+	ow, oh, opx, err := shownFrame(dir, out, outT)
+	if err != nil {
+		return []string{"cannot decode the result: " + err.Error()}
+	}
+	sw, sh, spx, err := shownFrame(dir, src, srcT)
+	if err != nil {
+		return []string{"cannot decode the source: " + err.Error()}
+	}
+	var p []string
+	if blank(opx) {
+		return []string{"the picture is blank"}
+	}
+	if got, want := redCorner(opx, ow, oh), redCorner(spx, sw, sh); got != want {
+		p = append(p, fmt.Sprintf("the red box is %s, the source's is %s: the picture is the wrong way up", got, want))
+	}
+	oa, sa := float64(ow)/float64(oh)*sarOf(out), float64(sw)/float64(sh)*sarOf(src)
+	if math.Abs(oa/sa-1) > 0.03 {
+		p = append(p, fmt.Sprintf("shown %dx%d (sar %.2f) is %.3f wide for its height, the source's %dx%d (sar %.2f) is %.3f", ow, oh, sarOf(out), oa, sw, sh, sarOf(src), sa))
+	}
+	if maxW > 0 && (ow > maxW || oh > maxH) {
+		p = append(p, fmt.Sprintf("%dx%d is over the %dx%d limit", ow, oh, maxW, maxH))
+	}
+	if !s.loose {
+		if ref, err := referenceFrame(src, srcT, ow, oh); err == nil {
+			if ps := framePSNR(opx, ref); ps < 20 {
+				p = append(p, fmt.Sprintf("the picture is %.1f dB from the source's", ps))
+			}
+		}
+	}
+	return p
+}
+
+// recordShape adds what a comparison across machines should see.
+func recordShape(rec map[string]any, out string) {
+	w, h, _ := frameSize(out)
+	rec["width"], rec["height"] = w, h
+	rec["sar"] = math.Round(sarOf(out)*100) / 100
+	rec["rotation"] = rotationOf(out)
+	rec["pix_fmt"] = probeField(out, "v:0", "pix_fmt")
+	c := colourOf(out)
+	rec["colour"] = strings.Join(c[:], "/")
+}
+
+// ---------------------------------------------------------------- Encode
+
+func TestShapesEncode(t *testing.T) {
+	requireFFmpeg(t)
+	for _, s := range shapesExcept("mp4-h264", "mp4-hevc", "mp4-h264-10bit", "mp4-h264-422", "mov-h264", "avi-mpeg4", "mkv-h264") {
+		for _, p := range encodeProfiles {
+			s, p := s, p
+			t.Run(s.name+"/"+p.Name, func(t *testing.T) {
+				t.Parallel()
+				encodeShapeCase(t, s, p)
+			})
+		}
+	}
+}
+
+func encodeShapeCase(t *testing.T, s shape, p encodeprofile.Profile) {
+	if !hasEncoder(map[string]string{"h265": "libx265", "h264": "libx264"}[p.Name]) {
+		t.Skip("encoder missing")
+	}
+	ctx := context.Background()
+	store := mtest.Store(t)
+	lib := config.Library{ID: "videos", Name: "videos", Path: t.TempDir(), Type: config.MediaTypeVideo}
+	if err := store.CreateLibrary(ctx, &lib); err != nil {
+		t.Fatal(err)
+	}
+	name, err := s.synth(lib.Path)
+	if err != nil {
+		t.Skipf("could not make %s: %v", s.name, err)
+	}
+	if _, err := scan.Scan(ctx, store, lib); err != nil {
+		t.Fatal(err)
+	}
+	files, err := store.SearchFiles(ctx, "", nil, "", 0, 0)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("index: %v, %d files", err, len(files))
+	}
+	_ = name
+	out, err := scan.ApplyProfileFile(ctx, store, lib, files[0].ID, p, false, "", scan.ApplyProfileOptions{})
+	key := "shapes-encode " + s.name + " " + p.Name
+	rec := map[string]any{"kind": "shapes-encode", "source": s.name, "profile": p.Name}
+	if err != nil || out.Status != "applied" {
+		rec["outcome"] = "not applied"
+		record(key, rec)
+		judge(t, key, []string{fmt.Sprintf("not applied: %v %s %s", err, out.Status, out.Reason)})
+		return
+	}
+	rec["outcome"] = "applied"
+	dst, orig := out.OutputAbs, out.OriginalAbs
+	recordShape(rec, dst)
+	var problems []string
+	if w, derr := decodeWarnings(dst); w != "" || derr != nil {
+		problems = append(problems, fmt.Sprintf("does not decode cleanly: %v %s", derr, w))
+	}
+	if c, _ := streamCounts(dst); c["video"] != 1 || c["audio"] != 1 {
+		problems = append(problems, fmt.Sprintf("streams %v", c))
+	}
+	if d := math.Abs(duration(dst) - duration(orig)); d > 0.2 {
+		problems = append(problems, fmt.Sprintf("duration differs by %.2fs", d))
+	}
+	// A variable-frame-rate source is made constant by -fps_mode cfr, so it has
+	// more frames afterwards by design; the timeline is what must hold.
+	if s.name != "vfr" {
+		if d := frameCount(t, dst) - frameCount(t, orig); d < -1 || d > 1 {
+			problems = append(problems, fmt.Sprintf("%d frames from %d", frameCount(t, dst), frameCount(t, orig)))
+		}
+	}
+	problems = append(problems, shapeProblems(t.TempDir(), dst, 1.0, orig, 1.0, s, 0, 0)...)
+	problems = append(problems, colourProblems(dst, orig)...)
+	rec["ok"] = len(problems) == 0
+	record(key, rec)
+	judge(t, key, problems)
+}
+
+// ---------------------------------------------------------------- HLS
+
+func TestShapesHLS(t *testing.T) {
+	requireFFmpeg(t)
+	for _, s := range shapesExcept("mp4-h264-10bit", "avi-mpeg4") {
+		s := s
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			gop := "50"
+			extra := []string{"-g", gop}
+			if s.name == "vfr" {
+				// A third of the frames: a frame count cannot say where a 4 s segment starts.
+				extra = []string{"-force_key_frames", "expr:gte(t,n_forced*2)"}
+			}
+			name, err := s.synthWith(dir, 26, extra...)
+			if err != nil {
+				t.Skipf("could not make %s: %v", s.name, err)
+			}
+			src := filepath.Join(dir, name)
+			vc, ac := probeField(src, "v:0", "codec_name"), probeField(src, "a:0", "codec_name")
+			plan := hls.PlanFor(vc, ac)
+			sess, err := hls.New(contextBG(), hls.Options{Src: src, Dir: filepath.Join(dir, "session"), Duration: duration(src), Plan: plan})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sess.Close()
+			for _, n := range []int{0, 1, 5} {
+				key := fmt.Sprintf("shapes-hls %s segment %d", s.name, n)
+				rec := map[string]any{"kind": "shapes-hls", "source": s.name, "segment": n, "plan": fmt.Sprintf("video=%s audio=%s", plan.Video, plan.Audio)}
+				path, err := sess.Segment(contextBG(), n)
+				if err != nil {
+					rec["outcome"] = "error"
+					record(key, rec)
+					judge(t, key, []string{err.Error()})
+					continue
+				}
+				recordShape(rec, path)
+				var problems []string
+				if w, derr := decodeWarnings(path); w != "" || derr != nil {
+					problems = append(problems, fmt.Sprintf("does not decode cleanly: %v %s", derr, w))
+				}
+				if probeField(path, "a:0", "codec_name") == "" {
+					problems = append(problems, "no audio")
+				}
+				start := float64(n) * hls.SegmentDuration
+				if first := firstPTS(t, path); math.Abs(first-start) > 0.5 {
+					problems = append(problems, fmt.Sprintf("starts at %.2fs, want %.2fs", first, start))
+				}
+				limitW, limitH := 0, 0
+				if plan.Video == hls.Encode { // a copy cannot be scaled
+					limitW, limitH = 1920, 1080
+				}
+				problems = append(problems, shapeProblems(t.TempDir(), path, -1, src, start+0.5, s, limitW, limitH)...)
+				problems = append(problems, colourProblems(path, src)...)
+				rec["ok"] = len(problems) == 0
+				record(key, rec)
+				judge(t, key, problems)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------- smart cut
+
+func TestShapesSmartCut(t *testing.T) {
+	requireFFmpeg(t)
+	for _, s := range shapesExcept("avi-mpeg4", "mkv-h264") { // smart cut takes MP4-family files only
+		s := s
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			name, err := s.synthWith(dir, clipSecs, "-force_key_frames", keyframes)
+			if err != nil {
+				t.Skipf("could not make %s: %v", s.name, err)
+			}
+			src := filepath.Join(dir, name)
+			if w, _ := decodeWarnings(src); w != "" {
+				t.Fatalf("the source does not decode cleanly: %s", w)
+			}
+			for _, r := range cuts {
+				key := fmt.Sprintf("shapes-smartcut %s %g-%g", s.name, r.Start, r.End)
+				rec := map[string]any{"kind": "shapes-smartcut", "source": s.name, "from": r.Start, "to": r.End}
+				dst := filepath.Join(dir, fmt.Sprintf("cut-%g-%g.mp4", r.Start, r.End))
+				_, err := smartcut.Write(contextBG(), src, dst, r, profile, nil, smartcut.WriteOptions{})
+				if err != nil {
+					rec["outcome"] = "refused"
+					rec["reason"] = refusalKind(err)
+					record(key, rec)
+					judge(t, key, []string{"refused: " + err.Error()})
+					continue
+				}
+				rec["outcome"] = "cut"
+				recordShape(rec, dst)
+				var problems []string
+				if w, derr := decodeWarnings(dst); w != "" || derr != nil {
+					problems = append(problems, fmt.Sprintf("does not decode cleanly: %v %s", derr, w))
+				}
+				if d := math.Abs(duration(dst) - (r.End - r.Start)); d > 0.2 {
+					problems = append(problems, fmt.Sprintf("is %.2fs long, want %.2fs", duration(dst), r.End-r.Start))
+				}
+				{
+					// The source's own frame rate: vfr and interlaced shapes have fewer frames a second.
+					srcFPS := float64(frameCount(t, src)) / duration(src)
+					want := int(math.Round((r.End - r.Start) * srcFPS))
+					if got := frameCount(t, dst); got-want < -2 || got-want > 2 {
+						problems = append(problems, fmt.Sprintf("%d frames, want %d", got, want))
+					}
+				}
+				// Start, middle and end: a copied middle and re-encoded edges are different
+				// code paths and can disagree about which way up the picture is.
+				length := r.End - r.Start
+				for _, at := range []float64{0.5, length / 2, length - 0.5} {
+					for _, pr := range shapeProblems(t.TempDir(), dst, at, src, r.Start+at, s, 0, 0) {
+						problems = append(problems, fmt.Sprintf("at %.1fs into the cut: %s", at, pr))
+					}
+				}
+				problems = append(problems, colourProblems(dst, src)...)
+				rec["ok"] = len(problems) == 0
+				record(key, rec)
+				judge(t, key, problems)
+				os.Remove(dst)
+			}
+		})
+	}
+}
