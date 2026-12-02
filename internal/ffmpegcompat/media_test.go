@@ -71,14 +71,48 @@ func frameHashes(path string, from, to float64) ([]string, error) {
 }
 
 // decodeWarnings decodes path's video and returns everything ffmpeg said at
-// warning level. A clean synthetic file says nothing.
+// warning level, except the one informational line below. A clean synthetic
+// file says nothing.
 func decodeWarnings(path string) (string, error) {
 	var buf bytes.Buffer
 	cmd := exec.Command("ffmpeg", "-nostdin", "-v", "warning", "-i", path, "-an", "-f", "null", "-")
 	cmd.Stderr = &buf
 	cmd.Stdout = &buf
 	err := cmd.Run()
-	return strings.TrimSpace(buf.String()), err
+	return withoutBenign(buf.String()), err
+}
+
+// benignWarning matches the line ffmpeg 9 prints for any QuickTime file whose
+// video stream carries a vendor_id tag, such as every .mov ffmpeg itself writes
+// (tag FFMP): "Discarding stream metadata 'vendor_id' because the stream is
+// being re-encoded." The decode that prints it exits 0 and decodes every frame,
+// and nothing in the server reads this line. ffmpeg 8.1 did not print it.
+// Only this exact line is ignored, so any other warning still fails a check.
+var benignWarning = regexp.MustCompile(`^\[vost#\d+:\d+/wrapped_avframe @ 0x[0-9a-f]+\] Discarding stream metadata 'vendor_id' because the stream is being re-encoded\. Use '-keep_metadata vendor_id' to keep it\.$`)
+
+func withoutBenign(output string) string {
+	var kept []string
+	for _, line := range strings.Split(output, "\n") {
+		if !benignWarning.MatchString(strings.TrimSpace(line)) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+func TestWithoutBenign(t *testing.T) {
+	benign := "[vost#0:0/wrapped_avframe @ 0x7a3cca8300] Discarding stream metadata 'vendor_id' because the stream is being re-encoded. Use '-keep_metadata vendor_id' to keep it."
+	real := "[h264 @ 0x1234] error while decoding MB 3 4, bytestream -5"
+	for name, c := range map[string]struct{ in, want string }{
+		"only the benign line":          {benign + "\n", ""},
+		"a real warning is kept":        {real + "\n", real},
+		"a real warning beside it":      {benign + "\n" + real + "\n", real},
+		"another discarded tag is kept": {strings.Replace(benign, "vendor_id", "encoder", 2), strings.Replace(benign, "vendor_id", "encoder", 2)},
+	} {
+		if got := withoutBenign(c.in); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
 }
 
 var psnrLine = regexp.MustCompile(`psnr_avg:(\S+)`)
