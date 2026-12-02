@@ -287,6 +287,18 @@ def main(argv):
             got = check(copy(), extracted, cache, pins_file)
             results.report(f"fails on {name}", got.returncode != 0 and expected in got.stderr, got.stderr or "passed")
 
+        print("== ffmpeg compatibility check")
+        # A bundled ffmpeg that starts but does nothing must fail the build. The first
+        # test to run an ffmpeg command fails, so this takes seconds, not a minute.
+        broken = copy()
+        stub = broken / "Contents/Helpers/ffmpeg"
+        stub.unlink()
+        stub.write_text('#!/bin/sh\n[ "$1" = "-version" ] && echo "ffmpeg version 0.0 stub" && exit 0\nexit 1\n')
+        stub.chmod(0o755)
+        out = run(str(HERE / "compat-check.sh"), str(broken))
+        results.report("compat-check fails on an ffmpeg that does nothing",
+                       out.returncode != 0 and "FAIL" in out.stderr, out.stderr or "passed")
+
         print("== downloads and source links")
         (work / "links").mkdir()
         download_cases(results, work / "links")

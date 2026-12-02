@@ -129,14 +129,21 @@ tasks:
       - ./.data/envfile-tests
 
   macos:verify:
-    desc: Check a built Tidecomb Server.app (its tools run; contents, licenses and source list are complete)
+    desc: Check a built Tidecomb Server.app (its tools run and do what the server asks; contents, licenses and source list are complete)
     platforms: [darwin]
     cmds:
       - ./packaging/macos/verify-bundle.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
+      - ./packaging/macos/compat-check.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
       # Needs the unpacked pins that the build leaves in dist/macos/pins.
       - >-
         python3 -I packaging/macos/check_bundle.py
         '{{.APP | default "dist/macos/Tidecomb Server.app"}}' dist/macos/pins .cache/macos-pins
+
+  macos:compat:
+    desc: 'Run only the ffmpeg compatibility suite against the built app (about 70 s; COMPAT_HANG_RUNS=n for a longer hang test)'
+    platforms: [darwin]
+    cmds:
+      - ./packaging/macos/compat-check.sh '{{.APP | default "dist/macos/Tidecomb Server.app"}}'
 
   macos:test:release:
     desc: Show the signing, notary and publish checks refusing bad input (publishes nothing, sends nothing)

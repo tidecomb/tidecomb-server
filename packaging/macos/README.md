@@ -19,6 +19,7 @@ packaging/macos/
   release.py              the release: build (publishes nothing), then publish (draft)
   check_bundle.py         checks what the built app holds
   verify-bundle.sh        checks that the bundled tools run
+  compat-check.sh         runs internal/ffmpegcompat against the bundled ffmpeg (about 70 s)
   test_gates.py           shows check_bundle, pins and sources failing on bad input
   test_release.py         shows the signing, notary and publish checks refusing bad input
   Info.plist              LSUIElement menu-bar app metadata (__*_VERSION__ substituted)
@@ -35,6 +36,14 @@ SHA-256: Homebrew's macOS 26 bottles (fetched from ghcr.io by digest), kid3's di
 cached in `.cache/macos-pins/`, named by checksum and verified on each use. Homebrew may stop serving old bottles; the
 cache is then the only copy this project holds.
 
+**The ffmpeg compatibility suite** (`task macos:compat`, also a step of `task macos:verify` and of the release
+build) runs `internal/ffmpegcompat` with the app's `Helpers` first on `PATH` and only `/usr/bin` and the Go toolchain
+after it, on generated media: smart cut, Encode, HLS, thumbnails, photos, chapters, subtitles, waveform and capped
+audio. It fails the build on any failing case, on a suite that ran against another ffmpeg than the bundled one, and on
+fewer than 150 recorded cases (a run that mostly skipped). The per-case report is kept in
+`dist/macos/compat-report.jsonl`; to compare a new pin with the old one, keep the old report and run
+`scripts/ffmpeg-compat/diff-reports.sh old.jsonl new.jsonl`. Run it after **every** ffmpeg, x264 or x265 change.
+
 **Changing a version** is a deliberate edit, and nothing yet reports that a newer one exists:
 
 1. Pick the version and its `arm64_tahoe` (or `all`) bottle digest from
@@ -42,7 +51,7 @@ cache is then the only copy this project holds.
 2. Update `version`, `sha256`, `license_files` and, for a copyleft component, `sources` (the recipe inside the new
    bottle names the source URL and checksum). czkawka's version and source digest also appear in the `Dockerfile`.
    After a kid3 change, take TagLib's, utfcpp's and Qt's versions again from kid3's `build.sh` and the app.
-3. `task macos:dmg`, `task macos:test:gates`, then the functional tests below on a signed build.
+3. `task macos:dmg` (which runs the compatibility suite), `task macos:test:gates`, then the functional tests below on a signed build.
 
 ## Release
 
@@ -59,8 +68,8 @@ published), a Developer ID Application certificate in the keychain and, to notar
 app-specific password. No identity, team id or credential belongs in the repository. `--keep-sources <dir>` keeps a
 private copy of the verified source downloads, to fall back on if a link dies.
 
-Order, stopping at the first failure: preflight, dashboard from the lock file, build and sign, tool check, content
-check, signature check, every source link; then, with `--submit-to-apple`, notarize and staple the app, make and sign
+Order, stopping at the first failure: preflight, dashboard from the lock file, build and sign, tool check, ffmpeg
+compatibility suite, content check, signature check, every source link; then, with `--submit-to-apple`, notarize and staple the app, make and sign
 the disk image, notarize and staple it, and check it as Gatekeeper would. `publish` never rebuilds.
 
 **Before publishing**, on the signed app, with a separate `--data-dir` and `--db-path` and generated media: scan,
