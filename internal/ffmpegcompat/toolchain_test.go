@@ -1,6 +1,7 @@
 package ffmpegcompat
 
 import (
+	"github.com/tidecomb/tidecomb-server/internal/photoconvert"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -60,6 +61,14 @@ func TestToolchain(t *testing.T) {
 	if _, err := exec.LookPath("kid3-cli"); err == nil {
 		info["kid3_cli"] = true
 	}
+	// The photo tools, which differ by platform: sips on a Mac, vips in the image.
+	for _, tool := range []string{"exiftool", "vips", "sips", "heif-enc", "heif-convert", "heif-thumbnailer", "dcraw_emu", "czkawka_cli"} {
+		_, err := exec.LookPath(tool)
+		info["tool_"+tool] = err == nil
+	}
+	info["photo_backend"] = photoconvert.BackendName()
+	info["photo_writes_heic"] = photoconvert.Supports(photoconvert.HEIC)
+	info["photo_writes_jpeg"] = photoconvert.Supports(photoconvert.JPEG)
 	record("0 toolchain", info)
 	t.Logf("%v", info)
 }
