@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -31,9 +32,39 @@ func requireFFmpeg(t *testing.T) {
 	}
 }
 
+// toolTimeout bounds every ffmpeg the suite runs to make or read a fixture.
+// Any one of them takes well under a second on a healthy build; without a bound
+// a rare ffmpeg hang stalls the whole test binary until go test's own limit
+// (20 minutes in the image build) and says nothing about which command it was.
+var toolTimeout = 2 * time.Minute
+
+// runTool runs name with args under toolTimeout and returns its output (stdout
+// and stderr together when combined, stdout alone otherwise). When the bound is
+// reached the process is killed and the error names the full command line and
+// whatever the tool had printed, so a hang shows the shape that hangs.
+func runTool(combined bool, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 2 * time.Second
+	var out, errBuf bytes.Buffer
+	cmd.Stdout = &out
+	if combined {
+		cmd.Stderr = &out
+	} else {
+		cmd.Stderr = &errBuf
+	}
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return out.Bytes(), fmt.Errorf("%s did not finish within %v and was killed: %s %s\noutput so far: %s%s",
+			name, toolTimeout, name, strings.Join(args, " "), out.String(), errBuf.String())
+	}
+	return out.Bytes(), err
+}
+
 // ffmpeg runs ffmpeg and returns its combined output.
 func ffmpeg(args ...string) (string, error) {
-	out, err := exec.Command("ffmpeg", append([]string{"-nostdin", "-hide_banner"}, args...)...).CombinedOutput()
+	out, err := runTool(true, "ffmpeg", append([]string{"-nostdin", "-hide_banner"}, args...)...)
 	return string(out), err
 }
 
@@ -55,7 +86,7 @@ func frameHashes(path string, from, to float64) ([]string, error) {
 		args = append(args, "-ss", strconv.FormatFloat(from, 'f', -1, 64), "-to", strconv.FormatFloat(to, 'f', -1, 64))
 	}
 	args = append(args, "-an", "-c:v", "rawvideo", "-f", "framemd5", "-")
-	out, err := exec.Command("ffmpeg", append([]string{"-nostdin"}, args...)...).Output()
+	out, err := runTool(false, "ffmpeg", append([]string{"-nostdin"}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("decoding %s: %w", filepath.Base(path), err)
 	}
@@ -74,12 +105,8 @@ func frameHashes(path string, from, to float64) ([]string, error) {
 // warning level, except the one informational line below. A clean synthetic
 // file says nothing.
 func decodeWarnings(path string) (string, error) {
-	var buf bytes.Buffer
-	cmd := exec.Command("ffmpeg", "-nostdin", "-v", "warning", "-i", path, "-an", "-f", "null", "-")
-	cmd.Stderr = &buf
-	cmd.Stdout = &buf
-	err := cmd.Run()
-	return withoutBenign(buf.String()), err
+	out, err := runTool(true, "ffmpeg", "-nostdin", "-v", "warning", "-i", path, "-an", "-f", "null", "-")
+	return withoutBenign(string(out)), err
 }
 
 // benignWarning matches the line ffmpeg 9 prints for any QuickTime file whose
@@ -139,7 +166,7 @@ func rawFrames(path string, from, dur float64, onTimeline bool) ([][]byte, error
 	args = append(args, mode...)
 	args = append(args,
 		"-pix_fmt", "yuv420p", "-s", fmt.Sprintf("%dx%d", w, h), "-f", "rawvideo", "-")
-	out, err := exec.Command("ffmpeg", args...).Output()
+	out, err := runTool(false, "ffmpeg", args...)
 	if err != nil {
 		return nil, fmt.Errorf("decoding %s: %w", filepath.Base(path), err)
 	}
