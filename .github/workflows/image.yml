@@ -30,6 +30,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the build of the older one, which the
+# path filter would otherwise re-run on every push to a PR that touches the
+# image. A manual publish gets its own group and is never cancelled.
+concurrency:
+  group: image-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   IMAGE: ghcr.io/tidecomb/tidecomb-server
   PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
