@@ -92,6 +92,11 @@ Order, stopping at the first failure: preflight, dashboard from the lock file, b
 compatibility suite, content check, signature check, every source link; then, with `--submit-to-apple`, notarize and staple the app, make and sign
 the disk image, notarize and staple it, and check it as Gatekeeper would. `publish` never rebuilds.
 
+The draft's notes list the two assets and point to the container image: `docker pull ghcr.io/tidecomb/tidecomb-server:latest` and
+the package page, which lists every version. They do not name this release's version for the image, so the two releases do not
+have to be cut together. **Editing a draft through the API** (`gh api -X PATCH`) resets its tag name to an `untagged-...`
+placeholder (seen 2026-12-02): send `tag_name` and `target_commitish` again, or edit the draft on GitHub.
+
 **Before publishing**, on the signed app, with a separate `--data-dir` and `--db-path` and generated media: scan,
 thumbnail, HEIC view and convert, RAW, rating and title writes (MP4 and MKV), transcription (including the model
 download), similar-media detection, an HEVC encode and an HEVC smart cut. On the draft: download the image in a

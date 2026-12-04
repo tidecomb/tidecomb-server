@@ -15,8 +15,8 @@ dashboard's Settings > Libraries page. A library has:
 | `id` | stable key referenced by the database and CLI; lowercase `[a-z0-9_-]`, starts with a letter/digit, ≤ 40 chars |
 | `name` | display name (defaults to id) |
 | `path` | absolute base path; must exist when the library is *added* (an *edit* may repoint it to a not-yet-mounted path) |
-| `type` | `video`, `photo`, or `audio` (`photos`/`music` accepted as aliases) |
-| `structure` | optional destination-path template used by the organize action and future add/upload (e.g. `{genre}/{rating}/{artist} - {title}`, or `{year}/{month"/"}{filename}` for a date tree that keeps camera filenames) |
+| `type` | `mixed`, `video`, `photo`, or `audio` (`photos`/`music` accepted as aliases). `mixed` indexes every kind of media in the folder and is the dashboard's default for a new library; pick a narrower type to index only one kind |
+| `structure` | optional destination-path template used by the organize action and by uploads (e.g. `{genre}/{rating}/{artist} - {title}`, or `{year}/{month"/"}{filename}` for a date tree that keeps camera filenames). Empty means the library is never reorganized: Organize is unavailable and every upload goes to the inbox. The dashboard offers ready-made layouts for each type, keeps the pattern editable, and shows where a few sample files would land as you change it |
 | `columns` | optional list-view column selection (dashboard-managed; falls back to a per-type default) |
 
 In the dashboard, **Browse…** beside **Path** picks a folder instead of typing
@@ -26,7 +26,16 @@ files are not listed, and a very large folder shows only its first 1000
 subfolders. Typing or pasting the path always works. If the server is not
 allowed to read a folder, the dialog says so; on a Mac, check System Settings >
 Privacy & Security on the server's Mac, where a permission prompt may also
-appear.
+appear. Choosing a folder fills in **Name** (and so the id) with the folder's
+name, unless you have already typed a name of your own.
+
+Creating a library in the dashboard starts its first scan straight away; its
+progress shows in the library's row, as if you had clicked **Scan**.
+
+**Home screen.** Settings > Libraries also sets what **All libraries** shows
+before anyone searches or picks a library: **Newest media** (the default: every
+file you can read, newest capture date first) or **Blank** (just the search
+prompt). It applies to every user of the server.
 
 Add / edit / remove from the CLI:
 
@@ -39,8 +48,11 @@ tidecomb library list                               # id, name, type, mounted/mi
 
 (If `--id` is omitted on `add`, it is derived from `--name`.) The
 dashboard offers the same, plus a per-library **Scan** button and a
-per-library **detail page** (`#/libraries/{id}`) with status and list-column
-configuration, for admin users.
+per-library **page** (`#/libraries/{id}`). For an admin, that page holds
+every setting of the library in one form (general, browsing, scanning and
+maintenance, video), saved together: changed settings are marked, a bar at
+the bottom offers **Save** and **Discard**, and leaving with unsaved changes
+asks first. **Remove library** is in the page's danger zone at the end.
 
 All records store paths *relative* to the library base path, so a
 library can be moved (new drive, container volume mount) by only editing
@@ -379,6 +391,37 @@ but the bytes are still there:
   offered for one.
 
 `tidecomb convert` retires converted originals into the same directory.
+
+## The file's page
+
+A file's page shows a pencil (**Edit metadata**) and three menus next to its title:
+
+- **File**: download, rename, move to a folder, organize, add to a
+  collection, and delete.
+- **Edit**: metadata, chapters, subtitles, thumbnail, and cutting a video.
+- **Tools**: convert, encode, transcribe, check for damage, repair, and
+  copying metadata between the file and the index.
+
+Which items appear depends on the kind of file and on your access to its
+library. On a narrow screen the three menus share one **⋯** button.
+
+### Keyboard shortcuts
+
+Press **?** on a file's page (or click the **ⓘ** at the right of its title row) to list the keys that work for
+that file. They include:
+
+| Key | Does |
+|---|---|
+| Space | Play / pause (video) |
+| ← / → | Back / forward 20 seconds (video); previous / next photo in a slideshow |
+| Shift+← / Shift+→ | Previous / next chapter, or 1 minute when there are none (video) |
+| [ / ] | Previous / next chapter (video) |
+| m | Mute / unmute (video) |
+| c | Subtitles on / off (video with subtitles) |
+| f | Fullscreen on / off |
+| + / − | Zoom in / out (the **Fit** button above the zoom controls returns to the whole picture) |
+| 0–5 | Set the rating (0 clears it) |
+| e | Edit metadata |
 
 ## Repairing files
 

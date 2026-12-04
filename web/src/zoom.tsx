@@ -325,7 +325,7 @@ export function ZoomControls({
   return (
     <div className="photo-zoom">
       {zoomed && (
-        <button className="photo-fit" onClick={onFit} title="Fit (0)" aria-label="Fit">
+        <button className="photo-fit" onClick={onFit} title="Fit" aria-label="Fit">
           <ZoomIcon d="M3 6h7.25a3.5 3.5 0 0 1 0 7H6.5M6.5 2.5 3 6l3.5 3.5" />
         </button>
       )}

@@ -310,6 +310,16 @@ export function AdminPage({
   );
 }
 
+// API_TOKENS_HINT explains an API token wherever one is listed. The API and
+// the code call them device tokens (POST /api/device-tokens); the dashboard
+// says "API tokens" because no app creates one yet, so today they are keys
+// for scripts. When the phone apps' background backup starts minting its
+// own, each named for its phone, "Devices" may be the better name again.
+export const API_TOKENS_HINT =
+  "An upload-only key for a script or, later, the phone apps' background backup. " +
+  "Each works for one library and cannot browse, stream, edit or delete. " +
+  "Revoke one if it is lost.";
+
 // DevicesPanel is the server owner's view of every device credential that
 // can reach their libraries: who it belongs to, which library it may upload
 // into, when it was last heard from, and a way to cut it off.
@@ -318,6 +328,9 @@ export function AdminPage({
 // the question an operator actually has. A device that needs revoking is
 // usually one its owner has lost, and asking each user in turn what is on
 // their phone is not an answer.
+//
+// Shown only once a token exists: with none, the section is a table
+// explaining something nobody has set up.
 function DevicesPanel() {
   const [rows, setRows] = useState<DeviceTokenRow[]>([]);
   const [error, setError] = useState("");
@@ -339,7 +352,7 @@ function DevicesPanel() {
     if (
       !confirm(
         `Revoke "${t.name || t.id}" belonging to ${t.username || "an unknown user"}? ` +
-          `That device stops uploading on its next request.`
+          `It stops working on its next request.`
       )
     )
       return;
@@ -356,20 +369,20 @@ function DevicesPanel() {
   const when = (unix?: number) =>
     unix ? new Date(unix * 1000).toLocaleString() : "never";
 
+  if (rows.length === 0 && !error) return null;
   return (
     <>
-      <h2>Devices</h2>
+      <h2 className="section-gap">
+        API tokens <span className="badge experimental">Experimental</span>
+      </h2>
       <p className="hint">
-        Credentials left on phones and scripts so they can upload in the background.
-        Each one is scoped to a single library and can do nothing but upload into it —
-        it cannot browse, stream, edit or delete, so a lost device cannot be used to read
-        a library or damage one. Revoking takes effect on that device&rsquo;s next request.
+        {API_TOKENS_HINT} Revoking takes effect on the token&rsquo;s next request.
       </p>
       {error && <div className="error">{error}</div>}
       <table className="files users">
         <thead>
           <tr>
-            <th>Device</th>
+            <th>Name</th>
             <th>Owner</th>
             <th>Uploads into</th>
             <th>Last used</th>
@@ -390,13 +403,6 @@ function DevicesPanel() {
               </td>
             </tr>
           ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={6} className="path-dim">
-                No devices. One is created per phone or script from Settings &gt; Account.
-              </td>
-            </tr>
-          )}
         </tbody>
       </table>
     </>

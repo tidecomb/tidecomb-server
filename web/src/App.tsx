@@ -4,6 +4,8 @@ import {
   Collection,
   DeleteResult,
   Library,
+  HOME_SCREEN_EVENT,
+  HomeScreen,
   MediaFile,
   MediaKind,
   PhotoFormat,
@@ -62,7 +64,7 @@ import { VideoCutter } from "./videocut";
 import { SubtitleEditor } from "./subtitles";
 import { FileDetail, loadAutoAdvance } from "./detail";
 import { PopupPlayer, useAudioSession } from "./popup";
-import { LibraryDetail, SettingsPage } from "./settings";
+import { LibraryDetail, SettingsFrame, SettingsPage } from "./settings";
 import { JobDetailPage } from "./jobs";
 import {
   AddToCollectionModal,
@@ -73,6 +75,7 @@ import {
 } from "./collections";
 import { firstItem, playSourceLabel } from "./queue";
 import { useScrollRestore } from "./scrollrestore";
+import { confirmLeave } from "./leaveguard";
 import { applyRange } from "./rangeselect";
 import {
   dupRedirect,
@@ -116,14 +119,29 @@ type Selection = { mode: "ids"; ids: Set<string> } | { mode: "all"; count: numbe
 // back-button steps.
 function useHashRoute(): [string, (h: string) => void, (h: string) => void] {
   const [hash, setHash] = useState(window.location.hash || "#/");
+  // The route actually shown, for putting it back when a leave guard
+  // (leaveguard.ts) refuses a navigation.
+  const shown = useRef(hash);
   useEffect(() => {
-    const onChange = () => setHash(window.location.hash || "#/");
+    const onChange = () => {
+      const next = window.location.hash || "#/";
+      if (next === shown.current) return;
+      if (!confirmLeave()) {
+        // A hash change cannot be cancelled, only undone. replaceState fires
+        // no hashchange, so this does not ask a second time.
+        history.replaceState(null, "", shown.current);
+        return;
+      }
+      shown.current = next;
+      setHash(next);
+    };
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
   const replace = (h: string) => {
     // replaceState fires no hashchange, so the route state is updated here.
     history.replaceState(null, "", h);
+    shown.current = h;
     setHash(h);
   };
   return [hash, (h) => (window.location.hash = h), replace];
@@ -224,6 +242,28 @@ export default function App() {
     }
   }, [session]);
 
+  // homeScreen is the server-wide choice of what the All-libraries home
+  // shows before any search. Undefined until read, during which the home
+  // shows neither results nor the prompt, so neither flashes before the
+  // other. An unreadable setting means the default, newest.
+  const [homeScreen, setHomeScreen] = useState<HomeScreen>();
+  useEffect(() => {
+    if (!session) return;
+    let live = true;
+    api
+      .settings()
+      .then((s) => live && setHomeScreen(s.home_screen ?? "newest"))
+      .catch(() => live && setHomeScreen("newest"));
+    return () => {
+      live = false;
+    };
+  }, [session]);
+  useEffect(() => {
+    const on = (e: Event) => setHomeScreen((e as CustomEvent<HomeScreen>).detail);
+    window.addEventListener(HOME_SCREEN_EVENT, on);
+    return () => window.removeEventListener(HOME_SCREEN_EVENT, on);
+  }, []);
+
   const libTypes = Object.fromEntries(libs.map((l) => [l.id, l.type]));
   const libWritable = Object.fromEntries(libs.map((l) => [l.id, l.writable]));
   // libMounted gates features that need the actual file bytes. Any future
@@ -267,7 +307,13 @@ export default function App() {
   // matches what is shown. A column-header click writes params.sort and
   // overrides this; a stale default (its column no longer displayed) is
   // ignored, falling back to the server's library/path order.
+  //
+  // The home (no scope, no filter) with home_screen "newest" lists every
+  // readable file newest capture date first — what the Apple client's All
+  // Libraries shows — unless the viewer picked a sort.
+  const homeNewest = !hasActiveQuery(params) && homeScreen === "newest";
   const effectiveParams = useMemo<SearchParams>(() => {
+    if (homeNewest && !params.sort) return { ...params, sort: "date", order: "desc" };
     if (params.sort || !currentLib?.default_sort) return params;
     if (!sortableColumns(currentLib.type, currentLib.columns).includes(currentLib.default_sort)) {
       return params;
@@ -277,7 +323,7 @@ export default function App() {
       sort: currentLib.default_sort,
       order: currentLib.default_sort_dir === "desc" ? "desc" : undefined,
     };
-  }, [params, currentLib]);
+  }, [params, currentLib, homeNewest]);
 
   // openSearchColl is the saved search currently open, if any — hoisted
   // above the view-scope block below (it's normally computed alongside
@@ -400,7 +446,7 @@ export default function App() {
 
   useEffect(() => {
     if (!session) return;
-    if (hasActiveQuery(params)) loadPage(effectiveParams, 0, false);
+    if (hasActiveQuery(params) || homeNewest) loadPage(effectiveParams, 0, false);
     else {
       // Clearing the query also supersedes whatever is still in flight.
       reqGen.current++;
@@ -409,7 +455,7 @@ export default function App() {
       setKinds({});
       setError("");
     }
-  }, [session, params, effectiveParams, loadPage]);
+  }, [session, params, effectiveParams, loadPage, homeNewest]);
 
   // Row selection for bulk actions. Cleared on any new query.
   const [selection, setSelection] = useState<Selection>({ mode: "ids", ids: new Set() });
@@ -937,12 +983,14 @@ export default function App() {
       ) : libraryMatch ? (
         <div className="main">
           <div className="content">
-            <LibraryDetail
-              lib={libs.find((l) => l.id === libraryMatch[1])}
-              canManage={session.admin}
-              onChanged={loadLibs}
-              onBack={() => navigate("#/settings/libraries")}
-            />
+            <SettingsFrame session={session} active="libraries">
+              <LibraryDetail
+                lib={libs.find((l) => l.id === libraryMatch[1])}
+                canManage={session.admin}
+                onChanged={loadLibs}
+                onBack={() => navigate("#/settings/libraries")}
+              />
+            </SettingsFrame>
           </div>
         </div>
       ) : collectionSettingsMatch ? (
@@ -1387,7 +1435,7 @@ export default function App() {
                 </div>
                 <Filters
                   params={params}
-                  count={hasActiveQuery(params) ? total : undefined}
+                  count={hasActiveQuery(params) || homeNewest ? total : undefined}
                   hasGeo={hasGeo}
                   libName={currentLib?.name}
                   quick={quick}
@@ -1405,16 +1453,20 @@ export default function App() {
                     onChange={(kind) => updateParams({ ...params, kind })}
                   />
                 )}
-                {!hasActiveQuery(params) ? (
-                  // Home. The filter bar above is already live and already
-                  // scoped to every readable library, so this is a prompt
-                  // rather than a dead end — the placeholder it replaced
-                  // ("select a library") described a UI that could not
-                  // search until you did.
-                  <div className="empty placeholder">
-                    Search across every library, or pick one on the left to
-                    browse it. Filters are scoped to whatever you pick.
-                  </div>
+                {!hasActiveQuery(params) && !homeNewest ? (
+                  // Home with home_screen "blank" (or not yet read, which
+                  // draws nothing so the prompt cannot flash before the
+                  // newest media replace it). The filter bar above is
+                  // already live and already scoped to every readable
+                  // library, so this is a prompt rather than a dead end —
+                  // the placeholder it replaced ("select a library")
+                  // described a UI that could not search until you did.
+                  homeScreen === "blank" && (
+                    <div className="empty placeholder">
+                      Search across every library, or pick one on the left to
+                      browse it. Filters are scoped to whatever you pick.
+                    </div>
+                  )
                 ) : view === "grid" && viewsForType(scopeType).includes("grid") ? (
                   <MediaGrid
                     files={files}

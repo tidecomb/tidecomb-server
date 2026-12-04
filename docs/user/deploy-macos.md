@@ -15,8 +15,8 @@ It needs an Apple Silicon Mac with **macOS 26 or later**.
 
 Open the DMG and drag `Tidecomb Server.app` to `/Applications`. On launch it
 places a photo-stack icon in the menu bar with **Open Dashboard**, **Share on
-Local Network**, **Advanced Settings…** and **Quit**; there is no Dock icon or
-window (it is an `LSUIElement` agent app).
+Local Network**, **Start at Login**, **Advanced Settings…** and **Quit**; there
+is no Dock icon or window (it is an `LSUIElement` agent app).
 
 **On first launch it asks you to create an administrator account.** This is not
 optional: the server refuses to listen on anything but loopback without
@@ -53,6 +53,24 @@ briefly interrupts anything streaming.
 
 Note the app publishes through Apple's Bonjour rather than the server's own
 responder, and therefore always starts `tidecomb serve` with `--announce=false`.
+
+### Starting automatically
+
+On first launch, once the server is up, the app asks once whether to **start
+when you log in**. Your answer can be changed any time with the **Start at
+Login** menu item, or under System Settings > General > Login Items, where the
+app appears by name. It is never turned on without asking.
+
+This starts the server at **login, not at boot**: after a restart nothing runs
+until someone logs in to this Mac. On a Mac that runs without a screen or
+keyboard (a Mac mini in a closet), also turn on automatic login under System
+Settings > Users & Groups. macOS does not offer automatic login while FileVault
+is on, so such a machine waits at the login screen after every restart.
+
+Without the login item, the app may still come back after a restart, but only
+because macOS reopens the apps that were running when you shut down ("Reopen
+windows when logging back in"). That does not happen after a power cut or a
+crash, so do not rely on it for a server.
 
 ### Advanced settings
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   BatchItem,
@@ -30,13 +30,115 @@ import {
 // MenuButton is a "⋯" trigger with a dropdown of actions. It closes on an
 // outside click, on Escape, and after any item is chosen.
 //
+// InfoTip is an ⓘ beside a setting that opens its explanation in a small
+// bubble, so a form shows its controls rather than paragraphs about them.
+// It opens on a click or tap, not on hover: a `title` or hover tooltip never
+// appears on a touch screen. An outside press or Escape closes it, as with
+// MenuButton. type="button" because it sits inside forms it must not submit.
+export function InfoTip({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <span className="info-tip" ref={ref}>
+      <button
+        type="button"
+        className="info-tip-trigger"
+        aria-label={`About ${label}`}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        ⓘ
+      </button>
+      {open && (
+        <span className="info-tip-pop" role="note">
+          {children}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// MenuBarContext is how the menus inside one MenuBar share a single open
+// panel, so moving from File to Edit swaps menus instead of stacking two.
+// Outside a MenuBar each MenuButton keeps its own open state, as before.
+const MenuBarContext = createContext<{
+  openId: string | null;
+  setOpenId: (id: string | null) => void;
+} | null>(null);
+
+// MenuBar groups text menus the way a desktop menu bar does: once one is
+// open, hovering a sibling trigger or pressing ←/→ moves to it. Only one
+// panel is open at a time.
+export function MenuBar({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const ctx = useMemo(() => ({ openId, setOpenId }), [openId]);
+  const ref = useRef<HTMLDivElement>(null);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (openId === null || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    // The menu owns the arrows while it is open: without this the player
+    // behind it would seek ±20s on the same press.
+    e.preventDefault();
+    e.stopPropagation();
+    const triggers = Array.from(
+      ref.current?.querySelectorAll<HTMLButtonElement>("[data-menu-id]") ?? []
+    );
+    if (triggers.length === 0) return;
+    const at = triggers.findIndex((t) => t.dataset.menuId === openId);
+    const step = e.key === "ArrowRight" ? 1 : -1;
+    const next = triggers[(at + step + triggers.length) % triggers.length];
+    setOpenId(next.dataset.menuId ?? null);
+  };
+  return (
+    <MenuBarContext.Provider value={ctx}>
+      <div
+        className={joinClass("menubar", className)}
+        role="menubar"
+        aria-label={label}
+        ref={ref}
+        onKeyDown={onKeyDown}
+      >
+        {children}
+      </div>
+    </MenuBarContext.Provider>
+  );
+}
+
 // Note the containing element must be `position: relative` (the panel is
 // absolutely positioned against it) and must not clip overflow — a menu
 // inside a `table.files` cell needs that cell's `overflow: hidden` lifted,
 // or the panel is invisible.
+//
+// `text` makes it a labelled menu (the label plus a ▾) instead of a bare
+// glyph; inside a MenuBar it also names the menu for ←/→ navigation.
 export function MenuButton({
   label = "More actions",
   icon = "⋯",
+  text,
   triggerClass,
   children,
 }: {
@@ -44,11 +146,38 @@ export function MenuButton({
   // The glyph on the trigger, with a class to style it by. The play
   // control is the same dropdown wearing a ▶ instead of a ⋯.
   icon?: React.ReactNode;
+  text?: string;
   triggerClass?: string;
   children: (close: () => void) => React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const bar = useContext(MenuBarContext);
+  const id = text ?? label;
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = bar ? bar.openId === id : ownOpen;
+  const setOpen = useCallback(
+    (v: boolean) => {
+      if (bar) bar.setOpenId(v ? id : null);
+      else setOwnOpen(v);
+    },
+    [bar, id]
+  );
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const items = () =>
+    Array.from(
+      panelRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]:not(:disabled)'
+      ) ?? []
+    );
+
+  // Focus the first item on opening so the arrows work straight away; a
+  // mouse user sees no ring, because :focus-visible follows the last input
+  // device.
+  useEffect(() => {
+    if (open) items()[0]?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,21 +193,69 @@ export function MenuButton({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
+
+  // Keys pressed inside the open panel belong to it. Stopping them here
+  // keeps the page's window-level bindings (rating digits, seek arrows,
+  // Space to play) from firing underneath the menu.
+  const onPanelKey = (e: React.KeyboardEvent) => {
+    const list = items();
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    let to = -1;
+    if (e.key === "ArrowDown") to = (at + 1) % list.length;
+    else if (e.key === "ArrowUp") to = (at - 1 + list.length) % list.length;
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = list.length - 1;
+    else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    // ←/→ bubble on to the MenuBar, which switches menus.
+    if (bar && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
+    e.stopPropagation();
+    if (to >= 0 && list.length > 0) {
+      e.preventDefault();
+      list[to].focus();
+    }
+  };
 
   return (
     <div className="menu-wrap" ref={ref}>
       <button
-        className={joinClass("menu-trigger", triggerClass)}
-        aria-label={label}
+        ref={triggerRef}
+        className={joinClass("menu-trigger", text ? "text" : undefined, triggerClass)}
+        aria-label={text ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        data-menu-id={bar ? id : undefined}
+        onClick={() => setOpen(!open)}
+        onMouseEnter={() => {
+          // Desktop menu-bar behaviour: with one menu open, pointing at a
+          // neighbour opens that one instead.
+          if (bar && bar.openId !== null && bar.openId !== id) setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" && !open) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(true);
+          }
+        }}
       >
-        {icon}
+        {text ? (
+          <>
+            {text}
+            <span className="menu-caret" aria-hidden="true">▾</span>
+          </>
+        ) : (
+          icon
+        )}
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div className="menu" role="menu" aria-label={text ?? label} ref={panelRef} onKeyDown={onPanelKey}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -89,18 +266,21 @@ export function MenuButton({
 // MenuItem is one row of a MenuButton dropdown. The description renders
 // under the label so the difference between similar actions (the scan
 // tiers) is readable without hovering — `title` tooltips are invisible on
-// touch and unannounced by screen readers.
+// touch and unannounced by screen readers. `shortcut` shows the key that
+// does the same thing, so the menu teaches the keyboard.
 export function MenuItem({
   label,
   description,
   disabled,
   danger,
+  shortcut,
   onClick,
 }: {
   label: string;
   description?: string;
   disabled?: boolean;
   danger?: boolean;
+  shortcut?: string;
   onClick: () => void;
 }) {
   return (
@@ -109,10 +289,42 @@ export function MenuItem({
       role="menuitem"
       disabled={disabled}
       onClick={onClick}
+      aria-keyshortcuts={shortcut}
     >
-      <span className="menu-item-label">{label}</span>
+      {shortcut ? (
+        <span className="menu-item-row">
+          <span className="menu-item-label">{label}</span>
+          <kbd className="menu-item-key">{shortcut}</kbd>
+        </span>
+      ) : (
+        <span className="menu-item-label">{label}</span>
+      )}
       {description && <span className="menu-item-desc">{description}</span>}
     </button>
+  );
+}
+
+// MenuSeparator and MenuHeading divide a long menu into groups without a
+// cascading submenu.
+export function MenuSeparator() {
+  return <div className="menu-sep" role="separator" />;
+}
+
+export function MenuHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="menu-heading" role="presentation">
+      {children}
+    </div>
+  );
+}
+
+// MenuNote is a line of plain text inside a menu: the one reason that
+// several disabled items share, said once instead of under every item.
+export function MenuNote({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="menu-note" role="note">
+      {children}
+    </div>
   );
 }
 

@@ -350,7 +350,7 @@ func TestCappedAudio(t *testing.T) {
 					t.Errorf("tags lost: %v", tags)
 				}
 				// Whole and decodable.
-				if w, _ := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-i", out, "-f", "null", "-").CombinedOutput(); len(strings.TrimSpace(string(w))) > 0 {
+				if w, _ := runTool(true, "ffmpeg", "-nostdin", "-v", "error", "-i", out, "-f", "null", "-"); len(strings.TrimSpace(string(w))) > 0 {
 					t.Errorf("decode errors: %s", w)
 				}
 				srcDur := duration(filepath.Join(api.lib.Path, a.name))

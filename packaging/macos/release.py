@@ -45,6 +45,8 @@ EXTRACTED = BUILD / "pins"
 APP = BUILD / "Tidecomb Server.app"
 NOTARY_PROFILE = os.environ.get("NOTARY_PROFILE", "tidecomb-notary")
 REPOSITORY = "tidecomb/tidecomb-server"
+IMAGE = "ghcr.io/tidecomb/tidecomb-server"
+PACKAGE_PAGE = "https://github.com/tidecomb/tidecomb-server/pkgs/container/tidecomb-server"
 
 
 def die(message):
@@ -318,10 +320,16 @@ def load_record(version):
 
 def release_notes(version):
     dmg, archive = asset_names(version)
+    # The image is not tied to this release's number: its notes point at `latest` and at the
+    # package page, which lists every version (and its `-source` tag).
     return (f"## macOS (Apple Silicon, macOS 26 or later)\n\n"
             f"- `{dmg}`: signed and notarized.\n"
             f"- `{archive}`: where the source of the bundled GPL, LGPL and MPL software is, with the build "
-            f"recipes. The same list is in the app under Contents/Resources/licenses/SOURCES.txt.\n")
+            f"recipes. The same list is in the app under Contents/Resources/licenses/SOURCES.txt.\n\n"
+            f"## Container image (`linux/amd64` and `linux/arm64`)\n\n"
+            f"```\ndocker pull {IMAGE}:latest\n```\n\n"
+            f"[Package page, with every version]({PACKAGE_PAGE}). `latest` is the newest image release; each "
+            f"version is also tagged by its number, with its source in the matching `-source` tag.\n")
 
 
 def publish(version):

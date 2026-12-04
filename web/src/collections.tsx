@@ -4,7 +4,7 @@
 // (.modal-overlay/.modal/…). CollectionView's own item display is the same
 // three view components (MediaList/FileTable/MediaGrid) the library browse
 // view uses — see the tracker's "consistent view modes" item.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   api,
   Collection,
@@ -48,6 +48,8 @@ import {
   viewsForType,
   kindsForType,
 } from "./components";
+import { ColumnsEditor, FormRow, SaveBar } from "./formparts";
+import { useLeaveGuard } from "./leaveguard";
 import { applyRange } from "./rangeselect";
 import {
   SAVED_KEYS,
@@ -338,8 +340,8 @@ export function CreateCollectionModal({
 }
 
 // freezeConfirmText is the confirmation shown before freezing a saved
-// search — shared by EditCollectionModal's own Freeze button and
-// CollectionsPage's row-menu Freeze action, so the two surfaces never
+// search — shared by EditCollectionModal's own Freeze button and the
+// settings page's danger zone, so the two surfaces never
 // drift on what this one-way action says it will do.
 function freezeConfirmText(name: string, count: number): string {
   return (
@@ -955,16 +957,15 @@ function ImportCollectionModal({
 //
 // Self-contained: it fetches its own with_size&with_kinds stats (the
 // sidebar's plain collections list never pays for either — see api.ts)
-// and owns every modal a row action opens. onChanged only tells the
-// caller its create/rename/freeze/delete/share may have changed the
-// sidebar's cheap list, which this page does not otherwise touch.
+// and owns the create and import modals. A collection's own actions (rename,
+// share, export, freeze, delete) are on its settings page, which the name
+// links to. onChanged tells the caller a create or import may have changed
+// the sidebar's cheap list, which this page does not otherwise touch.
 export function CollectionsPage({ onChanged }: { onChanged: () => void }) {
   const [colls, setColls] = useState<Collection[]>();
   const [error, setError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
-  const [editing, setEditing] = useState<Collection>();
-  const [sharing, setSharing] = useState<Collection>();
 
   const load = () =>
     api
@@ -980,15 +981,6 @@ export function CollectionsPage({ onChanged }: { onChanged: () => void }) {
   const refresh = () => {
     load();
     onChanged();
-  };
-
-  const freeze = (c: Collection) => {
-    if (!confirm(freezeConfirmText(c.name, c.item_count))) return;
-    api.freezeCollection(c.id).then(refresh).catch((e) => setError(String(e.message ?? e)));
-  };
-  const del = (c: Collection) => {
-    if (!confirm(`Delete collection "${c.name}"? This cannot be undone.`)) return;
-    api.deleteCollection(c.id).then(refresh).catch((e) => setError(String(e.message ?? e)));
   };
 
   return (
@@ -1018,11 +1010,12 @@ export function CollectionsPage({ onChanged }: { onChanged: () => void }) {
           <tbody>
             {colls.map((c) => {
               const dynamic = c.membership === "dynamic";
-              const canEdit = c.role === "owner" || c.role === "admin";
               return (
                 <tr key={c.id}>
                   <td>
-                    <a href={`#/collections/${c.id}`}>{c.name}</a>
+                    {/* The name opens the collection's settings, as a library's
+                        does on Libraries; Open, at the row's end, browses it. */}
+                    <a href={`#/settings/collections/${c.id}`}>{c.name}</a>
                   </td>
                   <td>{c.type}</td>
                   <td>
@@ -1032,70 +1025,9 @@ export function CollectionsPage({ onChanged }: { onChanged: () => void }) {
                   <td>{formatSize(c.total_size)}</td>
                   <td className="muted">{kindsSummary(c.kinds)}</td>
                   <td className="row-actions">
-                    <MenuButton label={`Actions for ${c.name}`}>
-                      {(close) => (
-                        <>
-                          <MenuItem
-                            label="Settings…"
-                            description="Properties and per-collection settings."
-                            onClick={() => {
-                              close();
-                              window.location.hash = `#/settings/collections/${c.id}`;
-                            }}
-                          />
-                          {/* Owner-only, mirroring the server: the query
-                              resolves through the caller's own readable
-                              libraries, so anyone narrower than the owner
-                              would freeze their own reduced view. */}
-                          {dynamic && c.is_owner && (
-                            <MenuItem
-                              label="Freeze"
-                              description="Convert to a static, hand-curated collection."
-                              onClick={() => {
-                                close();
-                                freeze(c);
-                              }}
-                            />
-                          )}
-                          <MenuItem
-                            label="Export"
-                            description="Download as a standalone JSON file."
-                            onClick={() => {
-                              close();
-                              window.location.href = api.exportCollectionURL(c.id);
-                            }}
-                          />
-                          {c.is_owner && (
-                            <MenuItem
-                              label="Share…"
-                              onClick={() => {
-                                close();
-                                setSharing(c);
-                              }}
-                            />
-                          )}
-                          {canEdit && (
-                            <MenuItem
-                              label="Rename…"
-                              onClick={() => {
-                                close();
-                                setEditing(c);
-                              }}
-                            />
-                          )}
-                          {c.is_owner && (
-                            <MenuItem
-                              label="Delete"
-                              danger
-                              onClick={() => {
-                                close();
-                                del(c);
-                              }}
-                            />
-                          )}
-                        </>
-                      )}
-                    </MenuButton>
+                    <a href={`#/collections/${c.id}`} title={`Browse ${c.name}`}>
+                      Open
+                    </a>
                   </td>
                 </tr>
               );
@@ -1134,36 +1066,18 @@ export function CollectionsPage({ onChanged }: { onChanged: () => void }) {
           }}
         />
       )}
-      {editing && (
-        <EditCollectionModal
-          collection={editing}
-          onClose={() => setEditing(undefined)}
-          onSaved={() => {
-            setEditing(undefined);
-            refresh();
-          }}
-          onFrozen={() => {
-            setEditing(undefined);
-            refresh();
-          }}
-        />
-      )}
-      {sharing && <ShareModal collection={sharing} onClose={() => setSharing(undefined)} />}
     </div>
   );
 }
 
-// CollectionDetail is the per-collection drill-in page
-// (#/settings/collections/{id}), modelled on LibraryDetail
-// (settings.tsx's #/libraries/{id}): a properties list plus the admin
-// actions, reached from CollectionsPage rather than from browsing the
-// collection's items (that surface is CollectionView, at #/collections/{id}
-// — a different route on purpose, since the two pages answer different
-// questions). It ships with the properties a collection already has —
-// name, description, type, membership, ordered — so a later per-collection
-// setting (the sync bitrate cap) has somewhere to land without inventing a
-// page for it. Editing reuses EditCollectionModal/ShareModal rather than
-// forking their logic; this page adds no form of its own.
+// CollectionDetail is a collection's settings page
+// (#/settings/collections/{id}), reached from CollectionsPage, modelled on
+// LibraryDetail: a few facts at the top, then every setting in one form,
+// saved together from a bar that appears once something differs. The
+// collection's items are browsed elsewhere, at #/collections/{id}
+// (CollectionView); "Open collection" goes there. Export, Clone and Share
+// are actions, not settings, so they sit above the form; Freeze and Delete
+// are one-way, so they are in the danger zone at the end.
 export function CollectionDetail({
   collection,
   onChanged,
@@ -1173,9 +1087,8 @@ export function CollectionDetail({
   onChanged: () => void;
   onBack: () => void;
 }) {
-  const [error, setError] = useState("");
-  const [showEdit, setShowEdit] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [showClone, setShowClone] = useState(false);
 
   if (!collection) {
     return (
@@ -1192,287 +1105,82 @@ export function CollectionDetail({
   const canEdit = collection.role === "owner" || collection.role === "admin";
   const isOwner = collection.role === "owner";
 
-  const del = () => {
-    if (!window.confirm(`Delete collection "${collection.name}"? This cannot be undone.`))
-      return;
-    api
-      .deleteCollection(collection.id)
-      .then(() => {
-        onChanged();
-        onBack();
-      })
-      .catch((e) => setError(String((e as Error).message ?? e)));
-  };
-
   return (
     <div className="admin collection-detail">
       <p className="hint">
         <a href="#/settings/collections">← Collections</a>
       </p>
       <h2>{collection.name}</h2>
-      {error && <div className="error">{error}</div>}
 
       <dl className="lib-props">
         <dt>Type</dt>
         <dd>{collection.type}</dd>
         <dt>Membership</dt>
         <dd>{dynamic ? "dynamic (saved search)" : "static"}</dd>
-        <dt>Ordered</dt>
-        <dd>{dynamic ? "—" : collection.ordered ? "yes" : "no"}</dd>
-        <dt>Description</dt>
-        <dd className="path-dim">{collection.description || "—"}</dd>
+        {dynamic && (
+          <>
+            <dt>Criteria</dt>
+            <dd className="path-dim">
+              {describeParams(savedQueryToParams(collection.query)).join(" · ") || "none"}
+            </dd>
+          </>
+        )}
+        <dt>Items</dt>
+        <dd>{collection.item_count.toLocaleString()}</dd>
+        {/* An editor changes these in the form below; anyone else sees them here. */}
+        {!canEdit && (
+          <>
+            <dt>Ordered</dt>
+            <dd>{dynamic ? "—" : collection.ordered ? "yes" : "no"}</dd>
+            <dt>Description</dt>
+            <dd className="path-dim">{collection.description || "—"}</dd>
+          </>
+        )}
       </dl>
 
+      <div className="actions">
+        <a className="button-link" href={`#/collections/${collection.id}`}>
+          Open collection →
+        </a>
+        {/* Read access is all export needs (it writes nothing). The server
+            marks the response as an attachment, so this downloads. */}
+        <button type="button" onClick={() => (window.location.href = api.exportCollectionURL(collection.id))}>
+          Export
+        </button>
+        <button type="button" onClick={() => setShowClone(true)}>
+          Clone…
+        </button>
+        {isOwner && (
+          <button type="button" onClick={() => setShowShare(true)}>
+            Share…
+          </button>
+        )}
+      </div>
+
       {canEdit && (
-        <div className="actions">
-          <button onClick={() => setShowEdit(true)}>Edit…</button>
-          {isOwner && <button onClick={() => setShowShare(true)}>Share…</button>}
-          {isOwner && (
-            <button className="danger" onClick={del}>
-              Delete
-            </button>
-          )}
-        </div>
-      )}
-
-      {canEdit && <CollectionDefaultViewConfig collection={collection} onChanged={onChanged} />}
-
-      {canEdit && <CollectionColumnsConfig collection={collection} onChanged={onChanged} />}
-
-      {canEdit && (collection.type === "audio" || collection.type === "mixed") && (
-        <SyncBitrateConfig collection={collection} onChanged={onChanged} />
-      )}
-
-      {canEdit && (collection.type === "video" || collection.type === "mixed") && (
-        <SyncTranscodeVideoConfig collection={collection} onChanged={onChanged} />
-      )}
-
-      {showEdit && (
-        <EditCollectionModal
+        <CollectionSettings
+          key={collection.id}
           collection={collection}
-          onClose={() => setShowEdit(false)}
-          onSaved={() => {
-            setShowEdit(false);
-            onChanged();
-          }}
-          onFrozen={() => {
-            setShowEdit(false);
-            onChanged();
+          onChanged={onChanged}
+          dangerZone={
+            isOwner && <CollectionDangerZone collection={collection} onChanged={onChanged} onDeleted={onBack} />
+          }
+        />
+      )}
+
+      {showShare && <ShareModal collection={collection} onClose={() => setShowShare(false)} />}
+      {showClone && (
+        <CloneCollectionModal
+          collection={collection}
+          onClose={() => setShowClone(false)}
+          onChanged={onChanged}
+          onCloned={(c) => {
+            setShowClone(false);
+            // Land on the copy's own settings, where Share is.
+            window.location.hash = `#/settings/collections/${c.id}`;
           }}
         />
       )}
-      {showShare && <ShareModal collection={collection} onClose={() => setShowShare(false)} />}
-    </div>
-  );
-}
-
-// CollectionDefaultViewConfig sets the layout CollectionView opens this
-// collection in. Modelled directly on settings.tsx's DefaultViewConfig
-// (the library-level equivalent) — same all-types-offer-all-three logic,
-// same "stored empty when it matches the built-in default" convention, so
-// the two forms read alike. Unlike the library one, there is no
-// per-media-type gate on whether to show this at all: every collection
-// type gets the picker, since stage 1 made all three views valid for
-// every media type.
-function CollectionDefaultViewConfig({
-  collection,
-  onChanged,
-}: {
-  collection: Collection;
-  onChanged: () => void;
-}) {
-  const views = viewsForType(collection.type);
-  const builtIn = defaultViewForType(collection.type);
-  const current =
-    collection.default_view && views.includes(collection.default_view as ViewKind)
-      ? collection.default_view
-      : builtIn;
-  const [value, setValue] = useState<string>(current);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      const c = await api.updateCollection(collection.id, {
-        default_view: value === builtIn ? "" : value,
-      });
-      setMsg("Default view saved.");
-      onChanged();
-      // Reflects the server's own value, same as the other collection
-      // configs on this page: follow the pointer, then correct from the
-      // response (matters on an older server, which silently drops the
-      // field — see the "collections.default_view" capability note).
-      setValue(
-        c.default_view && views.includes(c.default_view as ViewKind) ? c.default_view : builtIn
-      );
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>Default view</h3>
-      <p className="hint">
-        The layout this collection opens in. Viewers can switch views themselves;
-        their choice is remembered on their device and overrides this default.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <select value={value} onChange={(e) => setValue(e.target.value)}>
-          {views.map((v) => (
-            <option key={v} value={v}>
-              {v === "grid" ? "Grid" : v === "table" ? "Table" : "List"}
-            </option>
-          ))}
-        </select>
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || value === current}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// CollectionColumnsConfig edits a collection's ordered list-view column
-// selection. As close a copy of settings.tsx's ColumnsConfig (the
-// library-level equivalent) as the type difference allows —
-// resolveColumns/availableColumns/defaultColumns are reused unchanged, only
-// the save call and the "shared by everyone" copy differ. Unlike the
-// library version there is no default_sort to reconcile: a collection has
-// no sort setting of its own to leave dangling on a removed column.
-function CollectionColumnsConfig({
-  collection,
-  onChanged,
-}: {
-  collection: Collection;
-  onChanged: () => void;
-}) {
-  const [selected, setSelected] = useState<string[]>(() =>
-    resolveColumns(collection.type, collection.columns)
-  );
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const all = availableColumns(collection.type);
-  const unselected = all.filter((k) => !selected.includes(k));
-  const def = defaultColumns(collection.type);
-  const isDefault =
-    selected.length === def.length && selected.every((k, i) => k === def[i]);
-
-  const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= selected.length) return;
-    const next = [...selected];
-    [next[i], next[j]] = [next[j], next[i]];
-    setSelected(next);
-  };
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      const c = await api.updateCollection(collection.id, {
-        columns: isDefault ? [] : selected,
-      });
-      setMsg("Columns saved.");
-      onChanged();
-      // Reflects the server's own value, same as CollectionDefaultViewConfig:
-      // follow the pointer, then correct from the response (matters on an
-      // older server, which silently drops the field — see the
-      // "collections.columns" capability note).
-      setSelected(resolveColumns(collection.type, c.columns));
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>List columns</h3>
-      <p className="hint">
-        Choose which columns appear in this collection's table view, and their
-        order. This is shared by everyone who views the collection.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <ol className="column-list">
-        {selected.map((k, i) => (
-          <li key={k}>
-            <span className="col-label">{COLUMN_DEFS[k]?.label ?? k}</span>
-            <span className="col-actions">
-              <button
-                type="button"
-                disabled={i === 0}
-                onClick={() => move(i, -1)}
-                aria-label="Move up"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                disabled={i === selected.length - 1}
-                onClick={() => move(i, 1)}
-                aria-label="Move down"
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelected((s) => s.filter((x) => x !== k))}
-                aria-label="Remove"
-              >
-                ✕
-              </button>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="column-add">
-        <select
-          value=""
-          disabled={unselected.length === 0}
-          onChange={(e) => {
-            if (e.target.value) setSelected((s) => [...s, e.target.value]);
-          }}
-        >
-          <option value="">Add column…</option>
-          {unselected.map((k) => (
-            <option key={k} value={k}>
-              {COLUMN_DEFS[k]?.label ?? k}
-            </option>
-          ))}
-        </select>
-        <button type="button" onClick={() => setSelected(def)}>
-          Reset to default
-        </button>
-      </div>
-      <div className="actions">
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || selected.length === 0}
-        >
-          {saving ? "Saving…" : "Save columns"}
-        </button>
-      </div>
     </div>
   );
 }
@@ -1483,135 +1191,127 @@ function CollectionColumnsConfig({
 // picks between *is* the bitrate — so the value is the bitrate itself.
 const SYNC_BITRATES = ["96k", "128k", "160k", "192k"];
 
-// SYNC_BITRATE_DEFAULT is what the select preselects the instant the cap is
-// switched on, before the user has touched it.
-const SYNC_BITRATE_DEFAULT = "128k";
-
-// SyncBitrateConfig is stage 1's reason for existing: a per-collection
-// setting with somewhere to live. Modelled on settings.tsx's
-// FolderBrowsingConfig/BackfillDateConfig (a toggle-gated select + Save,
-// PATCHing one field) — shown only to an editor of an audio collection,
-// mirroring how those two are gated on canManage and never reach a viewer.
-//
-// The checkbox and the select are deliberately separate pieces of local
-// state: "on" alone decides what gets PATCHed (bitrate when checked, "" when
-// not), so unchecking and rechecking without touching the select still
-// resubmits the bitrate it last showed rather than losing it.
-function SyncBitrateConfig({
-  collection,
-  onChanged,
-}: {
-  collection: Collection;
-  onChanged: () => void;
-}) {
-  const current = collection.sync_max_bitrate;
-  const [on, setOn] = useState(!!current);
-  const [bitrate, setBitrate] = useState(current || SYNC_BITRATE_DEFAULT);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const pending = on ? bitrate : "";
-  const dirty = pending !== current;
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      const c = await api.updateCollection(collection.id, { sync_max_bitrate: pending });
-      setMsg(pending ? `Sync bitrate capped at ${pending}.` : "Sync bitrate cap removed.");
-      // Reflects the server's own value, same as AlwaysCopySetting: follow
-      // the pointer, then correct from the response.
-      setOn(!!c.sync_max_bitrate);
-      setBitrate(c.sync_max_bitrate || SYNC_BITRATE_DEFAULT);
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>Sync bitrate cap</h3>
-      <p className="hint">
-        Caps the audio bitrate a device sync downsizes this collection's files to, so
-        a high-bitrate library still fits on a phone. A file already at or below the
-        cap is synced untouched, never re-encoded upward.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <label className="ack">
-        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />{" "}
-        Cap synced audio bitrate
-      </label>
-      {on && (
-        <div className="column-add">
-          <select value={bitrate} onChange={(e) => setBitrate(e.target.value)}>
-            {SYNC_BITRATES.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      <div className="actions">
-        <button className="primary" type="button" onClick={save} disabled={saving || !dirty}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // SYNC_TRANSCODE_VIDEO_MODES are sync_transcode_video's three values, in
 // the order shown. "transcode" is also what "" (unset) means, so it doubles
-// as the value the select preselects for a collection that has never set
-// this — see syncTranscodeVideo's doc comment on the server.
+// as the value shown for a collection that has never set this — see
+// syncTranscodeVideo's doc comment on the server.
 const SYNC_TRANSCODE_VIDEO_MODES: { value: string; label: string }[] = [
-  { value: "transcode", label: "Convert what this device cannot play (default)" },
+  { value: "transcode", label: "Convert what the device cannot play (default)" },
   { value: "skip", label: "Leave those files off the device" },
   { value: "original", label: "Download the original file anyway" },
 ];
 
-// SyncTranscodeVideoConfig is the collection-side half of the
-// transcode-on-download feature: it names the policy for a file a syncing
-// device cannot decode. Which files that means is a per-device, per-file
-// prediction the client makes at sync time (see the tracker item) — this
-// setting only says what a device should do once it has predicted that.
-//
-// Modelled on SyncBitrateConfig, but a plain select rather than a
-// toggle-gated one: every value here is a real choice (unlike the bitrate
-// cap, there is no "off" state to gate the select behind), so the picker is
-// always visible.
-function SyncTranscodeVideoConfig({
+// CollDraft is every editable setting of a collection, in the form's terms:
+// defaults resolved (the built-in view, the type's columns, "transcode"),
+// so a field is changed exactly when its value differs from the saved one.
+interface CollDraft {
+  name: string;
+  description: string;
+  ordered: boolean;
+  default_view: string;
+  columns: string[];
+  sync_max_bitrate: string; // "" = no cap
+  sync_transcode_video: string;
+}
+
+function collDraftOf(c: Collection): CollDraft {
+  const views = viewsForType(c.type);
+  return {
+    name: c.name,
+    description: c.description,
+    ordered: c.ordered,
+    default_view:
+      c.default_view && views.includes(c.default_view as ViewKind)
+        ? c.default_view
+        : defaultViewForType(c.type),
+    columns: resolveColumns(c.type, c.columns),
+    sync_max_bitrate: c.sync_max_bitrate || "",
+    sync_transcode_video: c.sync_transcode_video || "transcode",
+  };
+}
+
+const sameColl = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// collPatchOf maps the changed fields to the PATCH body, storing a value
+// that equals the built-in default as empty, as the server expects.
+function collPatchOf(c: Collection, d: CollDraft, changed: (keyof CollDraft)[]) {
+  const p: Parameters<typeof api.updateCollection>[1] = {};
+  for (const k of changed) {
+    switch (k) {
+      case "name":
+        p.name = d.name.trim();
+        break;
+      case "description":
+        p.description = d.description.trim();
+        break;
+      case "ordered":
+        p.ordered = d.ordered;
+        break;
+      case "default_view":
+        p.default_view = d.default_view === defaultViewForType(c.type) ? "" : d.default_view;
+        break;
+      case "columns":
+        p.columns = sameColl(d.columns, defaultColumns(c.type)) ? [] : d.columns;
+        break;
+      case "sync_max_bitrate":
+        p.sync_max_bitrate = d.sync_max_bitrate;
+        break;
+      case "sync_transcode_video":
+        p.sync_transcode_video = d.sync_transcode_video;
+        break;
+    }
+  }
+  return p;
+}
+
+// CollectionSettings is the editable half of CollectionDetail. Edits are an
+// overlay on the saved values, so a refresh of the collection (someone
+// else's change, a sidebar reload) never clobbers what is being typed.
+function CollectionSettings({
   collection,
   onChanged,
+  dangerZone,
 }: {
   collection: Collection;
   onChanged: () => void;
+  dangerZone: React.ReactNode;
 }) {
-  const current = collection.sync_transcode_video;
-  const [mode, setMode] = useState(current || "transcode");
+  const id = useId();
+  const [edits, setEdits] = useState<Partial<CollDraft>>({});
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
-  const dirty = mode !== (current || "transcode");
+  const base = collDraftOf(collection);
+  const d: CollDraft = { ...base, ...edits };
+  const changed = (Object.keys(edits) as (keyof CollDraft)[]).filter(
+    (k) => !sameColl(edits[k], base[k])
+  );
+  const isChanged = (k: keyof CollDraft) => changed.includes(k);
+  const set = <K extends keyof CollDraft>(k: K, v: CollDraft[K]) =>
+    setEdits((e) => ({ ...e, [k]: v }));
+
+  const problems: string[] = [];
+  if (!d.name.trim()) problems.push("Name cannot be empty.");
+  if (d.columns.length === 0) problems.push("Keep at least one table column.");
+
+  // Clear the edits once the saved collection has come back, not when Save
+  // resolves, so the old values never flash in between.
+  useEffect(() => {
+    if (!saved) return;
+    setEdits({});
+    setSaved(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collection]);
+
+  useLeaveGuard(changed.length > 0, `Discard your unsaved changes to ${collection.name}?`);
 
   const save = async () => {
     setSaving(true);
-    setMsg("");
     setError("");
     try {
-      const c = await api.updateCollection(collection.id, { sync_transcode_video: mode });
-      setMsg("Sync conversion policy saved.");
-      // Reflects the server's own value, same as SyncBitrateConfig: follow
-      // the pointer, then correct from the response.
-      setMode(c.sync_transcode_video || "transcode");
+      await api.updateCollection(collection.id, collPatchOf(collection, d, changed));
+      setSaved(true);
       onChanged();
     } catch (e) {
       setError(String((e as Error).message ?? e));
@@ -1620,29 +1320,229 @@ function SyncTranscodeVideoConfig({
     }
   };
 
+  const dynamic = collection.membership === "dynamic";
+  const t = collection.type;
+  const syncAudio = t === "audio" || t === "mixed";
+  const syncVideo = t === "video" || t === "mixed";
+
   return (
-    <div className="columns-config">
-      <h3>Sync video conversion</h3>
-      <p className="hint">
-        Some video files play on some devices and not others. This decides what a
-        device sync does with a file of this collection it predicts it cannot play.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <select value={mode} onChange={(e) => setMode(e.target.value)}>
-          {SYNC_TRANSCODE_VIDEO_MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
+    <div className="user-form library-form settings-form">
+      <h3>General</h3>
+      <div className="form-rows">
+        <FormRow label="Name" htmlFor={`${id}-name`} changed={isChanged("name")}>
+          <input id={`${id}-name`} value={d.name} onChange={(e) => set("name", e.target.value)} />
+        </FormRow>
+        <FormRow
+          label="Description"
+          htmlFor={`${id}-desc`}
+          changed={isChanged("description")}
+          info="Shown under the collection's name when it is opened."
+        >
+          <input
+            id={`${id}-desc`}
+            value={d.description}
+            onChange={(e) => set("description", e.target.value)}
+          />
+        </FormRow>
+        {/* A saved search has no positions to order by; its order is its
+            saved sort, and the server refuses the flag. */}
+        {!dynamic && (
+          <FormRow
+            label="Ordered"
+            htmlFor={`${id}-ordered`}
+            changed={isChanged("ordered")}
+            info="Keep the items in a hand-arranged order (drag them in the list view), rather than sorted."
+          >
+            <input
+              id={`${id}-ordered`}
+              type="checkbox"
+              checked={d.ordered}
+              onChange={(e) => set("ordered", e.target.checked)}
+            />
+          </FormRow>
+        )}
       </div>
-      <div className="actions">
-        <button className="primary" type="button" onClick={save} disabled={saving || !dirty}>
-          {saving ? "Saving…" : "Save"}
+
+      <h3>Browsing</h3>
+      <div className="form-rows">
+        <FormRow
+          label="Default view"
+          htmlFor={`${id}-view`}
+          changed={isChanged("default_view")}
+          info="The layout this collection opens in. Viewers can switch views themselves; their choice is remembered on their device and overrides this."
+        >
+          <select id={`${id}-view`} value={d.default_view} onChange={(e) => set("default_view", e.target.value)}>
+            {viewsForType(t).map((v) => (
+              <option key={v} value={v}>
+                {v === "grid" ? "Grid" : v === "table" ? "Table" : "List"}
+                {v === defaultViewForType(t) ? " (default)" : ""}
+              </option>
+            ))}
+          </select>
+        </FormRow>
+        <FormRow
+          label="Table columns"
+          top
+          changed={isChanged("columns")}
+          info="Which columns the table view shows, and their order. Shared by everyone who views the collection."
+        >
+          <ColumnsEditor type={t} value={d.columns} onChange={(c) => set("columns", c)} />
+        </FormRow>
+      </div>
+
+      {(syncAudio || syncVideo) && (
+        <>
+          <h3>Device sync</h3>
+          <div className="form-rows">
+            {syncAudio && (
+              <FormRow
+                label="Audio bitrate cap"
+                htmlFor={`${id}-bitrate`}
+                changed={isChanged("sync_max_bitrate")}
+                info="Downsizes audio to this bitrate when a device syncs the collection, so a high-bitrate library still fits on a phone. A file already at or below the cap is synced untouched, never re-encoded upward."
+              >
+                <select
+                  id={`${id}-bitrate`}
+                  value={d.sync_max_bitrate}
+                  onChange={(e) => set("sync_max_bitrate", e.target.value)}
+                >
+                  <option value="">No cap (default)</option>
+                  {SYNC_BITRATES.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </FormRow>
+            )}
+            {syncVideo && (
+              <FormRow
+                label="Unplayable video"
+                htmlFor={`${id}-transcode`}
+                changed={isChanged("sync_transcode_video")}
+                info="Some video files play on some devices and not others. This decides what a device sync does with a file it predicts it cannot play."
+              >
+                <select
+                  id={`${id}-transcode`}
+                  value={d.sync_transcode_video}
+                  onChange={(e) => set("sync_transcode_video", e.target.value)}
+                >
+                  {SYNC_TRANSCODE_VIDEO_MODES.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </FormRow>
+            )}
+          </div>
+        </>
+      )}
+
+      {dangerZone}
+
+      <SaveBar
+        count={changed.length}
+        problems={problems}
+        error={error}
+        saving={saving}
+        onSave={save}
+        onDiscard={() => {
+          setEdits({});
+          setError("");
+        }}
+      />
+    </div>
+  );
+}
+
+// CollectionDangerZone holds the collection's one-way actions: Freeze (a
+// saved search becomes a static list, owner only, since the query resolves
+// through the caller's own readable libraries) and Delete. Neither touches
+// a file.
+function CollectionDangerZone({
+  collection,
+  onChanged,
+  onDeleted,
+}: {
+  collection: Collection;
+  onChanged: () => void;
+  onDeleted: () => void;
+}) {
+  const [confirming, setConfirming] = useState<"freeze" | "delete">();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const dynamic = collection.membership === "dynamic";
+  const n = collection.item_count;
+
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      if (confirming === "freeze") {
+        await api.freezeCollection(collection.id);
+        setConfirming(undefined);
+        onChanged();
+      } else {
+        await api.deleteCollection(collection.id);
+        setConfirming(undefined);
+        onChanged();
+        onDeleted();
+      }
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="danger-zone">
+      <h3>Danger zone</h3>
+      {dynamic && (
+        <div className="danger-zone-row">
+          <div>
+            <b>Freeze to a static collection</b>
+            <p className="hint">
+              Keeps today's {n.toLocaleString()} {n === 1 ? "file" : "files"} as a hand-curated list.
+              It stops following the search. This cannot be undone.
+            </p>
+          </div>
+          <button type="button" className="danger" onClick={() => setConfirming("freeze")}>
+            Freeze
+          </button>
+        </div>
+      )}
+      <div className="danger-zone-row">
+        <div>
+          <b>Delete this collection</b>
+          <p className="hint">Removes the collection and its shares. The files themselves are not touched.</p>
+        </div>
+        <button type="button" className="danger" onClick={() => setConfirming("delete")}>
+          Delete collection
         </button>
       </div>
+      {error && <div className="error">{error}</div>}
+      {confirming && (
+        <Modal
+          title={confirming === "freeze" ? `Freeze ${collection.name}?` : `Delete ${collection.name}?`}
+          onClose={() => setConfirming(undefined)}
+        >
+          <p>
+            {confirming === "freeze"
+              ? freezeConfirmText(collection.name, n)
+              : "The collection and everyone's access to it are removed. This cannot be undone."}
+          </p>
+          <div className="modal-footer">
+            <button type="button" onClick={() => setConfirming(undefined)}>
+              Cancel
+            </button>
+            <button type="button" className="danger" onClick={run} disabled={busy}>
+              {confirming === "freeze" ? (busy ? "Freezing…" : "Freeze") : busy ? "Deleting…" : "Delete collection"}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

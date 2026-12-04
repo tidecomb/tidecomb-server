@@ -672,7 +672,8 @@ paths:
         Readable by any authenticated caller, in two halves. Every caller gets
         the fields the browse and encode views use (server_name,
         always_copy_tag_writes, backfill_date_from_mtime,
-        default_encoding_profile, job_history_enabled, job_history_days).
+        default_encoding_profile, job_history_enabled, job_history_days,
+        password_policy, password_min_length, home_screen).
         Only a global admin also gets the operational fields (log_level,
         log_level_effective, log_file, metrics_*, announce_*, transcode,
         hover_cache_max_bytes); for anyone else those keys are absent, not
@@ -699,6 +700,12 @@ paths:
               type: object
               properties:
                 always_copy_tag_writes: { type: boolean }
+                home_screen:
+                  type: string
+                  enum: [newest, blank]
+                  description: >
+                    What the All-libraries home shows before any search; see
+                    the Settings schema. Any other value is a 400.
                 metrics_enabled:
                   type: boolean
                   description: >
@@ -862,6 +869,51 @@ paths:
           description: Too many earlier listings are still waiting, usually on an unresponsive network drive.
         "504":
           description: The folder did not respond in time.
+  /structure/preview:
+    get:
+      tags: [libraries]
+      summary: Show where a structure template would place sample files
+      description: >
+        Backs the live example under a library's Structure field. Places a few
+        made-up files with the same rule uploads and Organize use: one tagged
+        file per kind the library type holds (a mixed library: photo, video,
+        audio), then one untagged file. A file the template cannot place (an
+        empty template, or a tag it needs is missing) goes to the inbox. Any
+        signed-in caller; no library is read.
+      parameters:
+        - in: query
+          name: template
+          schema: { type: string }
+          description: The structure template. Empty means no structure, which places only the untagged line, in the inbox.
+        - in: query
+          name: type
+          required: true
+          schema: { type: string, enum: [video, photo, audio, mixed] }
+        - in: query
+          name: inbox_path
+          schema: { type: string }
+          description: The library's inbox folder, relative to its root. Empty means the default, `Inbox`.
+      responses:
+        "200":
+          description: The sample files and where each would go.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [examples]
+                properties:
+                  examples:
+                    type: array
+                    items:
+                      type: object
+                      required: [label, path, via_inbox]
+                      properties:
+                        label: { type: string, description: 'What the sample is, e.g. "A photo".' }
+                        path: { type: string, description: Library-relative destination, extension included. }
+                        via_inbox: { type: boolean, description: True when the file falls back to the inbox. }
+        "400":
+          description: The template is not valid (the message says why), the type is unknown, or inbox_path is not a safe relative folder.
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /libraries:
     get:
@@ -5462,6 +5514,16 @@ components:
           description: >
             The policy's minimum length in characters (8, 12 or 14), for the
             hint on a form that sets a password.
+        home_screen:
+          type: string
+          enum: [newest, blank]
+          description: >
+            What a client's All-libraries home shows before the user searches
+            or picks a library. newest (the default, also reported when never
+            set): every readable file, newest capture date first (sort=date,
+            order=desc, unscoped). blank: a search prompt and no results. A
+            display preference only; the server answers every query the same
+            either way. The web dashboard honours it; a native client may.
         password_policy_floor:
           type: string
           enum: [home, standard, exposed]
@@ -5485,7 +5547,7 @@ components:
       required:
         [always_copy_tag_writes, backfill_date_from_mtime, server_name,
          default_encoding_profile, job_history_enabled, job_history_days,
-         password_policy, password_min_length]
+         password_policy, password_min_length, home_screen]
 
     VersionInfo:
       type: object

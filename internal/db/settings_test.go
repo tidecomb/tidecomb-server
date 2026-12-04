@@ -82,11 +82,11 @@ func TestServerName(t *testing.T) {
 		t.Errorf("ServerName (unset) = %q, want \"\" so the caller applies its own host-name fallback", name)
 	}
 
-	if err := s.SetServerName(ctx, "Mike's Studio"); err != nil {
+	if err := s.SetServerName(ctx, "Sam's Studio"); err != nil {
 		t.Fatal(err)
 	}
-	if name, err := s.ServerName(ctx); err != nil || name != "Mike's Studio" {
-		t.Errorf("ServerName after SetServerName = %q, %v, want %q, nil", name, err, "Mike's Studio")
+	if name, err := s.ServerName(ctx); err != nil || name != "Sam's Studio" {
+		t.Errorf("ServerName after SetServerName = %q, %v, want %q, nil", name, err, "Sam's Studio")
 	}
 
 	if err := s.SetServerName(ctx, ""); err != nil {

@@ -100,8 +100,8 @@ func heic(src, dst string, bits int) error {
 // scaled to w x h, as raw 4:2:0 pixels.
 func expectedCard(cw, ch, orientation, w, h int) ([]byte, error) {
 	vf := fmt.Sprintf("drawbox=x=0:y=0:w=iw/3:h=ih/3:color=red:t=fill,%s,scale=%d:%d:flags=bicubic", orientFilter[orientation], w, h)
-	out, err := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", fmt.Sprintf("smptebars=size=%dx%d:rate=1:duration=1", cw, ch),
-		"-vf", vf, "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-").Output()
+	out, err := runTool(false, "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", fmt.Sprintf("smptebars=size=%dx%d:rate=1:duration=1", cw, ch),
+		"-vf", vf, "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-")
 	if err != nil || len(out) == 0 {
 		return nil, fmt.Errorf("expected card: %v", err)
 	}

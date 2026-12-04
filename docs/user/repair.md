@@ -35,7 +35,7 @@ on scans and the checks they run, see [scanning.md](scanning.md).
 
 ## Running a repair
 
-Open the file, choose **Repair file…** from its actions menu, review what
+Open the file, choose **Tools → Repair file…**, review what
 it found, and click **Repair**. The dialog checks the file when it opens,
 so it also tells you when there is nothing to repair. The finding clears
 once the file is repaired.

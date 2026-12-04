@@ -249,18 +249,18 @@ func TestServerNameSetting(t *testing.T) {
 		t.Errorf("server_name (unset) = %q, want the host name %q", v.ServerName, srv.hostName)
 	}
 
-	if w := patch(`{"server_name":"Mike's Studio"}`); w.Code != http.StatusOK {
+	if w := patch(`{"server_name":"Sam's Studio"}`); w.Code != http.StatusOK {
 		t.Fatalf("PATCH = %d, body %s", w.Code, w.Body)
 	}
-	if v := read(); v.ServerName != "Mike's Studio" {
-		t.Errorf("server_name after override = %q, want %q", v.ServerName, "Mike's Studio")
+	if v := read(); v.ServerName != "Sam's Studio" {
+		t.Errorf("server_name after override = %q, want %q", v.ServerName, "Sam's Studio")
 	}
 
 	// An empty PATCH leaves the override alone.
 	if w := patch(`{}`); w.Code != http.StatusOK {
 		t.Fatalf("empty PATCH = %d, body %s", w.Code, w.Body)
 	}
-	if v := read(); v.ServerName != "Mike's Studio" {
+	if v := read(); v.ServerName != "Sam's Studio" {
 		t.Error("an empty patch must not reset server_name")
 	}
 
@@ -305,5 +305,46 @@ func TestAnnounceStatusReportsFailure(t *testing.T) {
 	}
 	if v.AnnounceError == "" {
 		t.Error("announce_error must carry the failure, not just log it")
+	}
+}
+
+// TestHomeScreenSetting: an unset home screen reads as "newest" (a first
+// visit shows media, not an empty page), "blank" round-trips, and anything
+// else is refused without being stored.
+func TestHomeScreenSetting(t *testing.T) {
+	_, h, _, _ := newTestServer(t)
+
+	read := func() string {
+		t.Helper()
+		w := request(t, h, "GET", "/api/settings", "secret")
+		var v settingsView
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.HomeScreen
+	}
+	patch := func(body string) int {
+		t.Helper()
+		req := httptest.NewRequest("PATCH", "/api/settings", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer secret")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	if got := read(); got != "newest" {
+		t.Errorf("default home_screen = %q, want newest", got)
+	}
+	if code := patch(`{"home_screen":"blank"}`); code != http.StatusOK {
+		t.Fatalf("PATCH blank = %d", code)
+	}
+	if got := read(); got != "blank" {
+		t.Errorf("home_screen = %q after setting blank", got)
+	}
+	if code := patch(`{"home_screen":"oldest"}`); code != http.StatusBadRequest {
+		t.Errorf("PATCH oldest = %d, want 400", code)
+	}
+	if got := read(); got != "blank" {
+		t.Errorf("a refused value changed the setting to %q", got)
 	}
 }

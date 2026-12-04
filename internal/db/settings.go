@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strconv"
 )
 
@@ -82,6 +83,11 @@ const (
 	// library for the first time should not be surprised that scanning
 	// wrote to their files, so it stays an explicit opt-in.
 	SettingBackfillDateFromMtime = "backfill_date_from_mtime"
+
+	// SettingHomeScreen is what a client's "All libraries" home shows before
+	// any search: one of HomeScreens. Unset means HomeScreenNewest. A
+	// display preference only — it changes no query the server answers.
+	SettingHomeScreen = "home_screen"
 
 	// SettingServerID is an opaque id this server mints for itself once, on
 	// first read, and never regenerates. It is never shown to a user, never
@@ -281,6 +287,32 @@ func (s *Store) SetBackfillDateFromMtime(ctx context.Context, on bool) error {
 		v = "1"
 	}
 	return s.SetSetting(ctx, SettingBackfillDateFromMtime, v)
+}
+
+// Home screen values (SettingHomeScreen). Newest is the default: a first
+// visit should show the library, not an empty page waiting for a search.
+const (
+	HomeScreenNewest = "newest" // every readable file, newest capture date first
+	HomeScreenBlank  = "blank"  // nothing until the user searches or picks a library
+)
+
+// HomeScreens are the accepted SettingHomeScreen values.
+var HomeScreens = []string{HomeScreenNewest, HomeScreenBlank}
+
+// HomeScreen returns the stored home-screen choice, HomeScreenNewest when
+// it is unset, unreadable or not one of HomeScreens.
+func (s *Store) HomeScreen(ctx context.Context) string {
+	v, err := s.Setting(ctx, SettingHomeScreen)
+	if err != nil || !slices.Contains(HomeScreens, v) {
+		return HomeScreenNewest
+	}
+	return v
+}
+
+// SetHomeScreen stores the home-screen choice. The caller validates it
+// against HomeScreens.
+func (s *Store) SetHomeScreen(ctx context.Context, v string) error {
+	return s.SetSetting(ctx, SettingHomeScreen, v)
 }
 
 // LogLevel returns the stored log-level override, or "" when none is set and

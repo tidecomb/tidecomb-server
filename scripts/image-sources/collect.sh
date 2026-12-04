@@ -131,5 +131,9 @@ built from the archives here without changes.
 README
 
 cd "$out"
+# Dockerfile.sources copies these (and SHA256SUMS, written below) and nothing else.
+expected="Dockerfile README.txt czkawka-crates tidecomb ubuntu ubuntu-packages.txt upstream"
+[ "$(ls -A | LC_ALL=C sort | tr '\n' ' ')" = "$expected " ] ||
+    die "$out holds something Dockerfile.sources does not copy: $(ls -A | tr '\n' ' ')"
 find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 echo "collected $(wc -l < SHA256SUMS) files, $(du -sh "$out" | cut -f1)"

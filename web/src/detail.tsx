@@ -11,7 +11,18 @@ import {
   viewTier,
 } from "./api";
 import { PhotoView, PhotoViewHandle } from "./photoview";
-import { MenuButton, MenuItem, Stars, StarPicker, fileKind } from "./components";
+import {
+  MenuBar,
+  MenuButton,
+  MenuHeading,
+  MenuItem,
+  MenuNote,
+  MenuSeparator,
+  Stars,
+  StarPicker,
+  fileKind,
+} from "./components";
+import { ShortcutsHelp } from "./shortcutshelp";
 import { AddToCollectionModal } from "./collections";
 import { DeleteModal } from "./deletefiles";
 import { MoveModal } from "./movefiles";
@@ -167,6 +178,18 @@ export function FileDetail({
   // The convert target, or null when the modal is closed — the button
   // pressed is what names the format, so there is nothing to choose inside.
   const [convertTo, setConvertTo] = useState<PhotoFormat | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  // Every dialog this page can open, in one flag: an open modal owns the
+  // keyboard, so each key binding on the page (player, photo, rating,
+  // ?/e) stands down while it is true.
+  const anyModal =
+    showEdit || showRename || showAddColl || showDelete || showMove || showOrganize ||
+    showRefresh || metaModal || showMovConvert || showEncodeApply || showTranscribe ||
+    convertTo !== null || showShortcuts;
+  // Whether `e` may open Edit metadata, written during render once the file
+  // (and so the viewer's rights over it) is known; the key effect below
+  // runs before that point and reads it through the ref.
+  const canEditMetaRef = useRef(false);
   const [tab, setTab] = useState<TabKey>("details");
   const [autoAdvance, setAutoAdvance] = useState(loadAutoAdvance);
   const [dwell, setDwell] = useState(loadDwell);
@@ -349,10 +372,7 @@ export function FileDetail({
   // there the queue arrows stay click-only. An open modal owns the
   // keyboard — the guard InlineRating established.
   useEffect(() => {
-    if (
-      !isPhoto || showEdit || showRename || showAddColl || showDelete ||
-      showMove || showOrganize || showRefresh || metaModal || showMovConvert || showEncodeApply || showTranscribe || convertTo
-    ) {
+    if (!isPhoto || anyModal) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -379,15 +399,12 @@ export function FileDetail({
         photoRef.current?.zoomBy(1 / 1.4);
         return;
       }
-      if (e.key === "0") {
-        e.preventDefault();
-        photoRef.current?.reset();
-        return;
-      }
       // Arrows step the queue at fit and pan the image while zoomed: to
       // someone who has magnified a photo, "→" means move across it, not
-      // "next". Escape is deliberately unbound — in fullscreen the browser
-      // owns it — so `0` is the way back to fit.
+      // "next". There is no key back to fit: `0` belongs to the rating (it
+      // used to do both, and clearing a photo's rating to un-zoom it was
+      // not a trade anyone would choose), Escape belongs to the browser in
+      // fullscreen, and `-` or the Fit button get there.
       const pan: Record<string, [number, number]> = {
         ArrowLeft: [-0.2, 0],
         ArrowRight: [0.2, 0],
@@ -412,8 +429,32 @@ export function FileDetail({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isPhoto, inSession, photoZoomed, showEdit, showRename, showAddColl, showDelete,
-      showMove, showOrganize, showRefresh, metaModal, showMovConvert, showEncodeApply, showTranscribe, convertTo, toggleFullscreen]);
+  }, [isPhoto, inSession, photoZoomed, anyModal, toggleFullscreen]);
+
+  // Page-wide keys for every kind: `?` lists the shortcuts and `e` opens
+  // Edit metadata. Listed in shortcuts.ts with the rest.
+  useEffect(() => {
+    if (anyModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowShortcuts(true);
+      } else if (e.key === "e" && canEditMetaRef.current) {
+        e.preventDefault();
+        setShowEdit(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [anyModal]);
 
   if (error) return <div className="empty">{error}</div>;
   if (!file) return <div className="empty">Loading…</div>;
@@ -473,6 +514,7 @@ export function FileDetail({
       (l.type === kind || l.type === "mixed"),
   );
   const libHasStructure = !!libs.find((l) => l.id === file.library)?.structure;
+  canEditMetaRef.current = canEdit && !!writable;
 
   const tech: [string, string][] = [
     ["Track", file.track ? String(file.track) : ""],
@@ -598,6 +640,169 @@ export function FileDetail({
   // is the pop-up's, and whether arriving on a page may start it is that
   // session's decision, not this page's. See `useAudioSession.preview`.
 
+  // The action row: one primary button (Edit metadata, the most used
+  // action) and three menus. File is what you do *to the file* (download,
+  // rename, move, collect, delete); Edit is what you author (metadata,
+  // chapters, subtitles, thumbnail, cuts); Tools is what the machine runs
+  // over its bytes (convert, encode, transcribe, check, repair, metadata
+  // sync). The same three lists feed the narrow-screen ⋯, so the two
+  // layouts cannot offer different actions.
+  //
+  // Gates, unchanged from the buttons and ⋯ menu these replaced: Edit-menu
+  // editors need a writable library; anything that reads or rewrites the
+  // file's bytes also needs it mounted ("byte"). Download needs only the
+  // mount. A disabled item is still listed, and its menu says why once.
+  const byte = !!(writable && mounted);
+  const nav = (hash: string) => () => {
+    window.location.hash = hash;
+  };
+  const fileEntries: MenuEntry[] = [
+    {
+      label: "Download",
+      enabled: mounted,
+      // The server marks the response as an attachment, so this downloads
+      // the raw file rather than navigating the page.
+      onSelect: () => (window.location.href = api.downloadURL(id)),
+    },
+    ...(isPhoto && isHeic
+      ? [{ label: "Download JPG", enabled: mounted, onSelect: () => (window.location.href = api.jpegURL(id)) }]
+      : []),
+    ...(hasSubtitles
+      ? [
+          {
+            label: "Download subtitles",
+            enabled: mounted,
+            // v1: the default track only (server prefers the one it wrote,
+            // else the first one), as VTT. No per-track submenu yet for a
+            // file with more than one — narrow on purpose, revisit if that
+            // turns out to matter.
+            onSelect: () =>
+              (window.location.href = api.subtitlesURL(id, undefined, "vtt", true)),
+          },
+        ]
+      : []),
+    SEP,
+    ...(canEdit ? [{ label: "Rename…", enabled: byte, onSelect: () => setShowRename(true) }] : []),
+    ...(canEdit && moveTargets.length > 0
+      ? [{ label: "Move to folder…", enabled: byte, onSelect: () => setShowMove(true) }]
+      : []),
+    ...(canEdit && libHasStructure
+      ? [{ label: "Organize…", enabled: byte, onSelect: () => setShowOrganize(true) }]
+      : []),
+    { label: "Add to collection…", onSelect: () => setShowAddColl(true) },
+    SEP,
+    ...(canEdit
+      ? [{ label: "Delete…", enabled: byte, danger: true, onSelect: () => setShowDelete(true) }]
+      : []),
+  ];
+  const editEntries: MenuEntry[] = canEdit
+    ? [
+        { label: "Edit metadata…", enabled: !!writable, shortcut: "E", onSelect: () => setShowEdit(true) },
+        SEP,
+        ...(isVideo
+          ? [
+              {
+                label: "Edit chapters",
+                enabled: !!writable,
+                onSelect: nav(chaptersHref ?? `#/file/${id}/chapters`),
+              },
+              ...(hasSubtitles
+                ? [
+                    {
+                      label: "Edit subtitles",
+                      enabled: byte,
+                      onSelect: nav(subtitlesHref ?? `#/file/${id}/subtitles`),
+                    },
+                  ]
+                : []),
+              {
+                label: "Pick thumbnail",
+                enabled: !!writable,
+                onSelect: nav(thumbnailHref ?? `#/file/${id}/thumbnail`),
+              },
+              { label: "Cut video", enabled: !!writable, onSelect: nav(cutHref ?? `#/file/${id}/cut`) },
+            ]
+          : []),
+      ]
+    : [];
+  const toolEntries: MenuEntry[] = canEdit
+    ? [
+        // Converting re-encodes the photo and retires the original into the
+        // trash, so it takes the byte gate, not just the editor's.
+        ...convertTargets.map((f) => ({
+          label: `Convert to ${FORMAT_LABELS[f]}…`,
+          enabled: byte,
+          onSelect: () => setConvertTo(f),
+        })),
+        // .mov cannot carry an embedded thumbnail cover at all — ffmpeg's
+        // "mov" muxer flavor silently drops it — so converting to .mp4 first
+        // is the only way a .mov file ever gets a picked thumbnail; an .mkv
+        // usually holds an .mp4's own streams in another wrapper. Streams
+        // are copied, never re-encoded (convert.LosslessSource).
+        ...(isVideo && /\.(mov|mkv)$/i.test(file.path)
+          ? [{ label: "Convert to MP4…", enabled: byte, onSelect: () => setShowMovConvert(true) }]
+          : []),
+        // Re-encodes the picture to h265 against a stored profile; an
+        // encoding profile has no meaning for audio or photos. Any video
+        // container is accepted, and the pass names a refusal per file
+        // rather than the client duplicating the check.
+        ...(isVideo
+          ? [{ label: "Encode…", enabled: byte, onSelect: () => setShowEncodeApply(true) }]
+          : []),
+        // Whisper writes a mov_text track, which only an MP4-family container
+        // can hold; an unsupported container still shows the action and the
+        // server names the remedy in its refusal.
+        ...(isVideo || isAudio
+          ? [
+              {
+                label: "Transcribe speech to text…",
+                enabled: byte,
+                onSelect: () => setShowTranscribe(true),
+              },
+            ]
+          : []),
+        { heading: "Check" },
+        {
+          label: "Validate (check for damage)…",
+          enabled: byte,
+          onSelect: () => setShowValidate(true),
+        },
+        // Fixes known structural problems (docs/user/repair.md) on a copy
+        // that replaces the file — never a re-encode. The dialog checks the
+        // file live, so it also answers "is anything wrong?" for a file
+        // Validate never flagged.
+        ...(isVideo || isAudio
+          ? [{ label: "Repair file…", enabled: byte, onSelect: () => setShowRepair(true) }]
+          : []),
+        { heading: "Metadata sync" },
+        {
+          label: "Refresh metadata from file…",
+          enabled: byte,
+          onSelect: () => setShowRefresh(true),
+        },
+        // Writes the tags the index still holds back into the file — for a
+        // file replaced by one another app stripped. The confirm says when
+        // it is useful: only before anything re-reads the file.
+        {
+          label: "Set file metadata from database…",
+          enabled: byte,
+          onSelect: () => {
+            if (!window.confirm(RESTORE_META_CONFIRM)) return;
+            setRestoreMeta({ running: true });
+            api
+              .restoreMetadata(id)
+              .then((result) => setRestoreMeta({ result }))
+              .catch((e) => setRestoreMeta({ error: String(e.message ?? e) }));
+          },
+        },
+      ]
+    : [];
+  const menus: { name: string; entries: MenuEntry[] }[] = [
+    { name: "File", entries: fileEntries },
+    { name: "Edit", entries: editEntries },
+    { name: "Tools", entries: toolEntries },
+  ].filter((m) => tidyEntries(m.entries).some(isItem));
+
   return (
     <div className="detail">
       {/* Pinned to the top of the scrolling .content pane so Back and the
@@ -608,294 +813,53 @@ export function FileDetail({
         </a>
         <div className="detail-head">
           <h2>{file.title ?? file.path.split("/").pop()}</h2>
-          {canEdit &&
-            (writable ? (
-              <button className="raw-btn" onClick={() => setShowEdit(true)}>
-                Edit Metadata
-              </button>
-            ) : (
-              <button className="raw-btn" disabled title={disabledEditTitle}>
-                Edit Metadata
-              </button>
-            ))}
-          <button className="raw-btn" onClick={() => setShowAddColl(true)}>
-            Add to Collection
+          {/* Edit metadata is the most used action, so it sits on the title
+              itself as a bare pencil; the menus follow, then the shortcuts
+              (i) alone at the far right. Icons are inline SVG rather than
+              glyphs, which render inconsistently (⌨ drew as a dash). */}
+          {canEdit && (
+            <button
+              className="icon-btn detail-edit"
+              disabled={!writable}
+              title={writable ? "Edit metadata (E)" : disabledEditTitle}
+              aria-label="Edit metadata"
+              aria-keyshortcuts="E"
+              onClick={() => setShowEdit(true)}
+            >
+              <PencilIcon />
+            </button>
+          )}
+          <div className="detail-actions">
+            <MenuBar label="File actions" className="detail-menubar">
+              {menus.map((m) => (
+                <MenuButton key={m.name} text={m.name}>
+                  {(close) => renderEntries(m.entries, close, disabledEditTitle)}
+                </MenuButton>
+              ))}
+            </MenuBar>
+            {/* Narrow screens: the same three lists in one ⋯, each under its
+                menu's name. */}
+            <div className="detail-compact-menu">
+              <MenuButton label="Actions">
+                {(close) =>
+                  menus.map((m) => (
+                    <div key={m.name} className="menu-section">
+                      <MenuHeading>{m.name}</MenuHeading>
+                      {renderEntries(m.entries, close, undefined, true)}
+                    </div>
+                  ))
+                }
+              </MenuButton>
+            </div>
+          </div>
+          <button
+            className="icon-btn detail-keys"
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts (?)"
+            onClick={() => setShowShortcuts(true)}
+          >
+            <InfoIcon />
           </button>
-          {isVideo &&
-            canEdit &&
-            (writable ? (
-              <button
-                className="raw-btn"
-                onClick={() => {
-                  window.location.hash = chaptersHref ?? `#/file/${id}/chapters`;
-                }}
-              >
-                Edit Chapters
-              </button>
-            ) : (
-              <button className="raw-btn" disabled title={disabledEditTitle}>
-                Edit Chapters
-              </button>
-            ))}
-          {isVideo &&
-            canEdit &&
-            (writable ? (
-              <button
-                className="raw-btn"
-                onClick={() => {
-                  window.location.hash = thumbnailHref ?? `#/file/${id}/thumbnail`;
-                }}
-              >
-                Pick Thumbnail
-              </button>
-            ) : (
-              <button className="raw-btn" disabled title={disabledEditTitle}>
-                Pick Thumbnail
-              </button>
-            ))}
-          {isVideo &&
-            canEdit &&
-            (writable ? (
-              <button
-                className="raw-btn"
-                onClick={() => {
-                  window.location.hash = cutHref ?? `#/file/${id}/cut`;
-                }}
-              >
-                Cut Video
-              </button>
-            ) : (
-              <button className="raw-btn" disabled title={disabledEditTitle}>
-                Cut Video
-              </button>
-            ))}
-          <MenuButton label="More actions">
-            {(close) => (
-              <>
-                <MenuItem
-                  label="Download"
-                  disabled={!mounted}
-                  description={!mounted ? disabledEditTitle : undefined}
-                  onClick={() => {
-                    close();
-                    // The server marks the response as an attachment, so this
-                    // downloads the raw file rather than navigating the page.
-                    window.location.href = api.downloadURL(id);
-                  }}
-                />
-                {isPhoto && isHeic && (
-                  <MenuItem
-                    label="Download JPG"
-                    disabled={!mounted}
-                    description={!mounted ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      window.location.href = api.jpegURL(id);
-                    }}
-                  />
-                )}
-                {hasSubtitles && (
-                  <MenuItem
-                    label="Download Subtitles"
-                    disabled={!mounted}
-                    description={!mounted ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      // v1: the default track only (server prefers the one
-                      // it wrote, else the first one), as VTT. No per-track
-                      // submenu yet for a file with more than one — narrow
-                      // on purpose, revisit if that turns out to matter.
-                      window.location.href = api.subtitlesURL(id, undefined, "vtt", true);
-                    }}
-                  />
-                )}
-                {isVideo && canEdit && hasSubtitles && (
-                  <MenuItem
-                    label="Edit Subtitles"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      window.location.hash = subtitlesHref ?? `#/file/${id}/subtitles`;
-                    }}
-                  />
-                )}
-                {canEdit && (
-                  <MenuItem
-                    label="Rename"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowRename(true);
-                    }}
-                  />
-                )}
-                {canEdit && moveTargets.length > 0 && (
-                  <MenuItem
-                    label="Move to folder…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowMove(true);
-                    }}
-                  />
-                )}
-                {canEdit && libHasStructure && (
-                  <MenuItem
-                    label="Organize…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowOrganize(true);
-                    }}
-                  />
-                )}
-                {/* Converting re-encodes the photo and retires the original
-                    into the trash, so it takes the byte-touching gate
-                    (writable AND mounted), not just the editor's. */}
-                {canEdit &&
-                  convertTargets.map((f) => (
-                    <MenuItem
-                      key={f}
-                      label={`Convert to ${FORMAT_LABELS[f]}…`}
-                      disabled={!(writable && mounted)}
-                      description={!(writable && mounted) ? disabledEditTitle : undefined}
-                      onClick={() => {
-                        close();
-                        setConvertTo(f);
-                      }}
-                    />
-                  ))}
-                {/* .mov cannot carry an embedded thumbnail cover at all —
-                    ffmpeg's "mov" muxer flavor silently drops it — so
-                    converting to .mp4 first is the only way a .mov file
-                    ever gets a picked thumbnail; an .mkv usually holds an
-                    .mp4's own streams in another wrapper. Video/audio
-                    stream-copied, never re-encoded (convert.LosslessSource
-                    on the server); the byte-touching gate (writable AND
-                    mounted), same as the photo Convert action above. */}
-                {canEdit && isVideo && /\.(mov|mkv)$/i.test(file.path) && (
-                  <MenuItem
-                    label="Convert to MP4…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowMovConvert(true);
-                    }}
-                  />
-                )}
-                {/* Re-encodes the video's picture to h265 against a stored
-                    profile (video cutter item stage 5), so it takes the same
-                    byte-touching gate as Convert to MP4 above, plus a video
-                    file — an encoding profile has no meaning for audio or
-                    photos. Any video container is accepted (non-MP4 ones
-                    land as .mp4); embedded cover art still shows the
-                    action, and the pass names the reason per file rather
-                    than the client trying to duplicate the check (same
-                    posture as Transcribe below). */}
-                {canEdit && isVideo && (
-                  <MenuItem
-                    label="Encode…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowEncodeApply(true);
-                    }}
-                  />
-                )}
-                {canEdit && (
-                  <MenuItem
-                    label="Refresh metadata from file…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowRefresh(true);
-                    }}
-                  />
-                )}
-                {canEdit && (
-                  <MenuItem
-                    label="Validate (check for damage)…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowValidate(true);
-                    }}
-                  />
-                )}
-                {/* Fixes known structural problems (docs/user/repair.md) on a
-                    copy that replaces the file — never a re-encode. The dialog
-                    checks the file live, so it also answers "is anything
-                    wrong?" for a file Validate never flagged. */}
-                {canEdit && (isVideo || isAudio) && (
-                  <MenuItem
-                    label="Repair file…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowRepair(true);
-                    }}
-                  />
-                )}
-                {/* Writes the tags the index still holds back into the file —
-                    for a file replaced by one another app stripped. The
-                    confirm says when it is useful: only before anything
-                    re-reads the file. The result is one synchronous request,
-                    shown in its own modal the moment OK is clicked. */}
-                {canEdit && (
-                  <MenuItem
-                    label="Set file metadata from database…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      if (!window.confirm(RESTORE_META_CONFIRM)) return;
-                      setRestoreMeta({ running: true });
-                      api
-                        .restoreMetadata(id)
-                        .then((result) => setRestoreMeta({ result }))
-                        .catch((e) => setRestoreMeta({ error: String(e.message ?? e) }));
-                    }}
-                  />
-                )}
-                {/* Whisper writes a mov_text track, which only an MP4-family
-                    container can hold — the same set kind derives video/audio
-                    from. A photo has no audio track, so it never offers this.
-                    An unsupported container (.avi, .mkv, …) still shows the
-                    action; the server names the remedy in its refusal rather
-                    than the client trying to duplicate that check. */}
-                {canEdit && (isVideo || isAudio) && (
-                  <MenuItem
-                    label="Transcribe speech to text…"
-                    disabled={!(writable && mounted)}
-                    description={!(writable && mounted) ? disabledEditTitle : undefined}
-                    onClick={() => {
-                      close();
-                      setShowTranscribe(true);
-                    }}
-                  />
-                )}
-              </>
-            )}
-          </MenuButton>
-          {canEdit &&
-            (writable && mounted ? (
-              <button className="raw-btn danger" onClick={() => setShowDelete(true)}>
-                Delete
-              </button>
-            ) : (
-              <button className="raw-btn danger" disabled title={disabledEditTitle}>
-                Delete
-              </button>
-            ))}
         </div>
       </div>
       {!mounted && (
@@ -904,6 +868,20 @@ export function FileDetail({
           download, and editing are unavailable; the indexed metadata below is
           still shown. Reconnect the source to restore full access.
         </div>
+      )}
+      {showShortcuts && (
+        <ShortcutsHelp
+          kind={kind === "audio" ? "audio" : kind === "photo" ? "photo" : "video"}
+          flags={{
+            session: inSession,
+            chapters: chapters.length > 0,
+            noChapters: chapters.length === 0,
+            subtitles: hasSubtitles,
+            rate: canEdit && !!writable && mounted,
+            edit: canEdit && !!writable,
+          }}
+          onClose={() => setShowShortcuts(false)}
+        />
       )}
       {showDelete && (
         <DeleteModal
@@ -1153,7 +1131,7 @@ export function FileDetail({
             file={file}
             // A modal owns the keyboard while it is open, and its own
             // StarPicker is the one that should respond there.
-            keysEnabled={!showEdit && !showRename && !showAddColl && !showDelete && !showMove && !showOrganize && !showRefresh && !metaModal && !showMovConvert && !showEncodeApply && !showTranscribe}
+            keysEnabled={!anyModal}
             onSaved={(updated) => {
               setFetched(updated);
               onFileUpdated?.(updated);
@@ -1231,7 +1209,7 @@ export function FileDetail({
             isFullscreen={isFull}
             onToggleFullscreen={toggleFullscreen}
             // A modal owns the keyboard while it is open.
-            keysEnabled={!showEdit && !showRename && !showAddColl && !showDelete && !showMove && !showOrganize && !showRefresh && !metaModal && !showMovConvert && !showEncodeApply && !showTranscribe}
+            keysEnabled={!anyModal}
             // Only the Chapters tab watches the playhead. Wiring this
             // unconditionally would re-render the metadata panels several
             // times a second for nothing.
@@ -1362,6 +1340,112 @@ function RawPanel({ id }: { id: string }) {
   );
 }
 
+// Icons for the title row, drawn with currentColor so they follow the
+// button's colour states.
+function PencilIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function InfoIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-5" />
+      <path d="M12 8h.01" />
+    </svg>
+  );
+}
+
+// MenuEntry is one line of the media view's action menus: an action, a
+// separator, or a section heading. The lists are data so that the menu
+// bar and the narrow-screen ⋯ render the same actions.
+type MenuEntry =
+  | {
+      label: string;
+      onSelect: () => void;
+      // Undefined means enabled.
+      enabled?: boolean;
+      danger?: boolean;
+      shortcut?: string;
+    }
+  | { sep: true }
+  | { heading: string };
+
+const SEP: MenuEntry = { sep: true };
+
+function isItem(e: MenuEntry): e is Extract<MenuEntry, { label: string }> {
+  return "label" in e;
+}
+
+// tidyEntries drops the separators and headings that conditional items
+// leave stranded: a heading with no item under it, a separator at either
+// end, or two in a row.
+function tidyEntries(entries: MenuEntry[]): MenuEntry[] {
+  const out: MenuEntry[] = [];
+  entries.forEach((e, i) => {
+    if ("heading" in e) {
+      const next = entries.slice(i + 1).find((n) => isItem(n) || "heading" in n);
+      if (next && isItem(next)) out.push(e);
+      return;
+    }
+    if ("sep" in e) {
+      if (out.length > 0 && !("sep" in out[out.length - 1])) out.push(e);
+      return;
+    }
+    out.push(e);
+  });
+  while (out.length > 0 && "sep" in out[out.length - 1]) out.pop();
+  return out;
+}
+
+// renderEntries draws one menu's entries. `reason` is shown once at the top
+// when any item is disabled, instead of under each one. `flat` turns
+// headings into separators, for the ⋯ that already heads each section with
+// its menu's name.
+function renderEntries(
+  entries: MenuEntry[],
+  close: () => void,
+  reason?: string,
+  flat?: boolean
+): React.ReactNode {
+  const list = tidyEntries(entries);
+  const anyDisabled = list.some((e) => isItem(e) && e.enabled === false);
+  return (
+    <>
+      {reason && anyDisabled && <MenuNote>{reason}</MenuNote>}
+      {list.map((e, i) => {
+        if ("sep" in e) return <MenuSeparator key={`sep${i}`} />;
+        if ("heading" in e)
+          return flat ? (
+            <MenuSeparator key={`h${i}`} />
+          ) : (
+            <MenuHeading key={`h${i}`}>{e.heading}</MenuHeading>
+          );
+        return (
+          <MenuItem
+            key={e.label}
+            label={e.label}
+            danger={e.danger}
+            shortcut={e.shortcut}
+            disabled={e.enabled === false}
+            onClick={() => {
+              close();
+              e.onSelect();
+            }}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 // InlineRating makes the star row under the title directly settable, so
 // rating a library costs one click per file instead of opening (and
 // dismissing) the edit modal for each — the difference between usable and
@@ -1423,9 +1507,10 @@ function InlineRating({
   }, [apply, keysEnabled]);
 
   return (
-    <span className="inline-rating" aria-busy={saving}>
+    // The 0–5 keys are listed in the ? dialog (shortcuts.ts) rather than
+    // in a hint beside the stars.
+    <span className="inline-rating" aria-busy={saving} title="Rating (keys 0–5)">
       <StarPicker value={value} onChange={(n) => void apply(n)} />
-      <span className="hint"> press 0–5</span>
       {error && <span className="edit-error"> {error}</span>}
     </span>
   );

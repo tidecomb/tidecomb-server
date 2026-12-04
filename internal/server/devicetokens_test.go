@@ -34,7 +34,7 @@ func deviceServer(t *testing.T) (*Server, http.Handler, *db.Store, db.User, stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := db.User{ID: db.NewID(), Username: "mike", PasswordHash: hash,
+	u := db.User{ID: db.NewID(), Username: "owner1", PasswordHash: hash,
 		Roles: map[string]string{"photos": db.RoleAdmin, "vault": db.RoleAdmin}, CreatedAt: 1}
 	if err := s.CreateUser(ctx, &u); err != nil {
 		t.Fatal(err)

@@ -581,6 +581,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/libraries", s.authIngest(s.handleLibraries))
 	mux.Handle("POST /api/libraries", s.adminOnly(s.handleLibraryCreate))
 	mux.Handle("GET /api/fs/dirs", s.adminOnly(s.handleFSDirs))
+	mux.Handle("GET /api/structure/preview", s.auth(s.handleStructurePreview))
 	mux.Handle("PATCH /api/libraries/{id}", s.adminOnly(s.handleLibraryUpdate))
 	mux.Handle("DELETE /api/libraries/{id}", s.adminOnly(s.handleLibraryDelete))
 	mux.Handle("POST /api/libraries/scan", s.auth(s.handleScanAll))

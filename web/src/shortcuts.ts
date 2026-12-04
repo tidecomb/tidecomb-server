@@ -1,0 +1,109 @@
+// The keyboard shortcuts of the media view (#/file/{id}), as one table the
+// "?" dialog reads. The handlers stay where they are; this table only
+// describes them:
+//
+//   - detail.tsx, the photo key effect: f, + / -, arrows (queue / pan)
+//   - detail.tsx, the page key effect: ?, e
+//   - detail.tsx, InlineRating: 0-5
+//   - player.tsx, Player's key effect: Space, arrows, Shift+arrows, [ ], m, c, f, + / -
+//
+// A binding added, changed or removed in one of those handlers changes its
+// row here in the same edit, or the dialog will promise a key that does
+// nothing.
+
+export type ShortcutKind = "video" | "audio" | "photo";
+
+// Conditions under which a row applies, beyond the file's kind. A row with
+// several needs all of them.
+export type ShortcutWhen =
+  | "session" // a play session (prev/next queue) is active
+  | "chapters" // the file has chapters
+  | "noChapters" // the file has none
+  | "subtitles" // the file has a text subtitle track
+  | "rate" // the viewer can set this file's rating
+  | "edit"; // the viewer can open Edit metadata
+
+export type ShortcutGroup = "Playback" | "Chapters" | "View" | "Photo" | "Queue" | "File";
+
+export interface Shortcut {
+  // Each entry is one key combination; alternatives are separate entries.
+  keys: string[];
+  label: string;
+  group: ShortcutGroup;
+  kinds: ShortcutKind[];
+  when?: ShortcutWhen[];
+}
+
+const ALL: ShortcutKind[] = ["video", "audio", "photo"];
+
+export const SHORTCUTS: Shortcut[] = [
+  // Player (video).
+  { keys: ["Space"], label: "Play / pause", group: "Playback", kinds: ["video"] },
+  { keys: ["←", "→"], label: "Back / forward 20 seconds", group: "Playback", kinds: ["video"] },
+  {
+    keys: ["Shift+←", "Shift+→"],
+    label: "Back / forward 1 minute",
+    group: "Playback",
+    kinds: ["video"],
+    when: ["noChapters"],
+  },
+  { keys: ["m"], label: "Mute / unmute", group: "Playback", kinds: ["video"] },
+  {
+    keys: ["c"],
+    label: "Subtitles on / off",
+    group: "Playback",
+    kinds: ["video"],
+    when: ["subtitles"],
+  },
+  {
+    keys: ["[", "]"],
+    label: "Previous / next chapter",
+    group: "Chapters",
+    kinds: ["video"],
+    when: ["chapters"],
+  },
+  {
+    keys: ["Shift+←", "Shift+→"],
+    label: "Previous / next chapter",
+    group: "Chapters",
+    kinds: ["video"],
+    when: ["chapters"],
+  },
+
+  // View: fullscreen and zoom, shared by the player and the photo viewer.
+  { keys: ["f"], label: "Fullscreen on / off", group: "View", kinds: ["video", "photo"] },
+  { keys: ["+", "-"], label: "Zoom in / out", group: "View", kinds: ["video", "photo"] },
+  { keys: ["←", "↑", "→", "↓"], label: "Pan while zoomed", group: "Photo", kinds: ["photo"] },
+
+  // Queue: only photos step with the arrows; video and audio keep them for
+  // seeking, so their queue arrows stay click-only.
+  {
+    keys: ["←", "→"],
+    label: "Previous / next (at fit)",
+    group: "Queue",
+    kinds: ["photo"],
+    when: ["session"],
+  },
+
+  // File.
+  { keys: ["0–5"], label: "Set the rating (0 clears it)", group: "File", kinds: ALL, when: ["rate"] },
+  { keys: ["e"], label: "Edit metadata", group: "File", kinds: ALL, when: ["edit"] },
+  { keys: ["?"], label: "Show these shortcuts", group: "File", kinds: ALL },
+];
+
+export const GROUP_ORDER: ShortcutGroup[] = ["Playback", "Chapters", "View", "Photo", "Queue", "File"];
+
+// shortcutsFor returns the rows that apply to one file as the viewer sees
+// it, grouped in display order. Pure, so it can be checked without a DOM.
+export function shortcutsFor(
+  kind: ShortcutKind,
+  flags: Partial<Record<ShortcutWhen, boolean>>
+): { group: ShortcutGroup; rows: Shortcut[] }[] {
+  const rows = SHORTCUTS.filter(
+    (s) => s.kinds.includes(kind) && (s.when ?? []).every((w) => flags[w])
+  );
+  return GROUP_ORDER.map((group) => ({
+    group,
+    rows: rows.filter((r) => r.group === group),
+  })).filter((g) => g.rows.length > 0);
+}

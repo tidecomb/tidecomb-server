@@ -127,7 +127,7 @@ func rawJPEG(dir string, body []byte) (w, h int, px []byte, err error) {
 func referenceFrame(src string, t float64, w, h int) ([]byte, error) {
 	args := []string{"-nostdin", "-v", "error", "-ss", strconv.FormatFloat(t, 'f', 3, 64), "-i", src, "-frames:v", "1",
 		"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic", w, h), "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"}
-	out, err := exec.Command("ffmpeg", args...).Output()
+	out, err := runTool(false, "ffmpeg", args...)
 	if err != nil || len(out) == 0 {
 		return nil, fmt.Errorf("reference frame of %s at %gs: %v", filepath.Base(src), t, err)
 	}
