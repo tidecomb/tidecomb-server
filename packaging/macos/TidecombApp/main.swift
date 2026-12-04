@@ -30,11 +30,19 @@
 //      restarts the server and, if it does not come up, puts the previous file
 //      back (applyEnvFile). See TC-0185.
 //
+//   4. Start at Login. A "Start at Login" menu item registers the app itself
+//      as a login item (SMAppService.mainApp), offered once on first run and
+//      never turned on without asking. This is login, not boot: nothing runs
+//      until a user logs in, so a headless machine also needs automatic login.
+//      The state is read back from the system each time the menu opens, since
+//      the user can also change it in System Settings > General > Login Items.
+//
 // Compiled on macOS in Phase 2 (`swiftc`, no Apple account required): this file
 // plus EnvFile.swift and AdvancedSettings.swift. See TC-0003.
 
 import AppKit
 import Foundation
+import ServiceManagement
 import dnssd
 
 // MARK: - Discovery contract (mirrors internal/discovery)
@@ -52,6 +60,7 @@ private enum Discovery {
 private enum PrefKey {
     static let didSeedAdmin = "DidSeedAdmin"
     static let shareOnLocalNetwork = "ShareOnLocalNetwork"
+    static let didOfferLoginItem = "DidOfferLoginItem"
 }
 
 private let serverPort: UInt16 = 8080
@@ -123,9 +132,10 @@ final class BonjourAdvertiser {
 
 // MARK: - App
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var shareMenuItem: NSMenuItem!
+    private var loginMenuItem: NSMenuItem!
     private var server: Process?
     private let advertiser = BonjourAdvertiser()
     private let defaults = UserDefaults.standard
@@ -166,6 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             seed = credentials
         }
         startServer(seed: seed)
+        // After the run loop is up, so the offer follows the admin prompt
+        // rather than racing it, and only when the server actually started.
+        DispatchQueue.main.async { [weak self] in self?.offerLoginItemOnce() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -198,13 +211,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shareMenuItem.state = sharingEnabled ? .on : .off
         menu.addItem(shareMenuItem)
 
+        loginMenuItem = NSMenuItem(title: "Start at Login",
+                                   action: #selector(toggleLoginItem), keyEquivalent: "")
+        menu.addItem(loginMenuItem)
+
         menu.addItem(withTitle: "Advanced Settings…",
                      action: #selector(openAdvancedSettings), keyEquivalent: ",")
 
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Tidecomb",
                      action: #selector(quit), keyEquivalent: "q")
+        menu.delegate = self
         statusItem.menu = menu
+        refreshLoginMenuItem()
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshLoginMenuItem()
+    }
+
+    // MARK: - Start at Login
+
+    private var loginItemEnabled: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    /// Reads the state back from the system rather than from a preference:
+    /// System Settings > General > Login Items can change it behind our back.
+    private func refreshLoginMenuItem() {
+        loginMenuItem.state = loginItemEnabled ? .on : .off
+    }
+
+    @objc private func toggleLoginItem() {
+        setLoginItem(!loginItemEnabled)
+    }
+
+    /// Registers or unregisters the app as a login item. `.requiresApproval`
+    /// means the user switched it off in System Settings; only they can turn
+    /// it back on there, so open that pane rather than fail silently.
+    private func setLoginItem(_ on: Bool) {
+        do {
+            if on {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            if on && SMAppService.mainApp.status == .requiresApproval {
+                showAlert("Allow Tidecomb Server in Login Items",
+                          detail: "Turn Tidecomb Server on under System Settings > General > Login Items.")
+                SMAppService.openSystemSettingsLoginItems()
+            } else {
+                showAlert(on ? "Could not turn on Start at Login" : "Could not turn off Start at Login",
+                          detail: error.localizedDescription)
+            }
+        }
+        refreshLoginMenuItem()
+    }
+
+    /// Asks once whether to start at login. The answer is never assumed: a
+    /// login item is a standing change to the user's Mac, so it is a choice
+    /// they make. Either answer, or a login item that is already on, ends the
+    /// offer for good; the menu item stays for changing it later.
+    private func offerLoginItemOnce() {
+        guard server != nil, !defaults.bool(forKey: PrefKey.didOfferLoginItem) else { return }
+        defaults.set(true, forKey: PrefKey.didOfferLoginItem)
+        guard !loginItemEnabled else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Start Tidecomb Server when you log in?"
+        alert.informativeText = "Your libraries stay available to the dashboard and the mobile apps "
+            + "after a restart, without opening the app by hand. You can change this any time "
+            + "from the menu bar icon."
+        alert.addButton(withTitle: "Start at Login")
+        alert.addButton(withTitle: "Not Now")
+        if alert.runModal() == .alertFirstButtonReturn {
+            setLoginItem(true)
+        }
     }
 
     /// A menu-bar (accessory) app has no main menu, and without one the standard
@@ -451,7 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The name shown in client pickers. `localizedName` is the friendly
-    /// "Mike's Mac mini" from Sharing preferences; dns_sd handles uniquing if
+    /// "Sam's Mac mini" from Sharing preferences; dns_sd handles uniquing if
     /// two machines somehow share it.
     private func instanceName() -> String {
         let name = Host.current().localizedName?.trimmingCharacters(in: .whitespaces) ?? ""
