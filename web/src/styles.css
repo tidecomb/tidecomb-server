@@ -419,8 +419,8 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    goes to the media itself rather than being shared with a key/value
    column that had no use for it. */
 .detail { padding: 18px 22px; max-width: 1500px; }
-/* Back link + title/action row, pinned so they stay reachable after
-   scrolling down to the Details tab. Also used by every full-page editor
+/* Header rows (on the media view: Back + title + stars, then the menus),
+   pinned so they stay reachable after scrolling down to the Details tab. Also used by every full-page editor
    (chapters, cutter, thumbnail picker, subtitles: .chapter-editor has the
    same 18px/22px padding the negative margin below assumes). .content is the scroll container, so
    top: 0 is the top of the content pane (same mechanism as .browse-bar).
@@ -428,8 +428,8 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    above or beside it once pinned; the opaque background lets the page
    scroll under it. z-index sits above the player HUD/arrows (2) — the ⋯
    menu (10) lives inside this stacking context, so it still opens over
-   the video — and below modals (100). No border: unscrolled, the rating
-   line sits directly under the title and a rule would split them. */
+   the video — and below modals (100). No border: unscrolled, the media
+   sits directly under the header and a rule would add nothing. */
 .detail-sticky {
   position: sticky;
   top: 0;
@@ -440,7 +440,6 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
 }
 .detail .back { margin-bottom: 12px; display: inline-block; }
 .detail h2 { margin: 0 0 4px; }
-.detail .sub { color: var(--text-dim); margin-bottom: 16px; }
 .detail video, .detail img.thumb { width: 100%; border-radius: 6px; background: #000; }
 /* img.thumb is audio cover art now — photos moved to .photo-viewport when
    they gained zoom. Same height cap the video gets: tall artwork at full
@@ -1614,11 +1613,24 @@ dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; ma
 dl.kv dt { color: var(--text-dim); }
 dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .detail-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-/* Title, then a bare pencil (Edit metadata), a gap, the File/Edit/Tools
-   menus, and the shortcuts (i) alone at the far right. */
-.detail-head:has(.detail-actions) { justify-content: flex-start; align-items: center; gap: 4px; }
 .detail-head h2 { min-width: 0; overflow-wrap: anywhere; }
-.detail-actions { display: flex; align-items: center; gap: 2px; margin-left: 14px; }
+/* Media view header, row 1: Back, the title (one line, ellipsis; the full
+   name is its tooltip), a bare pencil (Edit metadata), the stars. Row 2:
+   the File/Edit/Tools menus from the left edge, the shortcuts (i) at the
+   far right. */
+.detail-titlebar { display: flex; align-items: center; gap: 4px; }
+.detail-titlebar .back { margin: 0 12px 0 0; flex-shrink: 0; white-space: nowrap; }
+.detail-titlebar h2 {
+  margin: 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.detail-titlebar .detail-edit { flex-shrink: 0; }
+.detail-rating { flex-shrink: 0; margin-left: 8px; white-space: nowrap; }
+.detail-menurow { display: flex; align-items: center; gap: 4px; margin: 6px 0 0 -9px; padding-bottom: 12px; }
+.detail-actions { display: flex; align-items: center; gap: 2px; }
 .icon-btn {
   background: none;
   border: 1px solid transparent;
@@ -1755,8 +1767,8 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   color: var(--muted, #9aa4b2);
   margin-left: 6px;
 }
-/* The rating shown under a file's title, made directly settable. It sits
-   inline in .detail .sub, so the picker must not force its own line. */
+/* The rating beside a file's title, made directly settable. It sits
+   inline in .detail-titlebar, so the picker must not force its own line. */
 .inline-rating { display: inline-flex; align-items: center; gap: 8px; }
 .inline-rating .star-picker { display: inline-flex; }
 .inline-rating .hint { color: var(--text-dim); font-size: 12px; }

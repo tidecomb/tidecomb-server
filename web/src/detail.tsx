@@ -803,19 +803,23 @@ export function FileDetail({
     { name: "Tools", entries: toolEntries },
   ].filter((m) => tidyEntries(m.entries).some(isItem));
 
+  const displayName = file.title ?? file.path.split("/").pop();
+
   return (
     <div className="detail">
-      {/* Pinned to the top of the scrolling .content pane so Back and the
-          actions stay reachable from the Details tab far below the media. */}
+      {/* Pinned to the top of the scrolling .content pane so Back, the
+          rating and the actions stay reachable from the Details tab far
+          below the media. Two rows: Back, title, pencil and stars; then the
+          menus from the left edge like an app's menu bar, so they don't
+          move with the title's length. */}
       <div className="detail-sticky">
-        <a className="back" href={backHref} onClick={onBack}>
-          ← {backLabel}
-        </a>
-        <div className="detail-head">
-          <h2>{file.title ?? file.path.split("/").pop()}</h2>
+        <div className="detail-titlebar">
+          <a className="back" href={backHref} onClick={onBack}>
+            ← {backLabel}
+          </a>
+          <h2 title={displayName}>{displayName}</h2>
           {/* Edit metadata is the most used action, so it sits on the title
-              itself as a bare pencil; the menus follow, then the shortcuts
-              (i) alone at the far right. Icons are inline SVG rather than
+              itself as a bare pencil. Icons are inline SVG rather than
               glyphs, which render inconsistently (⌨ drew as a dash). */}
           {canEdit && (
             <button
@@ -829,6 +833,24 @@ export function FileDetail({
               <PencilIcon />
             </button>
           )}
+          <div className="detail-rating">
+            {canEdit && writable && mounted ? (
+              <InlineRating
+                file={file}
+                // A modal owns the keyboard while it is open, and its own
+                // StarPicker is the one that should respond there.
+                keysEnabled={!anyModal}
+                onSaved={(updated) => {
+                  setFetched(updated);
+                  onFileUpdated?.(updated);
+                }}
+              />
+            ) : (
+              <Stars file={file} />
+            )}
+          </div>
+        </div>
+        <div className="detail-menurow">
           <div className="detail-actions">
             <MenuBar label="File actions" className="detail-menubar">
               {menus.map((m) => (
@@ -1125,22 +1147,6 @@ export function FileDetail({
           }}
         />
       )}
-      <div className="sub">
-        {canEdit && writable && mounted ? (
-          <InlineRating
-            file={file}
-            // A modal owns the keyboard while it is open, and its own
-            // StarPicker is the one that should respond there.
-            keysEnabled={!anyModal}
-            onSaved={(updated) => {
-              setFetched(updated);
-              onFileUpdated?.(updated);
-            }}
-          />
-        ) : (
-          <Stars file={file} />
-        )}
-      </div>
       {/* One frame for every kind. It is the fullscreen target and the
           anchor for the arrows, and it sits outside the keyed player so
           fullscreen survives a queue step. */}
