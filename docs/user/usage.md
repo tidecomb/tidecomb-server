@@ -380,6 +380,37 @@ but the bytes are still there:
 
 `tidecomb convert` retires converted originals into the same directory.
 
+## The file's page
+
+A file's page shows a pencil (**Edit metadata**) and three menus next to its title:
+
+- **File**: download, rename, move to a folder, organize, add to a
+  collection, and delete.
+- **Edit**: metadata, chapters, subtitles, thumbnail, and cutting a video.
+- **Tools**: convert, encode, transcribe, check for damage, repair, and
+  copying metadata between the file and the index.
+
+Which items appear depends on the kind of file and on your access to its
+library. On a narrow screen the three menus share one **⋯** button.
+
+### Keyboard shortcuts
+
+Press **?** on a file's page (or click the **ⓘ** at the right of its title row) to list the keys that work for
+that file. They include:
+
+| Key | Does |
+|---|---|
+| Space | Play / pause (video) |
+| ← / → | Back / forward 20 seconds (video); previous / next photo in a slideshow |
+| Shift+← / Shift+→ | Previous / next chapter, or 1 minute when there are none (video) |
+| [ / ] | Previous / next chapter (video) |
+| m | Mute / unmute (video) |
+| c | Subtitles on / off (video with subtitles) |
+| f | Fullscreen on / off |
+| + / − | Zoom in / out (the **Fit** button above the zoom controls returns to the whole picture) |
+| 0–5 | Set the rating (0 clears it) |
+| e | Edit metadata |
+
 ## Repairing files
 
 A file with a known structural problem (stray data after the media, a
