@@ -136,21 +136,21 @@
   },
   {
    "name": "whisper.cpp",
-   "version": "1.9.2",
+   "version": "1.9.6",
    "kind": "bottle",
    "license": "MIT",
    "copyleft": false,
-   "repo": "whisper-cpp",
+   "repo": "whisper.cpp",
    "formula": "whisper.cpp",
-   "sha256": "c96d59cc9322a25f3b488b5f01d2a91aa6e2298ba2f39239108e1c85cb549460",
+   "sha256": "8399aa3bbc282efe6b063cc3c97952b41ff117e309f79b5cf0f9e6f40944f46a",
    "license_files": [
     "LICENSE",
     "AUTHORS"
    ],
    "sources": [
     {
-     "url": "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.2.tar.gz",
-     "sha256": "a6abd064fcca8b85e794d205abf328c522e9451db43a3eadc178b883b7d0e9cd"
+     "url": "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz",
+     "sha256": "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445"
     }
    ],
    "note": "whisper-cli has miniaudio and stb_vorbis compiled in, from examples/ in this source.",
@@ -169,12 +169,12 @@
   },
   {
    "name": "ggml",
-   "version": "0.22.0",
+   "version": "1.1.1",
    "kind": "bottle",
    "license": "MIT",
    "copyleft": false,
    "repo": "ggml",
-   "sha256": "aa966c4e6493048c0cf5267229df63729633602c0978d238c2cc96fda1960b52",
+   "sha256": "e848998cf2b7b3ad2ab2034c704fca24319dccb08dbf290d3a81c5e6dce68937",
    "license_files": [
     "LICENSE",
     "AUTHORS"
@@ -372,12 +372,12 @@
   },
   {
    "name": "kid3",
-   "version": "3.10.1",
+   "version": "3.10.2",
    "kind": "dmg",
    "license": "GPL-2.0-or-later",
    "copyleft": true,
-   "url": "https://downloads.sourceforge.net/project/kid3/kid3/3.10.1/kid3-3.10.1-Darwin-arm64.dmg",
-   "sha256": "b8d5339c8b2e584e073a42f8f90fce8cc6865e121040d1a10d476d74d0a54950",
+   "url": "https://downloads.sourceforge.net/project/kid3/kid3/3.10.2/kid3-3.10.2-Darwin-arm64.dmg",
+   "sha256": "851181d89f68f70a198153a0091fb40f6d0282a358db38268dfb00bf31279a95",
    "take": [
     "kid3.app/Contents/MacOS/kid3-cli",
     "kid3.app/Contents/Frameworks/libkid3-core.dylib",
@@ -388,9 +388,9 @@
    ],
    "sources": [
     {
-     "url": "https://download.kde.org/stable/kid3/3.10.1/kid3-3.10.1.tar.xz",
-     "fallback_url": "https://download.kde.org/Attic/kid3/3.10.1/kid3-3.10.1.tar.xz",
-     "sha256": "020c357c74c39c931435b49e7409328d0b7f6da5491b58c2f732ed7236ea9a45"
+     "url": "https://download.kde.org/stable/kid3/3.10.2/kid3-3.10.2.tar.xz",
+     "fallback_url": "https://download.kde.org/Attic/kid3/3.10.2/kid3-3.10.2.tar.xz",
+     "sha256": "ce776b87de4f7f35cc5223bc85c16c76c2afb9298b1a73fa795738be165037bb"
     }
    ],
    "source_license_files": [
@@ -400,16 +400,16 @@
   },
   {
    "name": "taglib",
-   "version": "2.3.1",
+   "version": "2.3.2",
    "kind": "inside",
    "inside": "kid3",
    "license": "LGPL-2.1-only OR MPL-1.1",
    "copyleft": true,
-   "note": "Linked statically into libtaglibmetadata.dylib. Version from kid3 3.10.1's build.sh; the stripped binary does not state it.",
+   "note": "Linked statically into libtaglibmetadata.dylib. Version from kid3 3.10.2's build.sh; the stripped binary does not state it.",
    "sources": [
     {
-     "url": "https://github.com/taglib/taglib/archive/v2.3.1.tar.gz",
-     "sha256": "72c3176432b065978dee670b674aaeae7d9a9f37c721ee578181e9231832bca1"
+     "url": "https://github.com/taglib/taglib/archive/v2.3.2.tar.gz",
+     "sha256": "cda2d6dac7f12a84e46fbb0907bb1a1ec0679e4722b5237576be5563e295244e"
     }
    ],
    "source_license_files": [
@@ -424,7 +424,7 @@
    "inside": "kid3",
    "license": "BSL-1.0",
    "copyleft": false,
-   "note": "Headers compiled into TagLib. Version from kid3 3.10.1's build.sh.",
+   "note": "Headers compiled into TagLib. Version from kid3 3.10.2's build.sh.",
    "sources": [
     {
      "url": "https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.1.1.tar.gz",
@@ -437,7 +437,7 @@
   },
   {
    "name": "qtbase",
-   "version": "6.11.1",
+   "version": "6.12.0",
    "kind": "inside",
    "inside": "kid3",
    "license": "LGPL-3.0-only",
@@ -445,8 +445,8 @@
    "note": "QtCore, QtNetwork and QtXml, as shipped in kid3's disk image.",
    "sources": [
     {
-     "url": "https://download.qt.io/archive/qt/6.11/6.11.1/submodules/qtbase-everywhere-src-6.11.1.tar.xz",
-     "sha256": "d9594a31228aa23ad6b531719a29b45f0f3989fe6c136d45767ea179f233c1ac"
+     "url": "https://download.qt.io/archive/qt/6.12/6.12.0/submodules/qtbase-everywhere-src-6.12.0.tar.xz",
+     "sha256": "a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307"
     }
    ],
    "source_license_files": [
