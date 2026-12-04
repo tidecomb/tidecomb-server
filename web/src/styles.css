@@ -1614,21 +1614,23 @@ dl.kv dt { color: var(--text-dim); }
 dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .detail-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .detail-head h2 { min-width: 0; overflow-wrap: anywhere; }
-/* Media view header, row 1: Back, the title (one line, ellipsis; the full
-   name is its tooltip), a bare pencil (Edit metadata), the stars. Row 2:
-   the File/Edit/Tools menus from the left edge, the shortcuts (i) at the
-   far right. */
+/* Media view header, row 1: Back, a bare pencil (Edit metadata), the
+   stars, then the title, which takes the rest of the row (one line,
+   ellipsis; the full name is its tooltip). Controls first, so they sit in
+   the same place for every file. Row 2: the File/Edit/Tools menus from the
+   left edge, the shortcuts (i) at the far right. */
 .detail-titlebar { display: flex; align-items: center; gap: 4px; }
 .detail-titlebar .back { margin: 0 12px 0 0; flex-shrink: 0; white-space: nowrap; }
 .detail-titlebar h2 {
-  margin: 0;
+  margin: 0 0 0 14px;
+  flex: 1;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .detail-titlebar .detail-edit { flex-shrink: 0; }
-.detail-rating { flex-shrink: 0; margin-left: 8px; white-space: nowrap; }
+.detail-rating { flex-shrink: 0; margin-left: 4px; white-space: nowrap; }
 .detail-menurow { display: flex; align-items: center; gap: 4px; margin: 6px 0 0 -9px; padding-bottom: 12px; }
 .detail-actions { display: flex; align-items: center; gap: 2px; }
 .icon-btn {
