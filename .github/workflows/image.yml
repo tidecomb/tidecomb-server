@@ -247,19 +247,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # One platform only because an image needs one; it holds files and is
-      # never run. Its layers are by part, with timestamps fixed, so the layers
-      # of upstream/ and czkawka-crates/ are shared with the previous -source
-      # tag unless a pin in the Dockerfile moved (Dockerfile.sources). The
-      # source label is what keeps it with this repository.
+      # never run. The source label is what keeps it with this repository.
       - name: Publish the source image
         if: env.PUBLISH == 'true'
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          docker buildx build --provenance=false --platform linux/amd64 \
+          docker buildx build --push --provenance=false --platform linux/amd64 \
             -f scripts/image-sources/Dockerfile.sources \
-            --build-arg SOURCE_DATE_EPOCH=0 \
-            --output "type=image,name=$IMAGE:$VERSION-source,push=true,rewrite-timestamp=true" \
+            -t "$IMAGE:$VERSION-source" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$VERSION" \
