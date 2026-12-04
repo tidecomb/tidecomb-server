@@ -1646,7 +1646,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .detail-edit:hover:not(:disabled) { color: var(--accent); }
 .detail-keys { margin-left: auto; }
 .detail-menubar { display: flex; align-items: center; gap: 2px; }
-.detail-actions .menu { gap: 1px; min-width: 240px; padding: 6px; }
+/* The menus start at the left edge of the page, so the panels open
+   rightward (the default right-anchoring runs them off the left side). */
+.detail-actions .menu { gap: 1px; min-width: 240px; padding: 6px; right: auto; left: 0; }
 .detail-actions .menu .menu-item { padding: 5px 10px; border-radius: 4px; }
 /* One ⋯ instead of three menus once the title needs the width. */
 .detail-compact-menu { display: none; }
