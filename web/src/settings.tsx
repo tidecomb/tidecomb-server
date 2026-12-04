@@ -4,9 +4,13 @@
 // visible to any signed-in user (the API already filters libraries to
 // what the caller may see, and add/edit/delete are admin-only), and
 // Account (change password) is only for a real, non-impersonating account.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ActivitySection } from "./activity";
 import { FolderPickerModal } from "./folderpicker";
+import { folderNameOf } from "./foldername";
+import { ColumnsEditor, FormRow, SaveBar } from "./formparts";
+import { useLeaveGuard } from "./leaveguard";
+import { paramsToHash } from "./routes";
 import {
   api,
   DeviceToken,
@@ -27,11 +31,14 @@ import {
   VersionInfo,
   PasswordPolicy,
   Settings,
+  HomeScreen,
+  HOME_SCREEN_EVENT,
+  StructureExample,
   TranscodeMode,
   TrashEntry,
   TrashListing,
 } from "./api";
-import { AdminPage, ChangePasswordForm } from "./admin";
+import { AdminPage, API_TOKENS_HINT, ChangePasswordForm } from "./admin";
 import { CollectionsPage } from "./collections";
 import { JobQueuePage } from "./jobs";
 import { SetupPage } from "./setup";
@@ -57,6 +64,7 @@ import {
   HeaderCheck,
   kindsForType,
   MenuButton,
+  InfoTip,
   MenuItem,
   Modal,
   resolveColumns,
@@ -142,44 +150,58 @@ export function SettingsPage({
     allowed.find((s) => s === section) ?? allowed[0] ?? "libraries";
 
   return (
+    <SettingsFrame session={session} active={active}>
+      {active === "users" && (
+        <AdminPage
+          libs={libs}
+          session={session}
+          onSession={onSession}
+          onFirstAccount={onFirstAccount}
+        />
+      )}
+      {active === "libraries" && (
+        <LibrariesPage
+          libs={libs}
+          session={session}
+          canManage={session.admin}
+          onChanged={onLibrariesChanged}
+        />
+      )}
+      {active === "collections" && (
+        <CollectionsPage onChanged={onCollectionsChanged} />
+      )}
+      {active === "jobs" && <JobQueuePage />}
+      {active === "server" && <ServerPage />}
+      {active === "setup" && <SetupPage />}
+      {active === "account" && <AccountSection />}
+    </SettingsFrame>
+  );
+}
+
+// SettingsFrame is the settings layout: the section nav on the left, the
+// page on the right. A page reached from a section (a library's own page,
+// from Libraries) renders inside it too, with that section highlighted, so
+// the nav does not vanish one click into a section.
+export function SettingsFrame({
+  session,
+  active,
+  children,
+}: {
+  session: SessionInfo;
+  active: Section;
+  children: React.ReactNode;
+}) {
+  return (
     <div className="settings">
       <nav className="settings-nav">
-        {allowed.map((s) => (
-          <a
-            key={s}
-            href={`#/settings/${s}`}
-            className={s === active ? "active" : ""}
-          >
+        {sectionsFor(session).map((s) => (
+          <a key={s} href={`#/settings/${s}`} className={s === active ? "active" : ""}>
             {LABELS[s]}
           </a>
         ))}
         <SourceLink />
       </nav>
-      <div className="settings-content">
-        {active === "users" && (
-          <AdminPage
-            libs={libs}
-            session={session}
-            onSession={onSession}
-            onFirstAccount={onFirstAccount}
-          />
-        )}
-        {active === "libraries" && (
-          <LibrariesPage
-            libs={libs}
-            session={session}
-            canManage={session.admin}
-            onChanged={onLibrariesChanged}
-          />
-        )}
-        {active === "collections" && (
-          <CollectionsPage onChanged={onCollectionsChanged} />
-        )}
-        {active === "jobs" && <JobQueuePage />}
-        {active === "server" && <ServerPage />}
-        {active === "setup" && <SetupPage />}
-        {active === "account" && <AccountSection />}
-      </div>
+      <div className="settings-content">{children}</div>
     </div>
   );
 }
@@ -209,7 +231,9 @@ function SourceLink() {
   );
 }
 
-const TYPES = ["video", "photo", "audio", "mixed"] as const;
+// mixed first: it is the default for a new library (see newDraft), and the
+// others narrow it.
+const TYPES = ["mixed", "video", "photo", "audio"] as const;
 
 // typeCanConvert mirrors config.TypeCanConvert: the library types tidecomb convert
 // applies to, and so the ones for which convert_quality is meaningful. That
@@ -234,6 +258,35 @@ const DEFAULT_STRUCTURE: Record<string, string> = {
   mixed: '{year}/{month"/"}{filename}',
 };
 
+// STRUCTURE_PRESETS are the ready-made layouts the Structure picker offers
+// per library type; each type's list includes its DEFAULT_STRUCTURE. They are
+// only starting points: the pattern stays editable. The server's
+// TestStructurePresetsValidate lists the same templates, so update it with
+// this table.
+const DATE_TREE = '{year}/{month"/"}{filename}';
+const STRUCTURE_PRESETS: Record<string, { label: string; template: string }[]> = {
+  video: [
+    { label: "Genre / Rating / Artist - Title", template: "{genre}/{rating}/{artist} - {title}" },
+    { label: "Year / Month", template: DATE_TREE },
+    { label: "Genre", template: "{genre}/{filename}" },
+  ],
+  photo: [
+    { label: "Year / Month", template: DATE_TREE },
+    { label: "Year", template: "{year}/{filename}" },
+  ],
+  audio: [
+    { label: "Album Artist / Album / Track - Title", template: '{album_artist}/{album}/{track" - "}{title}' },
+    {
+      label: "Genre / Album Artist / Album / Track - Title",
+      template: '{genre}/{album_artist}/{album}/{track" - "}{title}',
+    },
+  ],
+  mixed: [
+    { label: "Year / Month", template: DATE_TREE },
+    { label: "Year", template: "{year}/{filename}" },
+  ],
+};
+
 const ID_MAX = 40;
 const ID_RE = /^[a-z0-9][a-z0-9_-]*$/;
 
@@ -248,37 +301,24 @@ function slugifyID(name: string): string {
   return s;
 }
 
-interface Draft extends LibraryInput {
-  editing: boolean; // true = existing library (id immutable)
-}
+// Draft is the Add library form's state. An existing library is edited on
+// its own page, through LibDraft.
+type Draft = LibraryInput;
 
 function newDraft(): Draft {
   return {
-    editing: false,
     id: "",
     name: "",
     path: "",
-    type: "video",
-    structure: DEFAULT_STRUCTURE.video,
+    // mixed indexes every kind of media the folder holds, so a first scan
+    // finds everything; the user narrows the type if they want one kind.
+    type: "mixed",
+    structure: DEFAULT_STRUCTURE.mixed,
     // On by default, per the decision: this is a feature a user knows
     // whether they want, offered at creation rather than left to be
     // discovered in a settings page. Ignored (and not sent) for a type
     // that can't hold video — see the submit handler below.
     hover_preview: true,
-  };
-}
-
-function draftFrom(l: Library): Draft {
-  return {
-    editing: true,
-    id: l.id,
-    name: l.name,
-    path: l.path,
-    type: l.type,
-    structure: l.structure,
-    upload_placement: l.upload_placement,
-    inbox_path: l.inbox_path,
-    convert_quality: l.convert_quality,
   };
 }
 
@@ -436,22 +476,20 @@ function useScanStatus(
 // list and the library detail page so the two cannot drift apart (they had:
 // only the detail page checked whether the library was mounted).
 //
-// extra renders page-specific menu items below the scan tiers. The list row
-// omits the menu entirely (menu={false}) — every item it could offer (the
-// deeper scan tiers, Edit, Remove) already lives on the library's detail
-// page, so a second copy on the row was just a click that led back to itself.
+// The ⋯ menu holds only the scan tiers: a library's settings and Remove are
+// on its own page, not tucked into a menu. The list row omits the menu
+// entirely (menu={false}); the deeper tiers are on the detail page, so a
+// second copy on the row was just a click that led back to itself.
 function LibraryActions({
   lib,
   onFinished,
   onError,
-  extra,
   menu = true,
   refreshKey,
 }: {
   lib: Library;
   onFinished: (s: ScanStatus) => void;
   onError: (msg: string) => void;
-  extra?: (close: () => void) => React.ReactNode;
   menu?: boolean;
   refreshKey?: string;
 }) {
@@ -508,12 +546,6 @@ function LibraryActions({
                   }}
                 />
               ))}
-              {extra && (
-                <>
-                  <div className="menu-sep" />
-                  {extra(close)}
-                </>
-              )}
             </>
           )}
         </MenuButton>
@@ -1789,12 +1821,68 @@ function AlwaysCopySetting({ canManage }: { canManage: boolean }) {
   );
 }
 
+// HomeScreenSetting picks what the All-libraries home shows before a search,
+// the way a browser lets you pick its start page. Server-wide, like the
+// other settings on this page; a non-admin sees the choice but cannot change
+// it.
+function HomeScreenSetting({ canManage }: { canManage: boolean }) {
+  const [value, setValue] = useState<HomeScreen>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    api
+      .settings()
+      .then((s) => live && setValue(s.home_screen))
+      .catch((e) => live && setError(String((e as Error).message ?? e)));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const change = async (next: HomeScreen) => {
+    const prev = value;
+    setBusy(true);
+    setError("");
+    setValue(next);
+    try {
+      const s = await api.updateSettings({ home_screen: next });
+      setValue(s.home_screen);
+      window.dispatchEvent(new CustomEvent(HOME_SCREEN_EVENT, { detail: s.home_screen }));
+    } catch (e) {
+      setValue(prev);
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setting-block">
+      <h3>Home screen</h3>
+      <p className="hint">
+        What <b>All libraries</b> shows before you search or pick a library.
+      </p>
+      {error && <div className="error">{error}</div>}
+      <select
+        value={value ?? "newest"}
+        disabled={value === undefined || busy || !canManage}
+        onChange={(e) => change(e.target.value as HomeScreen)}
+      >
+        <option value="newest">Newest media (default)</option>
+        <option value="blank">Blank: a search prompt</option>
+      </select>
+    </div>
+  );
+}
+
 // BackfillDateSetting is the global default for whether a scan writes a
 // date tag derived from mtime into a file that has none. Off by default —
 // unlike AlwaysCopySetting this isn't a troubleshooting escalation, it's a
 // new automatic mutation of files scanning never used to touch, so it
 // stays an explicit opt-in. A library can override this individually from
-// its own detail page (see BackfillDateConfig in LibraryDetail).
+// its own page (the Date backfill row in LibraryDetail's settings).
 function BackfillDateSetting({ canManage }: { canManage: boolean }) {
   const [on, setOn] = useState<boolean>();
   const [busy, setBusy] = useState(false);
@@ -2213,6 +2301,7 @@ function LibrariesPage({
               <th>Files</th>
               <th>Size</th>
               <th>Last scan</th>
+              <th />
               {canManage && <th />}
             </tr>
           </thead>
@@ -2232,6 +2321,14 @@ function LibrariesPage({
                   {l.last_scan
                     ? new Date(l.last_scan * 1000).toLocaleString()
                     : "—"}
+                </td>
+                {/* The name opens the library's settings; Open browses it, as
+                    on the Collections list. Its own column, centred, so it
+                    sits apart from Scan. */}
+                <td className="lib-open">
+                  <a href={paramsToHash({ library: l.id })} title={`Browse ${l.name}`}>
+                    Open
+                  </a>
                 </td>
                 {canManage && (
                   <td className="row-actions">
@@ -2282,12 +2379,319 @@ function LibrariesPage({
             Add library
           </button>
         ))}
+      <HomeScreenSetting canManage={canManage} />
       <AlwaysCopySetting canManage={canManage} />
       <BackfillDateSetting canManage={canManage} />
     </div>
   );
 }
 
+// StructureField is the library form's Structure control: a picker of
+// ready-made layouts for the library type, the pattern itself (always
+// editable, so any preset is a starting point), and a live example of where
+// a few sample files would land. The example is drawn by the server's own
+// placement code (api.structurePreview), so it cannot disagree with what
+// Organize and uploads will actually do, and it replaces most of the
+// explaining a template grammar would otherwise need.
+function StructureField({
+  id,
+  type,
+  value,
+  inboxPath,
+  onChange,
+}: {
+  id: string;
+  type: string;
+  value: string;
+  inboxPath: string;
+  onChange: (structure: string) => void;
+}) {
+  const presets = STRUCTURE_PRESETS[type] ?? [];
+  const input = useRef<HTMLInputElement>(null);
+  // The picker follows the pattern: a pattern that matches a preset shows
+  // it, anything else reads Custom. Choosing Custom while the pattern still
+  // matches a preset must stick, though, so that choice is remembered until
+  // a preset is picked again.
+  const [custom, setCustom] = useState(false);
+  // A type change swaps in that type's default, which is not a custom pattern.
+  useEffect(() => setCustom(false), [type]);
+  const match = presets.findIndex((p) => p.template === value);
+  const choice = custom ? "custom" : value === "" ? "none" : match >= 0 ? String(match) : "custom";
+  const preview = useStructurePreview(value, type, inboxPath);
+
+  const pick = (v: string) => {
+    if (v === "custom") {
+      setCustom(true);
+      input.current?.focus();
+      return;
+    }
+    setCustom(false);
+    onChange(v === "none" ? "" : presets[Number(v)].template);
+  };
+
+  return (
+    <div className="structure-field">
+      <select id={id} value={choice} onChange={(e) => pick(e.target.value)}>
+        {presets.map((p, i) => (
+          <option key={p.template} value={String(i)}>
+            {p.label}
+            {p.template === DEFAULT_STRUCTURE[type] ? " (default)" : ""}
+          </option>
+        ))}
+        <option value="none">None: never organize</option>
+        <option value="custom">Custom pattern</option>
+      </select>
+      <input
+        ref={input}
+        aria-label="Structure pattern"
+        value={value}
+        autoCapitalize="none"
+        spellCheck={false}
+        placeholder="empty: files are never organized"
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {preview.error ? (
+        <div className="error">{preview.error}</div>
+      ) : (
+        preview.examples && (
+          <ul className="structure-preview">
+            {preview.examples.map((ex, i) => (
+              <li key={ex.label}>
+                <span className="structure-preview-label">{ex.label}</span>
+                <span>
+                  <code>{ex.path}</code>
+                  {/* The last line is the untagged file, which is meant to
+                      land in the inbox; a tagged sample landing there needs
+                      saying. */}
+                  {ex.via_inbox && value !== "" && i < preview.examples!.length - 1 && (
+                    <span className="hint"> (lacks a tag this pattern needs)</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+      {value === "" && (
+        <p className="hint">Organize is unavailable and every upload goes to the inbox.</p>
+      )}
+    </div>
+  );
+}
+
+// useStructurePreview asks the server where a structure would place its
+// sample files, a quarter-second after the pattern stops changing. Each new
+// pattern aborts the request before it, so an older answer never lands on a
+// newer pattern.
+function useStructurePreview(template: string, type: string, inboxPath: string) {
+  const [state, setState] = useState<{ examples?: StructureExample[]; error?: string }>({});
+  useEffect(() => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      api
+        .structurePreview(template, type, inboxPath, ctl.signal)
+        .then((r) => setState({ examples: r.examples }))
+        .catch((e) => {
+          if (!ctl.signal.aborted) setState({ error: String((e as Error).message ?? e) });
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [template, type, inboxPath]);
+  return state;
+}
+
+// CoreValues are the settings the Add library form and a library's own page
+// share, edited by the same rows (LibraryCoreRows) so the two cannot drift.
+interface CoreValues {
+  path: string;
+  name: string;
+  id: string;
+  type: string;
+  structure: string;
+  upload_placement: string;
+  inbox_path: string;
+  convert_quality: string;
+}
+
+// LibraryCoreRows renders the shared settings as FormRows. `existing` is a
+// library that already exists: its ID is shown as text (it cannot change)
+// and the Type tip warns about what changing it does. `afterType` slots a
+// create-only row (hover preview) in after Type; `changed` marks rows that
+// differ from what is saved.
+function LibraryCoreRows({
+  fid,
+  v,
+  existing,
+  set,
+  onName,
+  onId,
+  onType,
+  onStructure,
+  onPathBlur,
+  onBrowse,
+  afterType,
+  changed = () => false,
+}: {
+  fid: string;
+  v: CoreValues;
+  existing: boolean;
+  set: (patch: Partial<CoreValues>) => void;
+  onName: (name: string) => void;
+  onId?: (id: string) => void;
+  onType: (type: string) => void;
+  onStructure: (structure: string) => void;
+  onPathBlur?: (path: string) => void;
+  onBrowse: () => void;
+  afterType?: React.ReactNode;
+  changed?: (k: keyof CoreValues) => boolean;
+}) {
+  return (
+    <>
+      {/* Path comes first: the folder usually names the library, so on a
+          new library choosing it fills Name (and so ID) below. */}
+      <FormRow label="Path" htmlFor={`${fid}-path`} changed={changed("path")}>
+        <div className="path-field">
+          <input
+            id={`${fid}-path`}
+            value={v.path}
+            autoFocus={!existing}
+            autoCapitalize="none"
+            placeholder="/absolute/path/to/media"
+            onChange={(e) => set({ path: e.target.value })}
+            onBlur={(e) => onPathBlur?.(e.target.value)}
+          />
+          <button type="button" onClick={onBrowse}>
+            Browse…
+          </button>
+        </div>
+      </FormRow>
+      <FormRow label="Name" htmlFor={`${fid}-name`} changed={changed("name")}>
+        <input id={`${fid}-name`} value={v.name} onChange={(e) => onName(e.target.value)} />
+      </FormRow>
+      {existing ? (
+        <FormRow
+          label="ID"
+          info="The library's permanent key, used in links and on the command line. It cannot be changed."
+        >
+          <code>{v.id}</code>
+        </FormRow>
+      ) : (
+        <FormRow
+          label="ID"
+          htmlFor={`${fid}-id`}
+          info="The library's permanent key, used in links and on the command line. Filled in from the name; it cannot be changed once the library exists."
+        >
+          <input
+            id={`${fid}-id`}
+            value={v.id}
+            autoCapitalize="none"
+            placeholder="auto-generated from name"
+            onChange={(e) => onId?.(e.target.value)}
+          />
+        </FormRow>
+      )}
+      <FormRow
+        label="Type"
+        htmlFor={`${fid}-type`}
+        changed={changed("type")}
+        info={
+          existing
+            ? "Which files the library indexes. Changing it takes effect at the next scan; narrowing it (mixed to video, say) removes the records of files the new type no longer accepts."
+            : "Which files the library indexes. Mixed takes photos, videos and audio; pick one kind to index only that."
+        }
+      >
+        <select id={`${fid}-type`} value={v.type} onChange={(e) => onType(e.target.value)}>
+          {TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </FormRow>
+      {afterType}
+      <FormRow
+        label="Structure"
+        htmlFor={`${fid}-structure`}
+        top
+        changed={changed("structure")}
+        info={
+          <>
+            Where <b>Organize</b> puts files and where uploads land, built from each file's tags.
+            Pick a layout or edit the pattern: folders separated by <code>/</code>, from
+            {" {token}"}s: title, artist, album, album_artist, track, genre, rating, comment,
+            catalog_number, date, year, month, filename. The extension is added for you. Quoted
+            text inside the braces appears only when the token has a value, as in{" "}
+            <code>{'{track" - "}'}</code> or <code>{'{month"/"}'}</code>.
+          </>
+        }
+      >
+        <StructureField
+          id={`${fid}-structure`}
+          type={v.type}
+          value={v.structure}
+          inboxPath={v.inbox_path}
+          onChange={onStructure}
+        />
+      </FormRow>
+      <FormRow label="Uploads land in" htmlFor={`${fid}-placement`} changed={changed("upload_placement")}>
+        <select
+          id={`${fid}-placement`}
+          value={v.upload_placement}
+          onChange={(e) => set({ upload_placement: e.target.value })}
+        >
+          <option value="">The structure above, inbox as fallback (default)</option>
+          <option value="inbox">The inbox, always</option>
+        </select>
+      </FormRow>
+      <FormRow
+        label="Inbox folder"
+        htmlFor={`${fid}-inbox`}
+        changed={changed("inbox_path")}
+        info="A normal folder inside the library for files the structure cannot place: an undated photo has no year to file under. Browse it, tag what is there, then run Organize to file it. Organize sends untagged files here too."
+      >
+        <input
+          id={`${fid}-inbox`}
+          value={v.inbox_path}
+          autoCapitalize="none"
+          placeholder="Inbox"
+          onChange={(e) => set({ inbox_path: e.target.value })}
+        />
+      </FormRow>
+      {typeCanConvert(v.type) && (
+        <FormRow
+          label="Conversion audio quality"
+          htmlFor={`${fid}-quality`}
+          changed={changed("convert_quality")}
+          info={
+            <>
+              Rarely matters. The bitrate <code>tidecomb convert</code> uses when it must re-encode
+              audio: a track MP4 cannot hold beside a converted video (mostly the ADPCM audio of
+              older MJPEG cameras), or a legacy audio file converted to .m4a. Scans and most videos
+              never use it.
+            </>
+          }
+        >
+          <select
+            id={`${fid}-quality`}
+            value={v.convert_quality}
+            onChange={(e) => set({ convert_quality: e.target.value })}
+          >
+            <option value="">Medium (default) — AAC 192k</option>
+            <option value="low">Low — AAC 128k</option>
+            <option value="medium">Medium — AAC 192k</option>
+            <option value="high">High — AAC 256k</option>
+          </select>
+        </FormRow>
+      )}
+    </>
+  );
+}
+
+// LibraryForm is the Add library form. An existing library is edited on its
+// own page (LibraryDetail), which shares the rows above.
 function LibraryForm({
   draft,
   onDone,
@@ -2298,15 +2702,26 @@ function LibraryForm({
   const [d, setD] = useState(draft);
   // Once the user edits the id or structure by hand, stop auto-deriving
   // them from the name / type.
-  const [idEdited, setIdEdited] = useState(draft.editing);
-  const [structureEdited, setStructureEdited] = useState(
-    draft.editing && draft.structure !== DEFAULT_STRUCTURE[draft.type]
-  );
+  const [idEdited, setIdEdited] = useState(false);
+  const [structureEdited, setStructureEdited] = useState(false);
   const [error, setError] = useState("");
   const [browsing, setBrowsing] = useState(false);
+  const fid = useId(); // prefix for the field ids the row labels point at
 
   const onName = (name: string) =>
     setD((p) => ({ ...p, name, id: idEdited ? p.id : slugifyID(name) }));
+
+  // A new library's name usually is its folder's name, so choosing a path
+  // suggests one. The suggestion only replaces an empty name or an earlier
+  // suggestion, so picking a second folder updates it but a name the user
+  // typed is never overwritten.
+  const lastAutoName = useRef("");
+  const suggestName = (folder: string) => {
+    if (!folder) return;
+    if (d.name !== "" && d.name !== lastAutoName.current) return;
+    lastAutoName.current = folder;
+    onName(folder);
+  };
 
   const onType = (type: string) =>
     setD((p) => ({
@@ -2330,37 +2745,27 @@ function LibraryForm({
     }
     setError("");
     try {
-      // convert_quality is only meaningful where conversion applies; never
-      // send it set otherwise (the server would reject it).
-      const convertQuality = typeCanConvert(d.type) ? (d.convert_quality ?? "") : "";
-      // hover_preview is only ever meaningful for a video-capable type; a
-      // photo/audio library sends false regardless of the checkbox's last
-      // state (it isn't shown for those types, but the value can linger in
-      // the draft after switching type away and back).
-      const hoverPreview = typeHasVideo(d.type) ? (d.hover_preview ?? true) : false;
-      if (d.editing) {
-        await api.updateLibrary(d.id, {
-          name: d.name,
-          path: d.path,
-          type: d.type,
-          structure: d.structure,
-          upload_placement: d.upload_placement ?? "",
-          inbox_path: d.inbox_path ?? "",
-          convert_quality: convertQuality,
-        });
-      } else {
-        await api.createLibrary({
-          id: d.id,
-          name: d.name,
-          path: d.path,
-          type: d.type,
-          structure: d.structure,
-          upload_placement: d.upload_placement ?? "",
-          inbox_path: d.inbox_path ?? "",
-          convert_quality: convertQuality,
-          hover_preview: hoverPreview,
-        });
-      }
+      await api.createLibrary({
+        id: d.id,
+        name: d.name,
+        path: d.path,
+        type: d.type,
+        structure: d.structure,
+        upload_placement: d.upload_placement ?? "",
+        inbox_path: d.inbox_path ?? "",
+        // Only meaningful where conversion applies; the server rejects it
+        // set anywhere else.
+        convert_quality: typeCanConvert(d.type) ? (d.convert_quality ?? "") : "",
+        // Only meaningful for a type that can hold video; the value can
+        // linger in the draft after switching type away and back.
+        hover_preview: typeHasVideo(d.type) ? (d.hover_preview ?? true) : false,
+      });
+      // A new library is empty until scanned, so start the quick scan
+      // the row's Scan button runs. The row then finds it running and
+      // shows its progress and summary as if Scan had been clicked. A
+      // refusal (an offline path, say) leaves the library created and
+      // the Scan button there to retry, so it is not an error here.
+      await api.scanLibrary(d.id, "pending").catch(() => undefined);
       onDone(true);
     } catch (err) {
       setError(String((err as Error).message ?? err));
@@ -2369,169 +2774,77 @@ function LibraryForm({
 
   return (
     <>
-    <form className="user-form" onSubmit={submit}>
-      <h3>{d.editing ? `Edit ${d.name || d.id}` : "New library"}</h3>
-      <div className="fields">
-        <label>
-          Name
-          <input
-            value={d.name}
-            autoFocus
-            onChange={(e) => onName(e.target.value)}
-          />
-        </label>
-        <label>
-          ID
-          <input
-            value={d.id}
-            disabled={d.editing}
-            autoCapitalize="none"
-            placeholder="auto-generated from name"
-            onChange={(e) => {
-              setIdEdited(true);
-              setD({ ...d, id: e.target.value });
+      <form className="user-form library-form" onSubmit={submit}>
+        <h3>New library</h3>
+        <div className="form-rows">
+          <LibraryCoreRows
+            fid={fid}
+            existing={false}
+            v={{
+              path: d.path,
+              name: d.name,
+              id: d.id,
+              type: d.type,
+              structure: d.structure,
+              upload_placement: d.upload_placement ?? "",
+              inbox_path: d.inbox_path ?? "",
+              convert_quality: d.convert_quality ?? "",
             }}
+            set={(patch) => setD((p) => ({ ...p, ...patch }))}
+            onName={onName}
+            onId={(id) => {
+              setIdEdited(true);
+              setD((p) => ({ ...p, id }));
+            }}
+            onType={onType}
+            onStructure={(structure) => {
+              // Back on the type's default counts as untouched, so a later
+              // type change still swaps in that type's default.
+              setStructureEdited(structure !== DEFAULT_STRUCTURE[d.type]);
+              setD((p) => ({ ...p, structure }));
+            }}
+            onPathBlur={(path) => suggestName(folderNameOf(path))}
+            onBrowse={() => setBrowsing(true)}
+            afterType={
+              typeHasVideo(d.type) && (
+                <FormRow
+                  label="Hover preview"
+                  htmlFor={`${fid}-hover`}
+                  info="Hovering a video tile (long-press on iPad and iPhone) plays a short slideshow of frames from across the video in place of its poster. Its frame count, size and speed can be changed later on the library's page."
+                >
+                  <input
+                    id={`${fid}-hover`}
+                    type="checkbox"
+                    checked={d.hover_preview ?? true}
+                    onChange={(e) => setD((p) => ({ ...p, hover_preview: e.target.checked }))}
+                  />
+                </FormRow>
+              )
+            }
           />
-        </label>
-        <label>
-          Type
-          <select value={d.type} onChange={(e) => onType(e.target.value)}>
-            {TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
-        {d.editing && (
-          <p className="hint">
-            Changing the type changes which files are indexed — rescan after saving.
-            Narrowing (e.g. mixed → video) purges the records of files the new type
-            no longer accepts.
-          </p>
-        )}
-        {!d.editing && typeHasVideo(d.type) && (
-          <>
-            <label>
-              <input
-                type="checkbox"
-                checked={d.hover_preview ?? true}
-                onChange={(e) => setD({ ...d, hover_preview: e.target.checked })}
-              />{" "}
-              Hover preview
-            </label>
-            <p className="hint">
-              Hovering a video tile (long-press on iPad/iPhone) plays a short
-              slideshow of frames sampled across the clip in place of the poster.
-              On by default; the full set of frame-count, width and interval
-              settings is editable later from this library's page.
-            </p>
-          </>
-        )}
-        <div className="path-field">
-          <label>
-            Path
-            <input
-              value={d.path}
-              autoCapitalize="none"
-              placeholder="/absolute/path/to/media"
-              onChange={(e) => setD({ ...d, path: e.target.value })}
-            />
-          </label>
-          <button type="button" onClick={() => setBrowsing(true)}>
-            Browse…
+        </div>
+        {error && <div className="error">{error}</div>}
+        <div className="actions">
+          <button className="primary" type="submit">
+            Create
+          </button>
+          <button type="button" onClick={() => onDone(false)}>
+            Cancel
           </button>
         </div>
-        <label>
-          Structure
-          <input
-            value={d.structure}
-            autoCapitalize="none"
-            placeholder="optional destination template"
-            onChange={(e) => {
-              setStructureEdited(true);
-              setD({ ...d, structure: e.target.value });
-            }}
-          />
-        </label>
-        <p className="hint">
-          Destination template of {"{token}"} segments (e.g. artist, album, title, track, year,
-          month, filename). A token can carry quoted affixes that appear only when it has a value —
-          {' {track" - "}'} drops the number and its separator for an untracked file, and
-          {' {year}/{month"/"}{filename}'} drops the month directory for a file tagged with only a
-          year.
-        </p>
-        <label>
-          Uploads land in
-          <select
-            value={d.upload_placement ?? ""}
-            onChange={(e) => setD({ ...d, upload_placement: e.target.value })}
-          >
-            <option value="">The structure above, inbox as fallback (default)</option>
-            <option value="inbox">The inbox, always</option>
-          </select>
-        </label>
-        <label>
-          Inbox folder
-          <input
-            value={d.inbox_path ?? ""}
-            autoCapitalize="none"
-            placeholder="Inbox"
-            onChange={(e) => setD({ ...d, inbox_path: e.target.value })}
-          />
-        </label>
-        <p className="hint">
-          Where an uploaded file goes when its metadata cannot fill the structure above — an
-          undated photo has no year to file under, and scattering those into{" "}
-          <code>Unknown Year</code> folders hides them. The inbox is a normal folder inside the
-          library: browse it, tag what is in it, then run Organize to file it. Organize sends
-          untagged files here too.
-        </p>
-        {typeCanConvert(d.type) && (
-          <>
-            <label>
-              Conversion audio quality
-              <select
-                value={d.convert_quality ?? ""}
-                onChange={(e) => setD({ ...d, convert_quality: e.target.value })}
-              >
-                <option value="">Medium (default) — AAC 192k</option>
-                <option value="low">Low — AAC 128k</option>
-                <option value="medium">Medium — AAC 192k</option>
-                <option value="high">High — AAC 256k</option>
-              </select>
-            </label>
-            <p className="hint">
-              Bitrate used by <code>tidecomb convert</code> when it has to re-encode audio: a
-              track MP4 cannot store beside a converted video (mainly the ADPCM audio
-              cameras pair with MJPEG), or a legacy audio file being converted to .m4a.
-              Audio that can be copied is never touched and the picture is never
-              re-encoded, so this has no effect on scans or on most video files.
-            </p>
-          </>
-        )}
-      </div>
-      {error && <div className="error">{error}</div>}
-      <div className="actions">
-        <button className="primary" type="submit">
-          {d.editing ? "Save" : "Create"}
-        </button>
-        <button type="button" onClick={() => onDone(false)}>
-          Cancel
-        </button>
-      </div>
-    </form>
-    {/* Outside the form: a button in the dialog must never submit it. */}
-    {browsing && (
-      <FolderPickerModal
-        initialPath={d.path.trim()}
-        onClose={() => setBrowsing(false)}
-        onSelect={(path) => {
-          setD((p) => ({ ...p, path }));
-          setBrowsing(false);
-        }}
-      />
-    )}
+      </form>
+      {/* Outside the form: a button in the dialog must never submit it. */}
+      {browsing && (
+        <FolderPickerModal
+          initialPath={d.path.trim()}
+          onClose={() => setBrowsing(false)}
+          onSelect={(path, name) => {
+            setD((p) => ({ ...p, path }));
+            suggestName(name);
+            setBrowsing(false);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -2541,9 +2854,16 @@ function libStatus(l: Library): string {
   return l.writable ? "read-write" : "read-only";
 }
 
-// LibraryDetail is the per-library drill-in page (#/libraries/{id}): full
-// properties, live status/stats with an offline warning, admin actions
-// (scan/edit/remove), and the list-column configuration.
+// LibraryDetail is the per-library page (#/libraries/{id}): live facts at
+// the top (status, counts, scans) with the Scan button, then every setting
+// of the library in one form, then the activity and diagnostics reports, and
+// Remove last in a danger zone.
+//
+// The settings do not save as they change. The form holds a draft, marks the
+// rows that differ from what is saved, and a bar pinned to the bottom of the
+// window offers Save and Discard while anything differs; navigating away
+// with changes asks first (leaveguard.ts). One Save sends one PATCH with only
+// the changed fields.
 export function LibraryDetail({
   lib,
   canManage,
@@ -2555,7 +2875,6 @@ export function LibraryDetail({
   onChanged: () => void;
   onBack: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [scanMsg, setScanMsg] = useState("");
   const [error, setError] = useState("");
   // Bumped when a scan finishes, so the diagnostics list below reloads:
@@ -2563,7 +2882,7 @@ export function LibraryDetail({
   const [scanNonce, setScanNonce] = useState(0);
   // A quick live size/count for this library alone, so a user who deletes
   // 200 GB and sees no free space is told where it went right here — trash
-  // management itself now lives on the Libraries page (GlobalTrashSection),
+  // management itself lives on the Libraries page (GlobalTrashSection),
   // linked from the Trash row below.
   const [trash, setTrash] = useState<TrashListing | null>(null);
 
@@ -2579,7 +2898,7 @@ export function LibraryDetail({
     } catch {
       // A 403 (a viewer who typed the URL) or an offline library is not an
       // error to report here — it means there is no trash to show, so the
-      // row and the section below simply do not appear.
+      // row simply does not appear.
       setTrash(null);
     }
   }, [libID, reachable]);
@@ -2598,23 +2917,6 @@ export function LibraryDetail({
     );
   }
 
-  const remove = async () => {
-    if (
-      !window.confirm(
-        `Remove library "${lib.name}"? Its indexed files are dropped from the ` +
-          `database (the files on disk are untouched).`
-      )
-    )
-      return;
-    try {
-      await api.deleteLibrary(lib.id);
-      onChanged();
-      onBack();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    }
-  };
-
   return (
     <div className="admin library-detail">
       <p className="hint">
@@ -2630,23 +2932,19 @@ export function LibraryDetail({
         </div>
       )}
       {error && <div className="error">{error}</div>}
-      {scanMsg && <div className="hint">{scanMsg}</div>}
 
       <dl className="lib-props">
         <dt>Status</dt>
         <dd className={lib.mounted ? undefined : "lib-offline"}>{libStatus(lib)}</dd>
-        <dt>Type</dt>
-        <dd>{lib.type}</dd>
-        <dt>Path</dt>
-        <dd className="path-dim">{lib.path}</dd>
-        <dt>Structure</dt>
-        <dd className="path-dim">{lib.structure || "—"}</dd>
-        <dt>Uploads land in</dt>
-        <dd className="path-dim">
-          {lib.upload_placement === "inbox"
-            ? `${lib.inbox_path || "Inbox"}/ (always)`
-            : `the structure above, or ${lib.inbox_path || "Inbox"}/ when it cannot be filled`}
-        </dd>
+        {/* An admin edits these in the form below; anyone else sees them here. */}
+        {!canManage && (
+          <>
+            <dt>Type</dt>
+            <dd>{lib.type}</dd>
+            <dt>Path</dt>
+            <dd className="path-dim">{lib.path}</dd>
+          </>
+        )}
         <dt>Files</dt>
         <dd>{lib.file_count.toLocaleString()}</dd>
         <dt>Size</dt>
@@ -2688,366 +2986,45 @@ export function LibraryDetail({
               setScanNonce((n) => n + 1);
               onChanged();
             }}
-            extra={(close) => (
-              <>
-                <MenuItem
-                  label={editing ? "Cancel edit" : "Edit config"}
-                  onClick={() => {
-                    close();
-                    setEditing((v) => !v);
-                  }}
-                />
-                <MenuItem
-                  label="Remove"
-                  danger
-                  onClick={() => {
-                    close();
-                    remove();
-                  }}
-                />
-              </>
-            )}
           />
         </div>
       )}
+      {scanMsg && <div className="hint">{scanMsg}</div>}
 
-      {canManage && editing && (
-        <LibraryForm
-          draft={draftFrom(lib)}
-          onDone={(saved) => {
-            setEditing(false);
-            if (saved) onChanged();
-          }}
-        />
-      )}
-
-      {canManage && viewsForType(lib.type).length > 1 && (
-        <DefaultViewConfig lib={lib} onChanged={onChanged} />
-      )}
-
-      {canManage && <FolderBrowsingConfig lib={lib} onChanged={onChanged} />}
-      {canManage && <BackfillDateConfig lib={lib} onChanged={onChanged} />}
-
-      {canManage && <ColumnsConfig lib={lib} onChanged={onChanged} />}
-
-      {canManage && <DefaultSortConfig lib={lib} onChanged={onChanged} />}
-
-      {canManage && <ScheduleConfig lib={lib} onChanged={onChanged} />}
-
-      {canManage && (lib.type === "video" || lib.type === "mixed") && (
-        <ThumbTimeConfig lib={lib} onChanged={onChanged} />
-      )}
-
-      {canManage && (lib.type === "video" || lib.type === "mixed") && (
-        <HoverPreviewConfig lib={lib} onChanged={onChanged} />
-      )}
-
-      {/* Deliberately gated on neither canManage (the endpoint needs read
-          access, not admin — these are the owner's own numbers) nor
-          lib.writable (a read-only library still serves bytes; that gate
-          belongs to Diagnostics). It sits after Schedule so the prose about
-          switching totals back on points at a control just above. */}
-      <ActivitySection lib={lib} canManage={canManage} />
-
-      {lib.writable && (
-        <DiagnosticsSection
+      {canManage ? (
+        <LibrarySettings
+          key={lib.id}
           lib={lib}
-          canManage={canManage}
-          onChanged={onChanged}
-          reloadKey={scanNonce}
+          onSaved={(rescan) => {
+            if (rescan) {
+              setScanMsg(
+                "Saved. The path or type changed, so scan the library to bring its index up to date."
+              );
+            }
+            onChanged();
+          }}
+          reports={
+            <>
+              <ActivitySection lib={lib} canManage={canManage} />
+              {lib.writable && (
+                <DiagnosticsSection lib={lib} reloadKey={scanNonce} />
+              )}
+              <DangerZone lib={lib} onRemoved={() => {
+                onChanged();
+                onBack();
+              }} />
+            </>
+          }
         />
+      ) : (
+        <>
+          {/* Not gated on canManage (the endpoint needs read access, not
+              admin — these are the owner's own numbers) nor on lib.writable
+              (a read-only library still serves bytes). */}
+          <ActivitySection lib={lib} canManage={canManage} />
+          {lib.writable && <DiagnosticsSection lib={lib} reloadKey={scanNonce} />}
+        </>
       )}
-    </div>
-  );
-}
-
-// DefaultViewConfig sets the layout a library opens in (list/table/grid).
-// Every type now offers all three (see viewsForType), so the "more than
-// one view" gate above is always true — kept anyway as the general rule
-// rather than special-cased away. Stored empty when it matches the
-// built-in default so the per-type default keeps tracking.
-function DefaultViewConfig({
-  lib,
-  onChanged,
-}: {
-  lib: Library;
-  onChanged: () => void;
-}) {
-  const views = viewsForType(lib.type);
-  const builtIn = defaultViewForType(lib.type);
-  const current =
-    lib.default_view && views.includes(lib.default_view as ViewKind)
-      ? lib.default_view
-      : builtIn;
-  const [value, setValue] = useState<string>(current);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, {
-        default_view: value === builtIn ? "" : value,
-      });
-      setMsg("Default view saved.");
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>Default view</h3>
-      <p className="hint">
-        The layout this library opens in. Viewers can switch views themselves;
-        their choice is remembered on their device and overrides this default.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <select value={value} onChange={(e) => setValue(e.target.value)}>
-          {views.map((v) => (
-            <option key={v} value={v}>
-              {v === "grid" ? "Grid" : v === "table" ? "Table" : "List"}
-            </option>
-          ))}
-        </select>
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || value === current}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// FolderBrowsingConfig hides a library's directory tree from browsing
-// clients — the dashboard sidebar's tree, and the Apple client's folder
-// rows — without touching how the library is organized on disk: move,
-// upload placement and organize all still resolve real directories.
-// Modeled on DefaultViewConfig.
-function FolderBrowsingConfig({
-  lib,
-  onChanged,
-}: {
-  lib: Library;
-  onChanged: () => void;
-}) {
-  const current = lib.folder_browsing === "off" ? "off" : "";
-  const [value, setValue] = useState<string>(current);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, { folder_browsing: value });
-      setMsg("Folder browsing saved.");
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>Folder browsing</h3>
-      <p className="hint">
-        Useful once a library has hundreds or thousands of folders in its
-        root — a large music library laid out one folder per artist, for
-        example — where path, artist, album and genre filtering already find
-        anything the folder tree would, and the tree itself is just scrolling
-        to get past.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <select value={value} onChange={(e) => setValue(e.target.value)}>
-          <option value="">Browse folders (default)</option>
-          <option value="off">Hide folders</option>
-        </select>
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || value === current}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// BackfillDateConfig overrides the server-wide date-backfill default for
-// one library. "always"/"never" apply library-wide; the default ("") falls
-// through to the global setting for photo/video files, but an audio-kind
-// file stays unbackfilled either way unless this is explicitly "always" —
-// see internal/dateset.ShouldBackfill for why that isn't just this
-// library's Type, and matters for a mixed library holding audio too.
-function BackfillDateConfig({
-  lib,
-  onChanged,
-}: {
-  lib: Library;
-  onChanged: () => void;
-}) {
-  const current =
-    lib.backfill_date === "always" || lib.backfill_date === "never"
-      ? lib.backfill_date
-      : "";
-  const [value, setValue] = useState<string>(current);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, { backfill_date: value });
-      setMsg("Date backfill saved.");
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>Date backfill</h3>
-      <p className="hint">
-        Overrides the server-wide setting for this library. An audio file
-        stays unbackfilled even when this is "Use global default" and the
-        global setting is on — its date tag is conventionally year-only, and
-        a specific date guessed from file-modification time is more likely
-        wrong than useful for an old recording. Choose "Always" to opt this
-        library's audio in anyway.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <select value={value} onChange={(e) => setValue(e.target.value)}>
-          <option value="">Use global default</option>
-          <option value="always">Always</option>
-          <option value="never">Never</option>
-        </select>
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || value === current}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// DefaultSortConfig sets the column (and direction) a library opens sorted
-// by when a viewer has not clicked a column header. The field choices are
-// limited to the library's displayed, sortable columns; picking "Default"
-// stores empty and the browse falls back to the server's library/path
-// order. Modeled on DefaultViewConfig.
-function DefaultSortConfig({
-  lib,
-  onChanged,
-}: {
-  lib: Library;
-  onChanged: () => void;
-}) {
-  const options = sortableColumns(lib.type, lib.columns);
-  // A stored default_sort that is no longer a displayed sortable column
-  // (e.g. its column was removed) reads as "Default" here rather than an
-  // invalid selection; saving then clears it.
-  const stored = lib.default_sort && options.includes(lib.default_sort)
-    ? lib.default_sort
-    : "";
-  const [field, setField] = useState<string>(stored);
-  const [dir, setDir] = useState<string>(
-    lib.default_sort_dir === "desc" ? "desc" : "asc"
-  );
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const storedDir = lib.default_sort_dir === "desc" ? "desc" : "asc";
-  const dirty = field !== stored || (field !== "" && dir !== storedDir);
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, {
-        default_sort: field,
-        default_sort_dir: field === "" ? "" : dir,
-      });
-      setMsg("Default sort saved.");
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>Default sort</h3>
-      <p className="hint">
-        The column this library opens sorted by. Viewers can re-sort by
-        clicking a column header; their choice overrides this until they
-        reset. Only displayed, sortable columns can be chosen — add a column
-        in List columns first to sort by it.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <select value={field} onChange={(e) => setField(e.target.value)}>
-          <option value="">Default (library order)</option>
-          {options.map((k) => (
-            <option key={k} value={k}>
-              {COLUMN_DEFS[k]?.label ?? k}
-            </option>
-          ))}
-        </select>
-        <select
-          value={dir}
-          disabled={field === ""}
-          onChange={(e) => setDir(e.target.value)}
-        >
-          <option value="asc">Ascending</option>
-          <option value="desc">Descending</option>
-        </select>
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || !dirty}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
     </div>
   );
 }
@@ -3064,569 +3041,728 @@ const DEFAULT_LOG_MAX_ENTRIES = 1000;
 
 const freqLabel = (f: string) => (f === "off" ? "Never" : prettyLabel(f));
 
-// ScheduleConfig edits how often the server maintains this library on its
-// own: an index scan, and the trimming of the scan diagnostics below.
-//
-// Empty/zero is stored for anything left at its built-in default, matching
-// default_view and diagnostics — so a library that was never configured
-// keeps tracking the default if it ever changes, rather than being pinned
-// to whatever it happened to be on the day someone opened this form.
-function ScheduleConfig({
+// LibDraft is every setting on the library page, in the form the controls
+// edit: the effective value (a default resolved, so an unset field and its
+// default read the same) and number fields as the text typed. draftOf builds
+// it from a saved library; patchOf turns the changed fields back into the
+// wire's values, where a value equal to its built-in default is stored empty
+// or 0 so the library keeps tracking that default if it ever changes.
+interface LibDraft extends CoreValues {
+  default_view: string;
+  default_sort: string;
+  default_sort_dir: string;
+  folder_browsing: string;
+  columns: string[];
+  scan_schedule: string;
+  backfill_date: string;
+  diagnostics: string;
+  log_schedule: string;
+  log_max_age: string;
+  log_max_entries: string;
+  usage_stats: string;
+  thumb_time: string;
+  embed_default_thumbnail: boolean;
+  hover_preview: boolean;
+  hover_preview_frames: string;
+  hover_preview_width: number;
+  hover_preview_interval_ms: string;
+}
+
+function draftOf(lib: Library): LibDraft {
+  const views = viewsForType(lib.type);
+  const sortable = sortableColumns(lib.type, lib.columns);
+  return {
+    path: lib.path,
+    name: lib.name,
+    id: lib.id,
+    type: lib.type,
+    structure: lib.structure,
+    upload_placement: lib.upload_placement ?? "",
+    inbox_path: lib.inbox_path ?? "",
+    convert_quality: lib.convert_quality ?? "",
+    default_view:
+      lib.default_view && views.includes(lib.default_view as ViewKind)
+        ? lib.default_view
+        : defaultViewForType(lib.type),
+    // A stored sort that is no longer a displayed sortable column reads as
+    // the default order; saving anything then clears it.
+    default_sort: lib.default_sort && sortable.includes(lib.default_sort) ? lib.default_sort : "",
+    default_sort_dir: lib.default_sort_dir === "desc" ? "desc" : "asc",
+    folder_browsing: lib.folder_browsing === "off" ? "off" : "",
+    columns: resolveColumns(lib.type, lib.columns),
+    scan_schedule: lib.scan_schedule || DEFAULT_FREQ,
+    backfill_date:
+      lib.backfill_date === "always" || lib.backfill_date === "never" ? lib.backfill_date : "",
+    diagnostics: lib.diagnostics || "errors",
+    log_schedule: lib.log_schedule || DEFAULT_FREQ,
+    log_max_age: String(lib.log_max_age || DEFAULT_LOG_MAX_AGE),
+    log_max_entries: String(lib.log_max_entries || DEFAULT_LOG_MAX_ENTRIES),
+    usage_stats: lib.usage_stats || "",
+    thumb_time: formatThumbOffset(lib.thumb_time),
+    embed_default_thumbnail: !!lib.embed_default_thumbnail,
+    hover_preview: lib.hover_preview !== false,
+    hover_preview_frames: String(hoverPreviewFrameCount(lib.hover_preview_frames)),
+    hover_preview_width: hoverPreviewWidth(lib.hover_preview_width),
+    hover_preview_interval_ms: String(hoverPreviewIntervalMs(lib.hover_preview_interval_ms)),
+  };
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// isWholeAtLeast reports whether text is a whole number >= min (and <= max).
+function isWholeIn(text: string, min: number, max = Infinity): boolean {
+  const n = Number(text);
+  return text.trim() !== "" && Number.isInteger(n) && n >= min && n <= max;
+}
+
+// draftProblems lists what keeps the draft from being saved, in words.
+function draftProblems(d: LibDraft): string[] {
+  const out: string[] = [];
+  if (!d.path.trim()) out.push("Path is required.");
+  if (d.columns.length === 0) out.push("Keep at least one table column.");
+  if (!isWholeIn(d.log_max_age, 0) || !isWholeIn(d.log_max_entries, 0)) {
+    out.push("Diagnostics retention must be whole numbers, 0 or more.");
+  }
+  if (typeHasVideo(d.type)) {
+    if (parseThumbOffset(d.thumb_time) === null) out.push("Thumbnail time must be a number, 0 or more.");
+    if (!isWholeIn(d.hover_preview_frames, MIN_HOVER_PREVIEW_FRAMES, MAX_HOVER_PREVIEW_FRAMES)) {
+      out.push(`Hover preview frames must be ${MIN_HOVER_PREVIEW_FRAMES}–${MAX_HOVER_PREVIEW_FRAMES}.`);
+    }
+    if (
+      !isWholeIn(d.hover_preview_interval_ms, MIN_HOVER_PREVIEW_INTERVAL_MS, MAX_HOVER_PREVIEW_INTERVAL_MS)
+    ) {
+      out.push(
+        `Hover preview interval must be ${MIN_HOVER_PREVIEW_INTERVAL_MS}–${MAX_HOVER_PREVIEW_INTERVAL_MS} ms.`
+      );
+    }
+  }
+  return out;
+}
+
+// patchOf renders the changed fields as a PATCH body.
+function patchOf(base: LibDraft, d: LibDraft, keys: (keyof LibDraft)[]): Partial<LibraryInput> {
+  const p: Partial<LibraryInput> = {};
+  const orDefault = (v: number, def: number) => (v === def ? 0 : v);
+  for (const k of keys) {
+    switch (k) {
+      case "path":
+      case "name":
+      case "type":
+      case "structure":
+      case "upload_placement":
+      case "inbox_path":
+      case "folder_browsing":
+      case "backfill_date":
+      case "usage_stats":
+        p[k] = d[k];
+        break;
+      case "convert_quality":
+        p.convert_quality = typeCanConvert(d.type) ? d.convert_quality : "";
+        break;
+      case "default_view":
+        p.default_view = d.default_view === defaultViewForType(d.type) ? "" : d.default_view;
+        break;
+      case "default_sort":
+      case "default_sort_dir":
+        p.default_sort = d.default_sort;
+        p.default_sort_dir = d.default_sort === "" ? "" : d.default_sort_dir;
+        break;
+      case "columns":
+        p.columns = sameValue(d.columns, defaultColumns(d.type)) ? [] : d.columns;
+        break;
+      case "scan_schedule":
+        p.scan_schedule = d.scan_schedule === DEFAULT_FREQ ? "" : d.scan_schedule;
+        break;
+      case "log_schedule":
+        p.log_schedule = d.log_schedule === DEFAULT_FREQ ? "" : d.log_schedule;
+        break;
+      case "log_max_age":
+        p.log_max_age = orDefault(Number(d.log_max_age), DEFAULT_LOG_MAX_AGE);
+        break;
+      case "log_max_entries":
+        p.log_max_entries = orDefault(Number(d.log_max_entries), DEFAULT_LOG_MAX_ENTRIES);
+        break;
+      case "diagnostics":
+        p.diagnostics = d.diagnostics === "errors" ? "" : d.diagnostics;
+        break;
+      case "thumb_time":
+        p.thumb_time = parseThumbOffset(d.thumb_time) ?? 0;
+        break;
+      case "embed_default_thumbnail":
+      case "hover_preview":
+        p[k] = d[k];
+        break;
+      case "hover_preview_frames":
+        p.hover_preview_frames = orDefault(Number(d.hover_preview_frames), DEFAULT_HOVER_PREVIEW_FRAMES);
+        break;
+      case "hover_preview_width":
+        p.hover_preview_width = d.hover_preview_width;
+        break;
+      case "hover_preview_interval_ms":
+        p.hover_preview_interval_ms = orDefault(
+          Number(d.hover_preview_interval_ms),
+          DEFAULT_HOVER_PREVIEW_INTERVAL_MS
+        );
+        break;
+      case "id":
+        break; // never changes
+    }
+  }
+  // A quality left set on a type that no longer converts would be refused.
+  if (p.type !== undefined && !typeCanConvert(d.type) && base.convert_quality) {
+    p.convert_quality = "";
+  }
+  return p;
+}
+
+// useLibraryDraft holds the page's edits as an overlay on the saved library:
+// only fields the user touched, so a background refresh (a scan finishing)
+// updates every other field without disturbing an edit in progress.
+function useLibraryDraft(lib: Library, onSaved: (rescan: boolean) => void) {
+  const base = useMemo(() => draftOf(lib), [lib]);
+  const [edits, setEdits] = useState<Partial<LibDraft>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  // Set by a successful save and cleared, with the edits, once the
+  // refreshed library arrives: clearing at once would flash the old values
+  // back until it does.
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    setEdits({});
+    setSaved(false);
+    // Runs on a new lib only: `saved` is read, not watched, or the clear
+    // would fire the moment Save resolves, before the refresh lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lib]);
+
+  const draft: LibDraft = { ...base, ...edits };
+  const isChanged = (k: keyof LibDraft) =>
+    k in edits &&
+    (k === "default_sort_dir"
+      ? draft.default_sort !== "" && draft.default_sort_dir !== base.default_sort_dir
+      : !sameValue(draft[k], base[k]));
+  const changed = saved ? [] : (Object.keys(edits) as (keyof LibDraft)[]).filter(isChanged);
+  const problems = draftProblems(draft);
+
+  const set = (patch: Partial<LibDraft>) => setEdits((e) => ({ ...e, ...patch }));
+
+  // A type change carries the settings that depend on the type with it: a
+  // structure still at the old type's default moves to the new one's, as on
+  // Add library; the default view and the columns follow the new type when
+  // they were at the old one's defaults; and a sort column the new columns
+  // no longer show falls back to the library order.
+  const setType = (type: string) =>
+    setEdits((e) => {
+      const cur = { ...base, ...e };
+      const next: Partial<LibDraft> = { type };
+      if (cur.structure === DEFAULT_STRUCTURE[cur.type]) next.structure = DEFAULT_STRUCTURE[type] ?? "";
+      if (
+        cur.default_view === defaultViewForType(cur.type) ||
+        !viewsForType(type).includes(cur.default_view as ViewKind)
+      ) {
+        next.default_view = defaultViewForType(type);
+      }
+      const available = availableColumns(type);
+      const kept = cur.columns.filter((c) => available.includes(c));
+      next.columns =
+        sameValue(cur.columns, defaultColumns(cur.type)) || kept.length === 0
+          ? defaultColumns(type)
+          : kept;
+      if (cur.default_sort && !sortableColumns(type, next.columns).includes(cur.default_sort)) {
+        next.default_sort = "";
+      }
+      return { ...e, ...next };
+    });
+
+  // Removing the column the library sorts by would leave the sort pointing
+  // at a hidden column, which the server refuses; it falls back to the
+  // library order instead.
+  const setColumns = (columns: string[]) =>
+    setEdits((e) => {
+      const cur = { ...base, ...e };
+      const next: Partial<LibDraft> = { columns };
+      if (cur.default_sort && !sortableColumns(cur.type, columns).includes(cur.default_sort)) {
+        next.default_sort = "";
+      }
+      return { ...e, ...next };
+    });
+
+  const save = async () => {
+    if (changed.length === 0 || problems.length > 0) return;
+    setSaving(true);
+    setError("");
+    try {
+      await api.updateLibrary(lib.id, patchOf(base, draft, changed));
+      setSaved(true);
+      onSaved(changed.includes("type") || changed.includes("path"));
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    setEdits({});
+    setError("");
+  };
+
+  return { base, draft, set, setType, setColumns, isChanged, changed, problems, save, discard, saving, error };
+}
+
+// LibrarySettings is the page's settings form, grouped under headings, with
+// the reports (`reports`) after it and the save bar last, so the bar stays
+// pinned to the bottom of the window over the whole page.
+function LibrarySettings({
   lib,
-  onChanged,
+  onSaved,
+  reports,
 }: {
   lib: Library;
-  onChanged: () => void;
+  onSaved: (rescan: boolean) => void;
+  reports: React.ReactNode;
 }) {
-  const currentScan = lib.scan_schedule || DEFAULT_FREQ;
-  const currentLog = lib.log_schedule || DEFAULT_FREQ;
-  const currentAge = lib.log_max_age || DEFAULT_LOG_MAX_AGE;
-  const currentEntries = lib.log_max_entries || DEFAULT_LOG_MAX_ENTRIES;
+  const ctl = useLibraryDraft(lib, onSaved);
+  const { draft: d, set, isChanged: ch } = ctl;
+  const [browsing, setBrowsing] = useState(false);
+  const fid = useId();
+  const dirty = ctl.changed.length > 0;
+  useLeaveGuard(dirty, `Discard your unsaved changes to ${lib.name}?`);
 
-  const currentUsage = lib.usage_stats || "";
-
-  const [scan, setScan] = useState(currentScan);
-  const [log, setLog] = useState(currentLog);
-  const [usage, setUsage] = useState(currentUsage);
-  const [age, setAge] = useState(String(currentAge));
-  const [entries, setEntries] = useState(String(currentEntries));
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const ageNum = Number(age);
-  const entriesNum = Number(entries);
-  const valid =
-    Number.isInteger(ageNum) &&
-    ageNum >= 0 &&
-    Number.isInteger(entriesNum) &&
-    entriesNum >= 0;
-  const dirty =
-    scan !== currentScan ||
-    log !== currentLog ||
-    ageNum !== currentAge ||
-    entriesNum !== currentEntries ||
-    usage !== currentUsage;
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, {
-        scan_schedule: scan === DEFAULT_FREQ ? "" : scan,
-        log_schedule: log === DEFAULT_FREQ ? "" : log,
-        log_max_age: ageNum === DEFAULT_LOG_MAX_AGE ? 0 : ageNum,
-        log_max_entries:
-          entriesNum === DEFAULT_LOG_MAX_ENTRIES ? 0 : entriesNum,
-        usage_stats: usage,
-      });
-      setMsg("Schedule saved.");
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
+  const sortOptions = sortableColumns(d.type, d.columns);
+  const views = viewsForType(d.type);
+  const frames = Number(d.hover_preview_frames);
+  const interval = Number(d.hover_preview_interval_ms);
+  const loopValid =
+    isWholeIn(d.hover_preview_frames, MIN_HOVER_PREVIEW_FRAMES, MAX_HOVER_PREVIEW_FRAMES) &&
+    isWholeIn(d.hover_preview_interval_ms, MIN_HOVER_PREVIEW_INTERVAL_MS, MAX_HOVER_PREVIEW_INTERVAL_MS);
 
   return (
-    <div className="columns-config">
-      <h3>Schedule</h3>
-      <p className="hint">
-        Maintenance the server runs on its own, around 3am local time. Jobs run
-        one at a time, and a library that is offline when its turn comes is
-        skipped and picked up next time rather than being scanned late.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
+    <>
+      <form
+        className="user-form library-form settings-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          ctl.save();
+        }}
+      >
+        <h3>General</h3>
+        <div className="form-rows">
+          <LibraryCoreRows
+            fid={fid}
+            existing
+            v={d}
+            set={set}
+            onName={(name) => set({ name })}
+            onType={ctl.setType}
+            onStructure={(structure) => set({ structure })}
+            onBrowse={() => setBrowsing(true)}
+            changed={ch}
+          />
+        </div>
 
-      <div className="column-add">
-        <label htmlFor={`scan-freq-${lib.id}`}>Scan</label>
-        <select
-          id={`scan-freq-${lib.id}`}
-          value={scan}
-          onChange={(e) => setScan(e.target.value)}
-        >
-          {SCAN_FREQS.map((f) => (
-            <option key={f} value={f}>
-              {freqLabel(f)}
-            </option>
-          ))}
-        </select>
-        <span className="hint">
-          Indexes new and changed files. Never converts, retags or deletes.
-        </span>
-      </div>
+        <h3>Browsing</h3>
+        <div className="form-rows">
+          <FormRow
+            label="Default view"
+            htmlFor={`${fid}-view`}
+            changed={ch("default_view")}
+            info="The layout this library opens in. Viewers can switch views themselves; their choice is remembered on their device and overrides this."
+          >
+            <select
+              id={`${fid}-view`}
+              value={d.default_view}
+              onChange={(e) => set({ default_view: e.target.value })}
+            >
+              {views.map((v) => (
+                <option key={v} value={v}>
+                  {v === "grid" ? "Grid" : v === "table" ? "Table" : "List"}
+                </option>
+              ))}
+            </select>
+          </FormRow>
+          <FormRow
+            label="Default sort"
+            htmlFor={`${fid}-sort`}
+            changed={ch("default_sort") || ch("default_sort_dir")}
+            info="The column this library opens sorted by. Viewers can re-sort by clicking a column header; their choice holds until they reset. Only the table columns below can be chosen."
+          >
+            <div className="inline-controls">
+              <select
+                id={`${fid}-sort`}
+                value={d.default_sort}
+                onChange={(e) => set({ default_sort: e.target.value })}
+              >
+                <option value="">Library order</option>
+                {sortOptions.map((k) => (
+                  <option key={k} value={k}>
+                    {COLUMN_DEFS[k]?.label ?? k}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Sort direction"
+                value={d.default_sort_dir}
+                disabled={d.default_sort === ""}
+                onChange={(e) => set({ default_sort_dir: e.target.value })}
+              >
+                <option value="asc">Ascending</option>
+                <option value="desc">Descending</option>
+              </select>
+            </div>
+          </FormRow>
+          <FormRow
+            label="Folder browsing"
+            htmlFor={`${fid}-folders`}
+            changed={ch("folder_browsing")}
+            info="Hide the folder tree when it adds nothing: a large music library laid out one folder per artist, say, where artist, album and genre filters already find everything. Moving, uploading and Organize still use the real folders."
+          >
+            <select
+              id={`${fid}-folders`}
+              value={d.folder_browsing}
+              onChange={(e) => set({ folder_browsing: e.target.value })}
+            >
+              <option value="">Browse folders (default)</option>
+              <option value="off">Hide folders</option>
+            </select>
+          </FormRow>
+          <FormRow
+            label="Table columns"
+            top
+            changed={ch("columns")}
+            info="Which columns the table view shows, and their order. Shared by everyone who views the library."
+          >
+            <ColumnsEditor type={d.type} value={d.columns} onChange={ctl.setColumns} />
+          </FormRow>
+        </div>
 
-      <div className="column-add">
-        <label htmlFor={`log-freq-${lib.id}`}>Log cleanup</label>
-        <select
-          id={`log-freq-${lib.id}`}
-          value={log}
-          onChange={(e) => setLog(e.target.value)}
-        >
-          {LOG_FREQS.map((f) => (
-            <option key={f} value={f}>
-              {freqLabel(f)}
-            </option>
-          ))}
-        </select>
-        <span className="hint">Trims the scan diagnostics below.</span>
-      </div>
+        <h3>Scanning and maintenance</h3>
+        <div className="form-rows">
+          <FormRow
+            label="Scan"
+            htmlFor={`${fid}-scan`}
+            changed={ch("scan_schedule")}
+            info="How often the server scans this library on its own, around 3am local time. A scan indexes new and changed files; it never converts, retags or deletes. An offline library is skipped until next time."
+          >
+            <select
+              id={`${fid}-scan`}
+              value={d.scan_schedule}
+              onChange={(e) => set({ scan_schedule: e.target.value })}
+            >
+              {SCAN_FREQS.map((f) => (
+                <option key={f} value={f}>
+                  {freqLabel(f)}
+                </option>
+              ))}
+            </select>
+          </FormRow>
+          <FormRow
+            label="Date backfill"
+            htmlFor={`${fid}-backfill`}
+            changed={ch("backfill_date")}
+            info={
+              'When a scanned file has no date tag, write one from its file-modification time. "Use global default" follows the setting on the Libraries page, except for audio, which stays unbackfilled unless this says Always: a date guessed from file time is usually wrong for an old recording.'
+            }
+          >
+            <select
+              id={`${fid}-backfill`}
+              value={d.backfill_date}
+              onChange={(e) => set({ backfill_date: e.target.value })}
+            >
+              <option value="">Use global default</option>
+              <option value="always">Always</option>
+              <option value="never">Never</option>
+            </select>
+          </FormRow>
+          <FormRow
+            label="Diagnostics"
+            htmlFor={`${fid}-diag`}
+            changed={ch("diagnostics")}
+            info="Record what a scan could not read, and why (shown under Diagnostics below). A record holds a file path, a tool's error message and a time. Turning it off keeps no history: the next scan discards what is recorded."
+          >
+            <select
+              id={`${fid}-diag`}
+              value={d.diagnostics}
+              onChange={(e) => set({ diagnostics: e.target.value })}
+            >
+              <option value="errors">Record problems</option>
+              <option value="off">Off</option>
+            </select>
+          </FormRow>
+          <FormRow
+            label="Diagnostics cleanup"
+            htmlFor={`${fid}-logfreq`}
+            changed={ch("log_schedule") || ch("log_max_age") || ch("log_max_entries")}
+            info="How often old diagnostics are trimmed, and what is kept: entries younger than the days given, up to the number of entries given."
+          >
+            <div className="inline-controls">
+              <select
+                id={`${fid}-logfreq`}
+                value={d.log_schedule}
+                onChange={(e) => set({ log_schedule: e.target.value })}
+              >
+                {LOG_FREQS.map((f) => (
+                  <option key={f} value={f}>
+                    {freqLabel(f)}
+                  </option>
+                ))}
+              </select>
+              <span className="hint">keep</span>
+              <input
+                aria-label="Days to keep diagnostics"
+                className="num"
+                type="number"
+                min={0}
+                step={1}
+                value={d.log_max_age}
+                onChange={(e) => set({ log_max_age: e.target.value })}
+              />
+              <span className="hint">days, at most</span>
+              <input
+                aria-label="Most diagnostics entries to keep"
+                className="num"
+                type="number"
+                min={0}
+                step={1}
+                value={d.log_max_entries}
+                onChange={(e) => set({ log_max_entries: e.target.value })}
+              />
+              <span className="hint">entries</span>
+            </div>
+          </FormRow>
+          <FormRow
+            label="Activity totals"
+            htmlFor={`${fid}-usage`}
+            changed={ch("usage_stats")}
+            info="Daily totals (bytes served, edits, failures) so this library's activity can be graphed below. They stay on this server. Turning this off deletes the totals already kept."
+          >
+            <select
+              id={`${fid}-usage`}
+              value={d.usage_stats}
+              onChange={(e) => set({ usage_stats: e.target.value })}
+            >
+              <option value="">Keep</option>
+              <option value="off">Do not keep</option>
+            </select>
+          </FormRow>
+        </div>
 
-      <div className="column-add">
-        <label htmlFor={`usage-${lib.id}`}>Activity totals</label>
-        <select
-          id={`usage-${lib.id}`}
-          value={usage}
-          onChange={(e) => setUsage(e.target.value)}
-        >
-          <option value="">Keep</option>
-          <option value="off">Do not keep</option>
-        </select>
-        {/* Says what it is FOR, not just what it does: a switch labelled only
-            "usage statistics" invites people to turn it off to be safe,
-            without knowing they are switching off a feature they might want. */}
-        <span className="hint">
-          Daily totals — bytes served, edits, failures — so this library&rsquo;s
-          activity can be graphed. They stay on this server. Turning this off
-          deletes the totals already kept.
-        </span>
-      </div>
-
-      <div className="column-add">
-        <label htmlFor={`log-age-${lib.id}`}>Keep for</label>
-        <input
-          id={`log-age-${lib.id}`}
-          type="number"
-          min={0}
-          step={1}
-          value={age}
-          onChange={(e) => setAge(e.target.value)}
-          style={{ width: "6em" }}
-        />
-        <span className="hint">days</span>
-        <label htmlFor={`log-entries-${lib.id}`}>and at most</label>
-        <input
-          id={`log-entries-${lib.id}`}
-          type="number"
-          min={0}
-          step={1}
-          value={entries}
-          onChange={(e) => setEntries(e.target.value)}
-          style={{ width: "7em" }}
-        />
-        <span className="hint">entries</span>
-      </div>
-
-      <div className="column-add">
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || !dirty || !valid}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-        {!valid && (
-          <span className="hint">
-            Retention values must be whole numbers, 0 or more.
-          </span>
+        {typeHasVideo(d.type) && (
+          <>
+            <h3>Video</h3>
+            <div className="form-rows">
+              <FormRow
+                label="Thumbnail time"
+                htmlFor={`${fid}-thumb`}
+                changed={ch("thumb_time")}
+                info="How many seconds into a video its thumbnail is taken from, so a fade-in or title card does not become the poster. Used only for a video with no thumbnail of its own; an embedded one is always preferred."
+              >
+                <div className="inline-controls">
+                  <input
+                    id={`${fid}-thumb`}
+                    className="num"
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    placeholder={`${DEFAULT_THUMB_TIME}`}
+                    value={d.thumb_time}
+                    onChange={(e) => set({ thumb_time: e.target.value })}
+                  />
+                  <span className="hint">seconds</span>
+                </div>
+              </FormRow>
+              <FormRow
+                label="Embed thumbnail"
+                htmlFor={`${fid}-embed`}
+                changed={ch("embed_default_thumbnail")}
+                info="Write that frame into each video that has no thumbnail, during its next scan, so it never needs generating again. Off by default: a scan never rewrites a media file unless this is on."
+              >
+                <input
+                  id={`${fid}-embed`}
+                  type="checkbox"
+                  checked={d.embed_default_thumbnail}
+                  onChange={(e) => set({ embed_default_thumbnail: e.target.checked })}
+                />
+              </FormRow>
+              <FormRow
+                label="Hover preview"
+                htmlFor={`${fid}-hover`}
+                changed={ch("hover_preview")}
+                info="Hovering a video tile in the grid (long-press on iPad and iPhone) plays a short slideshow of frames from across the video, returning to the poster when the pointer leaves."
+              >
+                <input
+                  id={`${fid}-hover`}
+                  type="checkbox"
+                  checked={d.hover_preview}
+                  onChange={(e) => set({ hover_preview: e.target.checked })}
+                />
+              </FormRow>
+              <FormRow
+                label="Preview frames"
+                htmlFor={`${fid}-frames`}
+                top
+                changed={
+                  ch("hover_preview_frames") || ch("hover_preview_width") || ch("hover_preview_interval_ms")
+                }
+                info="How many frames the slideshow shows, how wide each is, and how long each stays up."
+              >
+                <div className="stack">
+                  <div className="inline-controls">
+                    <input
+                      id={`${fid}-frames`}
+                      className="num"
+                      type="number"
+                      min={MIN_HOVER_PREVIEW_FRAMES}
+                      max={MAX_HOVER_PREVIEW_FRAMES}
+                      step={1}
+                      disabled={!d.hover_preview}
+                      value={d.hover_preview_frames}
+                      onChange={(e) => set({ hover_preview_frames: e.target.value })}
+                    />
+                    <span className="hint">frames,</span>
+                    <select
+                      aria-label="Frame width"
+                      disabled={!d.hover_preview}
+                      value={d.hover_preview_width}
+                      onChange={(e) => set({ hover_preview_width: Number(e.target.value) })}
+                    >
+                      {HOVER_PREVIEW_WIDTHS.map((w) => (
+                        <option key={w} value={w}>
+                          {w}px
+                        </option>
+                      ))}
+                    </select>
+                    <span className="hint">wide,</span>
+                    <input
+                      aria-label="Interval in milliseconds"
+                      className="num"
+                      type="number"
+                      min={MIN_HOVER_PREVIEW_INTERVAL_MS}
+                      max={MAX_HOVER_PREVIEW_INTERVAL_MS}
+                      step={100}
+                      disabled={!d.hover_preview}
+                      value={d.hover_preview_interval_ms}
+                      onChange={(e) => set({ hover_preview_interval_ms: e.target.value })}
+                    />
+                    <span className="hint">ms each</span>
+                  </div>
+                  {d.hover_preview && loopValid && (
+                    <span className="hint">
+                      {hoverPreviewLoopSeconds(frames, interval).toFixed(1)} s per loop
+                    </span>
+                  )}
+                  <ClearHoverCache lib={lib} />
+                </div>
+              </FormRow>
+            </div>
+          </>
         )}
-      </div>
-    </div>
-  );
-}
-
-// ThumbTimeConfig edits the library's default video-thumbnail seek offset
-// — how far into a video its poster frame is grabbed from, skipping past
-// fade-ins and title cards. Video/mixed libraries only; a photo- or
-// audio-only library has no thumbnail to seek into.
-function ThumbTimeConfig({ lib, onChanged }: { lib: Library; onChanged: () => void }) {
-  const current = lib.thumb_time || DEFAULT_THUMB_TIME;
-  const [text, setText] = useState(formatThumbOffset(lib.thumb_time));
-  const [embed, setEmbed] = useState(!!lib.embed_default_thumbnail);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const parsed = parseThumbOffset(text);
-  const valid = parsed !== null;
-  const dirty =
-    (valid && parsed !== current) || embed !== !!lib.embed_default_thumbnail;
-
-  const save = async () => {
-    if (parsed === null) return;
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, {
-        thumb_time: parsed,
-        embed_default_thumbnail: embed,
-      });
-      setMsg("Thumbnail settings saved.");
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="columns-config">
-      <h3>Thumbnails</h3>
-      <p className="hint">
-        How many seconds into a video its thumbnail is grabbed from, so a
-        fade-in or title card doesn&rsquo;t end up as the poster — used only
-        for a video that has no embedded thumbnail of its own; one already
-        embedded (by a camera, an editing app, or the setting below) is
-        always preferred.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <label htmlFor={`thumb-time-${lib.id}`}>Seek to</label>
-        <input
-          id={`thumb-time-${lib.id}`}
-          type="number"
-          min={0}
-          step={0.1}
-          placeholder={`default (${DEFAULT_THUMB_TIME}s)`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          style={{ width: "8em" }}
+      </form>
+      {browsing && (
+        <FolderPickerModal
+          initialPath={d.path.trim()}
+          onClose={() => setBrowsing(false)}
+          onSelect={(path) => {
+            set({ path });
+            setBrowsing(false);
+          }}
         />
-        <span className="hint">seconds</span>
-        {!valid && <span className="hint">Must be a number, 0 or more.</span>}
-      </div>
-      <div className="column-add">
-        <label htmlFor={`embed-thumb-${lib.id}`}>
-          <input
-            id={`embed-thumb-${lib.id}`}
-            type="checkbox"
-            checked={embed}
-            onChange={(e) => setEmbed(e.target.checked)}
-          />{" "}
-          Embed this default as the file&rsquo;s own thumbnail when a video
-          has none
-        </label>
-        <span className="hint">
-          Written into the video during its next scan, so it never needs
-          regenerating again. Off by default — a scan never rewrites a
-          media file without this being turned on.
-        </span>
-      </div>
-      <div className="column-add">
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || !dirty || !valid}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
+      )}
+      {reports}
+      <SaveBar
+        count={ctl.changed.length}
+        problems={ctl.problems}
+        error={ctl.error}
+        saving={ctl.saving}
+        onSave={ctl.save}
+        onDiscard={ctl.discard}
+      />
+    </>
   );
 }
 
-// HoverPreviewConfig edits the library's hover-preview slideshow settings:
-// on/off, frame count, frame width and per-frame interval, in one card —
-// the same "full set together" shape as ThumbTimeConfig above. Video/mixed
-// libraries only; a photo- or audio-only library has no video to preview.
-function HoverPreviewConfig({ lib, onChanged }: { lib: Library; onChanged: () => void }) {
-  const [enabled, setEnabled] = useState(lib.hover_preview !== false);
-  const [framesText, setFramesText] = useState(String(hoverPreviewFrameCount(lib.hover_preview_frames)));
-  const [width, setWidth] = useState(hoverPreviewWidth(lib.hover_preview_width));
-  const [intervalText, setIntervalText] = useState(
-    String(hoverPreviewIntervalMs(lib.hover_preview_interval_ms))
-  );
-  const [saving, setSaving] = useState(false);
+// ClearHoverCache removes only this library's cached hover-preview frames.
+// An immediate action, not a setting: a cleared frame simply re-renders on
+// the next hover, so it needs neither Save nor a confirmation.
+function ClearHoverCache({ lib }: { lib: Library }) {
   const [clearing, setClearing] = useState(false);
   const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
-
-  const frames = Number(framesText);
-  const interval = Number(intervalText);
-  const framesValid =
-    Number.isInteger(frames) && frames >= MIN_HOVER_PREVIEW_FRAMES && frames <= MAX_HOVER_PREVIEW_FRAMES;
-  const intervalValid =
-    Number.isInteger(interval) &&
-    interval >= MIN_HOVER_PREVIEW_INTERVAL_MS &&
-    interval <= MAX_HOVER_PREVIEW_INTERVAL_MS;
-  const valid = framesValid && intervalValid;
-
-  const dirty =
-    enabled !== (lib.hover_preview !== false) ||
-    (framesValid && frames !== hoverPreviewFrameCount(lib.hover_preview_frames)) ||
-    width !== hoverPreviewWidth(lib.hover_preview_width) ||
-    (intervalValid && interval !== hoverPreviewIntervalMs(lib.hover_preview_interval_ms));
-
-  const save = async () => {
-    if (!valid) return;
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, {
-        hover_preview: enabled,
-        hover_preview_frames: frames === DEFAULT_HOVER_PREVIEW_FRAMES ? 0 : frames,
-        hover_preview_width: width,
-        hover_preview_interval_ms: interval === DEFAULT_HOVER_PREVIEW_INTERVAL_MS ? 0 : interval,
-      });
-      setMsg("Hover preview settings saved.");
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // clearCache removes only this library's cached hover-preview frames,
-  // leaving every other library's alone — the settings card's own scope,
-  // distinct from Settings > Server's global clear. Not destructive in any
-  // lasting sense: a cleared frame simply re-renders on the next hover.
-  const clearCache = async () => {
+  const clear = async () => {
     setClearing(true);
     setMsg("");
-    setError("");
     try {
       const r = await api.clearHoverCacheLibrary(lib.id);
-      setMsg(`Cleared — ${r.deleted} file(s), ${formatSize(r.bytes)} freed.`);
+      setMsg(`Cleared ${r.deleted} file(s), ${formatSize(r.bytes)} freed.`);
     } catch (e) {
-      setError(String((e as Error).message ?? e));
+      setMsg(String((e as Error).message ?? e));
     } finally {
       setClearing(false);
     }
   };
-
   return (
-    <div className="columns-config">
-      <h3>Hover preview</h3>
-      <p className="hint">
-        Hovering a video tile in the grid (long-press on iPad/iPhone) plays a
-        short slideshow of frames sampled across the clip, reverting to the
-        poster frame the moment the pointer leaves.
-      </p>
-      {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <div className="column-add">
-        <label htmlFor={`hover-enabled-${lib.id}`}>
-          <input
-            id={`hover-enabled-${lib.id}`}
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
-          />{" "}
-          Play a hover preview
-        </label>
-      </div>
-      <div className="column-add">
-        <label htmlFor={`hover-frames-${lib.id}`}>Frames</label>
-        <input
-          id={`hover-frames-${lib.id}`}
-          type="number"
-          min={MIN_HOVER_PREVIEW_FRAMES}
-          max={MAX_HOVER_PREVIEW_FRAMES}
-          step={1}
-          value={framesText}
-          onChange={(e) => setFramesText(e.target.value)}
-          style={{ width: "6em" }}
-        />
-        {!framesValid && (
-          <span className="hint">
-            {MIN_HOVER_PREVIEW_FRAMES}-{MAX_HOVER_PREVIEW_FRAMES}
-          </span>
-        )}
-      </div>
-      <div className="column-add">
-        <label htmlFor={`hover-width-${lib.id}`}>Frame width</label>
-        <select
-          id={`hover-width-${lib.id}`}
-          value={width}
-          onChange={(e) => setWidth(Number(e.target.value))}
-        >
-          {HOVER_PREVIEW_WIDTHS.map((w) => (
-            <option key={w} value={w}>
-              {w}px
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="column-add">
-        <label htmlFor={`hover-interval-${lib.id}`}>Interval</label>
-        <input
-          id={`hover-interval-${lib.id}`}
-          type="number"
-          min={MIN_HOVER_PREVIEW_INTERVAL_MS}
-          max={MAX_HOVER_PREVIEW_INTERVAL_MS}
-          step={100}
-          value={intervalText}
-          onChange={(e) => setIntervalText(e.target.value)}
-          style={{ width: "7em" }}
-        />
-        <span className="hint">ms</span>
-        {!intervalValid && (
-          <span className="hint">
-            {MIN_HOVER_PREVIEW_INTERVAL_MS}-{MAX_HOVER_PREVIEW_INTERVAL_MS}
-          </span>
-        )}
-      </div>
-      <p className="hint">
-        {valid
-          ? `${frames} frame${frames === 1 ? "" : "s"} × ${(interval / 1000).toFixed(1)} s = ` +
-            `${hoverPreviewLoopSeconds(frames, interval).toFixed(1)} s per loop`
-          : "Enter a valid frame count and interval to see the loop time."}
-      </p>
-      <div className="column-add">
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || !dirty || !valid}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>{" "}
-        <button type="button" className="linklike" onClick={clearCache} disabled={clearing}>
-          {clearing ? "Clearing…" : "Clear hover preview cache"}
-        </button>
-      </div>
-    </div>
+    <span>
+      <button type="button" className="linklike" onClick={clear} disabled={clearing}>
+        {clearing ? "Clearing…" : "Clear hover preview cache"}
+      </button>
+      {msg && <span className="hint"> {msg}</span>}
+    </span>
   );
 }
 
-// ColumnsConfig edits a library's ordered list-view column selection.
-// Saving an unchanged default stores an empty selection (the server then
-// falls back to the per-type default).
-function ColumnsConfig({
-  lib,
-  onChanged,
-}: {
-  lib: Library;
-  onChanged: () => void;
-}) {
-  const [selected, setSelected] = useState<string[]>(() =>
-    resolveColumns(lib.type, lib.columns)
-  );
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
+// DangerZone holds the one action on the page that cannot be undone from
+// the page: removing the library. Its files on disk are untouched, but its
+// index, and its files' places in collections, are gone.
+function DangerZone({ lib, onRemoved }: { lib: Library; onRemoved: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const all = availableColumns(lib.type);
-  const unselected = all.filter((k) => !selected.includes(k));
-  const def = defaultColumns(lib.type);
-  const isDefault =
-    selected.length === def.length && selected.every((k, i) => k === def[i]);
-
-  const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= selected.length) return;
-    const next = [...selected];
-    [next[i], next[j]] = [next[j], next[i]];
-    setSelected(next);
-  };
-
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
+  const remove = async () => {
+    setBusy(true);
     setError("");
     try {
-      const patch: Partial<LibraryInput> = {
-        columns: isDefault ? [] : selected,
-      };
-      // Removing the column the library sorts by would leave default_sort
-      // pointing at a hidden column, which the server rejects. Clear it in
-      // the same request so the removal succeeds and the library falls back
-      // to its default order.
-      const shown = resolveColumns(lib.type, isDefault ? [] : selected);
-      if (lib.default_sort && !shown.includes(lib.default_sort)) {
-        patch.default_sort = "";
-        patch.default_sort_dir = "";
-      }
-      await api.updateLibrary(lib.id, patch);
-      setMsg("Columns saved.");
-      onChanged();
+      await api.deleteLibrary(lib.id);
+      setConfirming(false);
+      onRemoved();
     } catch (e) {
       setError(String((e as Error).message ?? e));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
-
   return (
-    <div className="columns-config">
-      <h3>List columns</h3>
-      <p className="hint">
-        Choose which columns appear in this library's list view, and their
-        order. This is shared by everyone who views the library.
-      </p>
+    <div className="danger-zone">
+      <h3>Danger zone</h3>
+      <div className="danger-zone-row">
+        <div>
+          <b>Remove this library</b>
+          <p className="hint">
+            Drops its index and its files' places in collections. The files on disk are not
+            touched, and adding the folder again rescans them.
+          </p>
+        </div>
+        <button type="button" className="danger" onClick={() => setConfirming(true)}>
+          Remove library
+        </button>
+      </div>
       {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
-      <ol className="column-list">
-        {selected.map((k, i) => (
-          <li key={k}>
-            <span className="col-label">{COLUMN_DEFS[k]?.label ?? k}</span>
-            <span className="col-actions">
-              <button
-                type="button"
-                disabled={i === 0}
-                onClick={() => move(i, -1)}
-                aria-label="Move up"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                disabled={i === selected.length - 1}
-                onClick={() => move(i, 1)}
-                aria-label="Move down"
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelected((s) => s.filter((x) => x !== k))}
-                aria-label="Remove"
-              >
-                ✕
-              </button>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="column-add">
-        <select
-          value=""
-          disabled={unselected.length === 0}
-          onChange={(e) => {
-            if (e.target.value) setSelected((s) => [...s, e.target.value]);
-          }}
-        >
-          <option value="">Add column…</option>
-          {unselected.map((k) => (
-            <option key={k} value={k}>
-              {COLUMN_DEFS[k]?.label ?? k}
-            </option>
-          ))}
-        </select>
-        <button type="button" onClick={() => setSelected(def)}>
-          Reset to default
-        </button>
-      </div>
-      <div className="actions">
-        <button
-          className="primary"
-          type="button"
-          onClick={save}
-          disabled={saving || selected.length === 0}
-        >
-          {saving ? "Saving…" : "Save columns"}
-        </button>
-      </div>
+      {confirming && (
+        <Modal title={`Remove ${lib.name}?`} onClose={() => setConfirming(false)}>
+          <p>
+            Its {lib.file_count.toLocaleString()} indexed {lib.file_count === 1 ? "file is" : "files are"}{" "}
+            dropped from the database, along with their places in collections. The files on disk
+            are not touched.
+          </p>
+          <div className="modal-footer">
+            <button type="button" onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+            <button type="button" className="danger" onClick={remove} disabled={busy}>
+              {busy ? "Removing…" : "Remove library"}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -3673,33 +3809,18 @@ function eventKindLabel(e: LibraryEvent): string {
   return EVENT_LABELS[e.event] ?? e.event;
 }
 
-// DiagnosticsSection shows what the last scan could not do, and lets an
-// admin turn recording off.
+// DiagnosticsSection shows what the last scan could not do. Whether it is
+// recorded at all is a setting in the page's form above (Diagnostics).
 //
 // This is deliberately tucked away on the library page rather than given
 // space in the app shell: when scans are clean there is nothing to show,
 // and the entry point is the failure count in the scan summary, which is
 // where the user actually notices something is wrong.
 //
-// Two different permissions are at work. The list needs admin rights on
-// *this* library (the server gates it on canWrite, which the API reports as
-// `writable`), while changing the setting is a library-config edit and so
-// global-admin only — the same rule as every other block on this page.
-function DiagnosticsSection({
-  lib,
-  canManage,
-  onChanged,
-  reloadKey,
-}: {
-  lib: Library;
-  canManage: boolean;
-  onChanged: () => void;
-  reloadKey: number;
-}) {
+// The list needs admin rights on *this* library (the server gates it on
+// canWrite, which the API reports as `writable`).
+function DiagnosticsSection({ lib, reloadKey }: { lib: Library; reloadKey: number }) {
   const recording = lib.diagnostics !== "off";
-  const [value, setValue] = useState<string>(lib.diagnostics || "errors");
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
   const [events, setEvents] = useState<LibraryEvent[]>([]);
@@ -3734,27 +3855,6 @@ function DiagnosticsSection({
     if (recording) load();
   }, [recording, load, reloadKey]);
 
-  const save = async () => {
-    setSaving(true);
-    setMsg("");
-    setError("");
-    try {
-      await api.updateLibrary(lib.id, {
-        diagnostics: value === "errors" ? "" : value,
-      });
-      setMsg(
-        value === "off"
-          ? "Recording turned off. The history will be discarded on the next scan."
-          : "Diagnostics saved."
-      );
-      onChanged();
-    } catch (e) {
-      setError(String((e as Error).message ?? e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const clear = async () => {
     setError("");
     try {
@@ -3772,32 +3872,12 @@ function DiagnosticsSection({
   return (
     <div className="columns-config">
       <h3>Diagnostics</h3>
-      <p className="hint">
-        What the last scan could not read, and why. Recording keeps a file
-        path, a tool's error message, and a timestamp — nothing about this
-        library that is not already indexed. Turning it off keeps no history
-        at all: the next scan discards what is already recorded.
-      </p>
+      <p className="hint">What the last scan could not read, and why.</p>
       {error && <div className="error">{error}</div>}
-      {msg && <div className="hint">{msg}</div>}
 
-      {canManage && (
-        <div className="column-add">
-          <select value={value} onChange={(e) => setValue(e.target.value)}>
-            <option value="errors">Record problems</option>
-            <option value="off">Off</option>
-          </select>
-          <button
-            className="primary"
-            type="button"
-            onClick={save}
-            disabled={saving || value === (lib.diagnostics || "errors")}
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
+      {!recording && (
+        <p className="hint">Recording is off (the Diagnostics setting above).</p>
       )}
-
       {recording && (
         <>
           <p className="hint">
@@ -4257,8 +4337,9 @@ function AccountSection() {
   );
 }
 
-// DeviceTokensPanel mints and revokes the credentials a phone uses to
-// upload in the background. It is on the Account page rather than an admin
+// DeviceTokensPanel mints and revokes API tokens (device tokens in the API),
+// collapsed to one line until opened, since nothing but a script uses one
+// yet; it starts open when the caller already has some. It is on the Account page rather than an admin
 // page because a token belongs to the person, not the server: it carries
 // their access to one library and nobody else's.
 function DeviceTokensPanel() {
@@ -4269,6 +4350,7 @@ function DeviceTokensPanel() {
   const [minted, setMinted] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
 
   const reload = () =>
     api
@@ -4277,7 +4359,13 @@ function DeviceTokensPanel() {
       .catch((e) => setError(String(e.message ?? e)));
 
   useEffect(() => {
-    reload();
+    api
+      .deviceTokens()
+      .then((r) => {
+        setTokens(r.tokens ?? []);
+        if ((r.tokens ?? []).length > 0) setOpen(true);
+      })
+      .catch((e) => setError(String(e.message ?? e)));
     api
       .libraries()
       .then((l) => {
@@ -4305,7 +4393,7 @@ function DeviceTokensPanel() {
   };
 
   const revoke = async (t: DeviceToken) => {
-    if (!confirm(`Revoke "${t.name || t.id}"? That device stops uploading immediately.`)) return;
+    if (!confirm(`Revoke "${t.name || t.id}"? It stops working immediately.`)) return;
     try {
       await api.deleteDeviceToken(t.id);
       await reload();
@@ -4317,13 +4405,17 @@ function DeviceTokensPanel() {
   const when = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleDateString() : "never");
 
   return (
-    <>
-      <h3>Devices</h3>
+    <details className="api-tokens" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <b>API tokens</b> <span className="badge experimental">Experimental</span>{" "}
+        <span className="hint">
+          {tokens.length > 0
+            ? `${tokens.length} ${tokens.length === 1 ? "token" : "tokens"}`
+            : "Upload-only keys for scripts, one library each."}
+        </span>
+      </summary>
       <p className="hint">
-        A device token lets a phone or a script upload into <em>one</em> library in the
-        background, and do nothing else — it cannot browse, stream, edit or delete, so a
-        lost device cannot be used to read your library or destroy anything in it. Your
-        password and your browser session are unaffected by revoking one.
+        {API_TOKENS_HINT} Your password and browser session are unaffected by revoking one.
       </p>
       {error && <div className="error">{error}</div>}
       {minted && (
@@ -4337,10 +4429,10 @@ function DeviceTokensPanel() {
       )}
       <div className="edit-form">
         <label>
-          Device name
+          Name
           <input
             value={name}
-            placeholder="Mike's iPhone"
+            placeholder="e.g. Phone, or backup script"
             onChange={(e) => setName(e.target.value)}
           />
         </label>
@@ -4355,16 +4447,16 @@ function DeviceTokensPanel() {
           </select>
         </label>
         <button onClick={create} disabled={busy || !library}>
-          {busy ? "Creating…" : "Create device token"}
+          {busy ? "Creating…" : "Create API token"}
         </button>
       </div>
       {tokens.length === 0 ? (
-        <p className="hint">No devices yet.</p>
+        <p className="hint">No API tokens yet.</p>
       ) : (
         <table className="files users">
           <thead>
             <tr>
-              <th>Device</th>
+              <th>Name</th>
               <th>Library</th>
               <th>Created</th>
               <th>Last used</th>
@@ -4388,6 +4480,6 @@ function DeviceTokensPanel() {
           </tbody>
         </table>
       )}
-    </>
+    </details>
   );
 }

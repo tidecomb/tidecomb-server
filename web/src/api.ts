@@ -1265,6 +1265,14 @@ export interface FSDir {
   path: string;
 }
 
+// StructureExample is one sample file in a structure preview: what it is
+// and where the template puts it, relative to the library root.
+export interface StructureExample {
+  label: string;
+  path: string;
+  via_inbox: boolean; // fell back to the inbox (no structure, or a missing tag)
+}
+
 export interface FSListing {
   path: string;
   parent?: string; // absent at a filesystem root
@@ -1328,6 +1336,13 @@ export type PasswordPolicy = "home" | "standard" | "exposed";
 // transcode, hover_cache_max_bytes, and the log/metrics fields this type does
 // not model) are sent to a global admin only and are absent otherwise, hence
 // optional here; only the admin Server page reads them.
+export type HomeScreen = "newest" | "blank";
+
+// HOME_SCREEN_EVENT is dispatched on window when an admin changes
+// home_screen, carrying the new value as its detail, so an open browse view
+// follows without refetching settings on every visit home.
+export const HOME_SCREEN_EVENT = "tc-home-screen";
+
 export type Settings = {
   // always_copy_tag_writes routes every tag write through a copy, rather than
   // only the writes that would resize the file. Protection against a torn
@@ -1418,6 +1433,10 @@ export type Settings = {
   // every signed-in user.
   password_policy: PasswordPolicy;
   password_min_length: number;
+  // home_screen is what the All-libraries home shows before any search:
+  // "newest" (every readable file, newest capture date first, the default)
+  // or "blank" (a search prompt). Sent to every signed-in user.
+  home_screen: HomeScreen;
   // Admin only: the flag's floor, the admin's stored choice ("" = following
   // the flag), and whether the server listens beyond loopback (the hint).
   password_policy_floor?: PasswordPolicy;
@@ -2020,6 +2039,14 @@ export const api = {
   // Admin-only. An empty path starts at the server user's home.
   fsDirs: (path: string, signal?: AbortSignal) =>
     request<FSListing>(`/api/fs/dirs?path=${encodeURIComponent(path)}`, { signal }),
+  // Where a structure template would place a few made-up files, as the
+  // server's own placement rule decides (GET /api/structure/preview). An
+  // invalid template rejects with the validator's message.
+  structurePreview: (template: string, type: string, inboxPath: string, signal?: AbortSignal) =>
+    request<{ examples: StructureExample[] }>(
+      `/api/structure/preview?${new URLSearchParams({ template, type, inbox_path: inboxPath })}`,
+      { signal }
+    ),
   createLibrary: (lib: LibraryInput) => post<LibraryInput>("/api/libraries", lib),
   updateLibrary: (id: string, patch: Partial<Omit<LibraryInput, "id">>) =>
     post<LibraryInput>(`/api/libraries/${encodeURIComponent(id)}`, patch, "PATCH"),

@@ -14,7 +14,9 @@ export function FolderPickerModal({
   onClose,
 }: {
   initialPath: string;
-  onSelect: (path: string) => void;
+  // name is the chosen folder's own name, from the server's crumbs, so a
+  // caller never has to split a server path to get it (Windows builds exist).
+  onSelect: (path: string, name: string) => void;
   onClose: () => void;
 }) {
   // A new object per request, so clicking the same folder again retries it.
@@ -119,7 +121,15 @@ export function FolderPickerModal({
             type="button"
             className="primary"
             disabled={!listing || loading}
-            onClick={() => listing && onSelect(listing.path)}
+            onClick={() =>
+              // A root's only crumb is named by its path ("/", "C:\"),
+              // which is no folder name, so a root passes none.
+              listing &&
+              onSelect(
+                listing.path,
+                listing.crumbs.length > 1 ? listing.crumbs[listing.crumbs.length - 1].name : ""
+              )
+            }
           >
             Select this folder
           </button>

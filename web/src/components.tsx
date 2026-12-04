@@ -30,6 +30,51 @@ import {
 // MenuButton is a "⋯" trigger with a dropdown of actions. It closes on an
 // outside click, on Escape, and after any item is chosen.
 //
+// InfoTip is an ⓘ beside a setting that opens its explanation in a small
+// bubble, so a form shows its controls rather than paragraphs about them.
+// It opens on a click or tap, not on hover: a `title` or hover tooltip never
+// appears on a touch screen. An outside press or Escape closes it, as with
+// MenuButton. type="button" because it sits inside forms it must not submit.
+export function InfoTip({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <span className="info-tip" ref={ref}>
+      <button
+        type="button"
+        className="info-tip-trigger"
+        aria-label={`About ${label}`}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        ⓘ
+      </button>
+      {open && (
+        <span className="info-tip-pop" role="note">
+          {children}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // MenuBarContext is how the menus inside one MenuBar share a single open
 // panel, so moving from File to Edit swaps menus instead of stacking two.
 // Outside a MenuBar each MenuButton keeps its own open state, as before.
