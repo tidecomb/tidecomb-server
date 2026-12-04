@@ -8,18 +8,13 @@ name: image
 # pushes it as <version>-source in the same package BEFORE the version is
 # tagged, so no release exists without its source (TC-0207).
 #
-# Publishing is manual only: Actions > image > Run workflow, on main, with a
-# version. Left blank, the run tests and builds without pushing anything, as
-# does a pull request that touches the image. A pushed tag does nothing here,
-# so the tags the macOS and Windows release tasks create cannot publish.
+# Nothing here runs by itself: not on a pull request, a push or a tag, so the
+# tags the macOS and Windows release tasks create cannot publish. Run it from
+# Actions > image > Run workflow. To publish, run it on main with a version.
+# Left blank, the run tests and builds without pushing anything: run it that
+# way on a branch to check a change to the image before merging it.
 
 on:
-  pull_request:
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - .github/workflows/image.yml
-      - scripts/image-sources/**
   workflow_dispatch:
     inputs:
       version:
@@ -29,13 +24,6 @@ on:
 
 permissions:
   contents: read
-
-# A newer push to a pull request cancels the build of the older one, which the
-# path filter would otherwise re-run on every push to a PR that touches the
-# image. A manual publish gets its own group and is never cancelled.
-concurrency:
-  group: image-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   IMAGE: ghcr.io/tidecomb/tidecomb-server
@@ -207,7 +195,7 @@ jobs:
           retention-days: 1
 
   # Fails if any one source cannot be fetched. Without a publish it stops there,
-  # so a pull request finds a missing source before release day does.
+  # so a build-only run on a branch finds a missing source before release day does.
   sources:
     needs: build
     runs-on: ubuntu-24.04
