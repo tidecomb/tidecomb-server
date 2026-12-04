@@ -19,7 +19,7 @@ func TestInstanceName(t *testing.T) {
 		{"longest suffix wins", "box.home.arpa", "box"},
 		{"strips at most one suffix", "nas.lan.local", "nas.lan"},
 		{"keeps inner dots", "media.studio", "media.studio"},
-		{"keeps spaces", "Mike's Mac mini", "Mike's Mac mini"},
+		{"keeps spaces", "Sam's Mac mini", "Sam's Mac mini"},
 		{"strips control chars", "stu\x00di\x07o", "studio"},
 		{"trims whitespace", "  studio  ", "studio"},
 		{"empty falls back", "", fallbackInstance},
@@ -73,7 +73,7 @@ func TestHostLabel(t *testing.T) {
 		{"simple", "studio", "studio-tidecomb"},
 		{"strips local", "studio.local", "studio-tidecomb"},
 		{"lowercases", "Studio", "studio-tidecomb"},
-		{"spaces and apostrophes collapse", "Mike's Mac mini", "mike-s-mac-mini-tidecomb"},
+		{"spaces and apostrophes collapse", "Sam's Mac mini", "sam-s-mac-mini-tidecomb"},
 		{"inner dots become dashes", "media.studio", "media-studio-tidecomb"},
 		{"no leading or trailing dash", "--studio--", "studio-tidecomb"},
 		{"empty falls back", "", fallbackInstance + "-tidecomb"},
@@ -89,7 +89,7 @@ func TestHostLabel(t *testing.T) {
 }
 
 func TestHostLabelNeverMatchesTheMachineName(t *testing.T) {
-	for _, host := range []string{"studio", "studio.local", "Mike's Mac mini", ""} {
+	for _, host := range []string{"studio", "studio.local", "Sam's Mac mini", ""} {
 		label := HostLabel(host)
 		if label == host || label == InstanceName(host) {
 			t.Errorf("HostLabel(%q) = %q collides with the system host record", host, label)

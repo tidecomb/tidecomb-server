@@ -29,7 +29,7 @@ func TestSettingsSplitByRole(t *testing.T) {
 	}
 	public := []string{"server_name", "always_copy_tag_writes", "backfill_date_from_mtime",
 		"default_encoding_profile", "job_history_enabled", "job_history_days",
-		"password_policy", "password_min_length"}
+		"password_policy", "password_min_length", "home_screen"}
 	operational := []string{"log_level", "log_level_effective", "log_file",
 		"metrics_enabled", "metrics_available", "announce_enabled", "announce_available",
 		"announce_external", "announce_active", "transcode", "hover_cache_max_bytes",

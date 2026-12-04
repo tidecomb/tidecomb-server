@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
@@ -76,6 +78,11 @@ type PublicSettings struct {
 	// Public because every account can change its own password.
 	PasswordPolicy    string `json:"password_policy"`
 	PasswordMinLength int    `json:"password_min_length"`
+
+	// HomeScreen is what the "All libraries" home shows before any search:
+	// "newest" (every readable file, newest capture date first) or "blank"
+	// (a search prompt). Public because every user's home reads it.
+	HomeScreen string `json:"home_screen"`
 }
 
 // OperationalSettings is the admin-only part of settingsView: how this
@@ -220,6 +227,8 @@ type settingsPatch struct {
 	// Existing passwords and sessions are untouched; new passwords must
 	// meet it, and each account's hash moves to its cost at the next login.
 	PasswordPolicy *string `json:"password_policy"`
+	// HomeScreen sets db.SettingHomeScreen: one of db.HomeScreens.
+	HomeScreen *string `json:"home_screen"`
 }
 
 // protection resolves the tag-write protection for this request. Every write
@@ -267,6 +276,7 @@ func (s *Server) settingsDoc(ctx context.Context, admin bool) (settingsView, err
 		JobHistoryDays:         historyDays,
 		PasswordPolicy:         string(policy),
 		PasswordMinLength:      policy.MinLength(),
+		HomeScreen:             s.store.HomeScreen(ctx),
 	}}
 	if !admin {
 		return v, nil
@@ -316,6 +326,10 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, fmt.Sprintf("job_history_days must be between 1 and %d", db.MaxJobHistoryDays))
 		return
 	}
+	if patch.HomeScreen != nil && !slices.Contains(db.HomeScreens, *patch.HomeScreen) {
+		jsonError(w, http.StatusBadRequest, "home_screen must be one of: "+strings.Join(db.HomeScreens, ", "))
+		return
+	}
 	var newPolicy string
 	if patch.PasswordPolicy != nil && *patch.PasswordPolicy != "" {
 		p, err := passwords.Parse(*patch.PasswordPolicy)
@@ -338,6 +352,12 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		// Make the unknown-user dummy hash for the new cost now, so the
 		// first miss under it does not take twice as long as a real login.
 		db.CheckPasswordForMissingUser("", s.loginCost(r.Context()))
+	}
+	if patch.HomeScreen != nil {
+		if err := s.store.SetHomeScreen(r.Context(), *patch.HomeScreen); err != nil {
+			s.internalError(w, err)
+			return
+		}
 	}
 	if patch.AlwaysCopyTagWrites != nil {
 		if err := s.store.SetAlwaysCopyTagWrites(r.Context(), *patch.AlwaysCopyTagWrites); err != nil {

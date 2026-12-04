@@ -82,11 +82,11 @@ func TestVersionServerNameOverride(t *testing.T) {
 		return v
 	}
 
-	if w := patchSettings(`{"server_name":"Mike's Studio"}`); w.Code != http.StatusOK {
+	if w := patchSettings(`{"server_name":"Sam's Studio"}`); w.Code != http.StatusOK {
 		t.Fatalf("PATCH /api/settings = %d, body %s", w.Code, w.Body)
 	}
-	if v := readVersion(); v.ServerName != "Mike's Studio" {
-		t.Errorf("server_name after override = %q, want %q", v.ServerName, "Mike's Studio")
+	if v := readVersion(); v.ServerName != "Sam's Studio" {
+		t.Errorf("server_name after override = %q, want %q", v.ServerName, "Sam's Studio")
 	}
 
 	if w := patchSettings(`{"server_name":""}`); w.Code != http.StatusOK {
