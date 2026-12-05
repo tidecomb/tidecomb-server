@@ -100,6 +100,13 @@ export function ChapterEditor({
   const [currentTime, setCurrentTime] = useState(0);
   const [saving, setSaving] = useState(false);
   const [paused, setPaused] = useState(true);
+  // Bumped on every successful save: the remux rewrites the file under the
+  // same id and URL, so the <video> is remounted with a versioned src (a
+  // fresh element, and a URL the media cache holds no stale ranges of).
+  // A bare .load() left the player unable to seek, and its reset to 0
+  // fired a timeupdate that overwrote the recovery target, so the playhead
+  // went back to the start after every save.
+  const [streamRev, setStreamRev] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const vol = useVolume(videoRef);
   const recovery = useVideoRecovery();
@@ -284,11 +291,10 @@ export function ChapterEditor({
       );
       setFile(updated);
       // Same remux-changes-the-bytes hazard ThumbnailPicker's confirmSave
-      // documents — src is a pure function of the unchanged file.id, so
-      // <video> never learns the file underneath it just changed. .load()
-      // forces a reload; recovery.recoverOnLoadedMetadata (already wired to
-      // onLoadedMetadata below) restores the paused playhead once ready.
-      videoRef.current?.load();
+      // documents: remount the <video> (see streamRev).
+      // recovery.recoverOnLoadedMetadata restores the paused playhead once
+      // the new element's metadata is ready.
+      setStreamRev((n) => n + 1);
       const synced = toEditChapters(updated);
       setChapters(synced);
       setSavedChapters(synced);
@@ -349,9 +355,10 @@ export function ChapterEditor({
         <div className="editor-split-left">
           <div className="editor-video-pane">
             <video
+              key={streamRev}
               ref={videoRef}
               className="chapter-video"
-              src={api.streamURL(file.id)}
+              src={api.streamURL(file.id) + (streamRev ? `?v=${streamRev}` : "")}
               poster={api.thumbURL(file.id, file.size)}
               preload="metadata"
               // Firefox shows its own Picture-in-Picture toggle on hover over

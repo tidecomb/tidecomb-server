@@ -130,9 +130,14 @@ func buildFFMetadata(chapters []Chapter, duration float64) string {
 		fmt.Fprintf(&b, "START=%d\n", startMS)
 		fmt.Fprintf(&b, "END=%d\n", endMS)
 		// ffmetadata escapes =, ;, #, \ and newline with a backslash.
-		if c.Title != "" {
-			fmt.Fprintf(&b, "title=%s\n", escapeMeta(c.Title))
-		}
+		//
+		// ⚠️ The line is written even when the title is empty. Left out,
+		// ffmpeg's MP4 muxer fills the chapter in from a *neighbouring*
+		// one: [0:00 untitled, 5s "Second"] came back as two chapters
+		// both titled "Second", with the first one's end moved to 15s
+		// (measured, ffmpeg 8). An explicit empty title round-trips as
+		// an empty title and the right bounds.
+		fmt.Fprintf(&b, "title=%s\n", escapeMeta(c.Title))
 	}
 	return b.String()
 }

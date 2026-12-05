@@ -24,12 +24,12 @@ func TestBuildFFMetadata(t *testing.T) {
 	got := buildFFMetadata([]Chapter{
 		{Start: 0, Title: "Intro"},
 		{Start: 4.5, Title: "Main"},
-		{Start: 8, Title: ""}, // untitled -> no title line
+		{Start: 8, Title: ""}, // untitled -> an explicit empty title line
 	}, 12)
 	want := ";FFMETADATA1\n" +
 		"[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=4500\ntitle=Intro\n" +
 		"[CHAPTER]\nTIMEBASE=1/1000\nSTART=4500\nEND=8000\ntitle=Main\n" +
-		"[CHAPTER]\nTIMEBASE=1/1000\nSTART=8000\nEND=12000\n"
+		"[CHAPTER]\nTIMEBASE=1/1000\nSTART=8000\nEND=12000\ntitle=\n"
 	if got != want {
 		t.Errorf("buildFFMetadata:\n got %q\nwant %q", got, want)
 	}
@@ -104,6 +104,15 @@ func TestWriteRoundTrip(t *testing.T) {
 		if r := probeRating(t, video); r != "80" {
 			t.Errorf("rating after remux = %q, want 80", r)
 		}
+	}
+
+	// An untitled first chapter stays untitled and keeps its bounds: with
+	// no title line ffmpeg gave it the next chapter's title.
+	if err := Write(video, []Chapter{{Start: 0, Title: ""}, {Start: 5, Title: "Second"}}, 10, restore); err != nil {
+		t.Fatalf("Write(untitled first): %v", err)
+	}
+	if got := probeChapters(t, video); len(got) != 2 || got[0] != "" || got[1] != "Second" {
+		t.Fatalf("untitled first: chapters = %q, want [\"\" \"Second\"]", got)
 	}
 
 	// Clearing: an empty list removes all chapters.
