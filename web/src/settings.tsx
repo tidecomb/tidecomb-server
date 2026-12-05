@@ -5,7 +5,7 @@
 // what the caller may see, and add/edit/delete are admin-only), and
 // Account (change password) is only for a real, non-impersonating account.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { languageName, SERVER_LANGUAGES } from "./languages";
+import { languageOptionLabel } from "./languages";
 import { ActivitySection } from "./activity";
 import { FolderPickerModal } from "./folderpicker";
 import { folderNameOf } from "./foldername";
@@ -39,7 +39,12 @@ import {
   TrashEntry,
   TrashListing,
 } from "./api";
-import { AdminPage, API_TOKENS_HINT, ChangePasswordForm } from "./admin";
+import {
+  AdminPage,
+  API_TOKENS_HINT,
+  ChangePasswordForm,
+  UserLanguageSelect,
+} from "./admin";
 import { CollectionsPage } from "./collections";
 import { JobQueuePage } from "./jobs";
 import { SetupPage } from "./setup";
@@ -62,6 +67,7 @@ import {
   COLUMN_DEFS,
   defaultColumns,
   defaultViewForType,
+  GlobeIcon,
   HeaderCheck,
   kindsForType,
   MenuButton,
@@ -174,7 +180,9 @@ export function SettingsPage({
       {active === "jobs" && <JobQueuePage />}
       {active === "server" && <ServerPage />}
       {active === "setup" && <SetupPage />}
-      {active === "account" && <AccountSection />}
+      {active === "account" && (
+        <AccountSection session={session} onSession={onSession} />
+      )}
     </SettingsFrame>
   );
 }
@@ -824,11 +832,13 @@ function ServerNameSetting() {
   );
 }
 
-// LanguageSetting is the server's language (db.SettingLanguage). It exists
-// ahead of translated interfaces, so English is the only choice for now;
-// today it is the default language of a new subtitle track.
+// LanguageSetting is the server's language (db.SettingLanguage): the
+// interface language for an account on Auto whose browser language is not
+// available, and the default language of a new subtitle track. Its choices
+// are the server's own list (Settings.languages).
 function LanguageSetting() {
   const [value, setValue] = useState<string>();
+  const [languages, setLanguages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -836,7 +846,11 @@ function LanguageSetting() {
     let live = true;
     api
       .settings()
-      .then((s) => live && setValue(s.language))
+      .then((s) => {
+        if (!live) return;
+        setValue(s.language);
+        setLanguages(s.languages ?? [s.language]);
+      })
       .catch((e) => live && setError(String((e as Error).message ?? e)));
     return () => {
       live = false;
@@ -861,20 +875,25 @@ function LanguageSetting() {
 
   return (
     <div className="setting-block">
-      <h3>Language</h3>
+      <h3>
+        <GlobeIcon />
+        Language
+      </h3>
       <p className="hint">
-        The server's language. Only English is available for now. It is also
-        the default language of a new subtitle track.
+        The server's language: the interface language for an account set to
+        Auto whose browser language is not available. Only English is
+        translated so far. It is also the default language of a new subtitle
+        track.
       </p>
       {error && <div className="error">{error}</div>}
       <select
-        value={value ?? SERVER_LANGUAGES[0]}
-        disabled={value === undefined || busy || SERVER_LANGUAGES.length < 2}
+        value={value ?? ""}
+        disabled={value === undefined || busy || languages.length < 2}
         onChange={(e) => change(e.target.value)}
       >
-        {SERVER_LANGUAGES.map((code) => (
+        {languages.map((code) => (
           <option key={code} value={code}>
-            {languageName(code)}
+            {languageOptionLabel(code)}
           </option>
         ))}
       </select>
@@ -4386,13 +4405,66 @@ function GlobalTrashSection({
   );
 }
 
-function AccountSection() {
+function AccountSection({
+  session,
+  onSession,
+}: {
+  session: SessionInfo;
+  onSession: (s: SessionInfo) => void;
+}) {
   return (
     <div className="admin">
       <h2>Account</h2>
+      <AccountLanguage session={session} onSession={onSession} />
       <p className="hint">Change the password for your account.</p>
       <ChangePasswordForm />
       <DeviceTokensPanel />
+    </div>
+  );
+}
+
+// AccountLanguage is the signed-in user's own interface language
+// (users.language, TC-0220): Auto, or one language that overrides both the
+// browser's and the server's.
+function AccountLanguage({
+  session,
+  onSession,
+}: {
+  session: SessionInfo;
+  onSession: (s: SessionInfo) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const change = async (language: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      onSession(await api.updateMe({ language }));
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setting-block">
+      <h3>
+        <GlobeIcon />
+        Language
+      </h3>
+      <p className="hint">
+        The language of the interface for your account. Auto follows your
+        browser's language when the interface is available in it, otherwise
+        the server's language. Only English is translated so far.
+      </p>
+      {error && <div className="error">{error}</div>}
+      <UserLanguageSelect
+        value={session.language ?? ""}
+        disabled={busy || session.language === undefined}
+        onChange={change}
+      />
     </div>
   );
 }

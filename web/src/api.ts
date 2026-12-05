@@ -706,6 +706,10 @@ export interface SessionInfo {
   roles?: Record<string, string>;
   impersonating?: boolean;
   real_username?: string;
+  // language is the account's own interface language, "" for Auto (the
+  // browser's language when translated, else the server's), and for a token
+  // or open-mode session. Absent from a server older than the field.
+  language?: string;
 }
 
 // Credentials is either a username/password pair or the API token.
@@ -720,6 +724,7 @@ export interface User {
   admin: boolean;
   roles: Record<string, string>;
   created_at: number;
+  language: string; // "" = Auto
 }
 
 // Collection is a user-owned group of media files (audio playlist, photo
@@ -1437,11 +1442,15 @@ export type Settings = {
   // "newest" (every readable file, newest capture date first, the default)
   // or "blank" (a search prompt). Sent to every signed-in user.
   home_screen: HomeScreen;
-  // language is the server's language, a BCP 47 tag ("en", the only one
-  // today). It exists ahead of translated interfaces; for now it is the
-  // default wherever the dashboard needs a language of its own, such as a
-  // new subtitle track's. Sent to every signed-in user.
+  // language is the server's language, a BCP 47 tag: the interface
+  // language for an account on Auto whose browser language is not
+  // available, and the default wherever the dashboard needs a language of
+  // its own, such as a new subtitle track's. Sent to every signed-in user.
   language: string;
+  // languages is every value language (and an account's own language,
+  // besides Auto) may take: the server's list (db.Languages), the only one.
+  // Absent from a server older than the field.
+  languages?: string[];
   // Admin only: the flag's floor, the admin's stored choice ("" = following
   // the flag), and whether the server listens beyond loopback (the hint).
   password_policy_floor?: PasswordPolicy;
@@ -1829,11 +1838,20 @@ export const api = {
     password: string;
     admin: boolean;
     roles: Record<string, string>;
+    language: string;
   }) => post<User>("/api/users", u),
   updateUser: (
     id: string,
-    patch: { password?: string; admin?: boolean; roles?: Record<string, string> }
+    patch: {
+      password?: string;
+      admin?: boolean;
+      roles?: Record<string, string>;
+      language?: string;
+    }
   ) => post<User>(`/api/users/${id}`, patch, "PATCH"),
+  // updateMe changes the caller's own preferences (interface language).
+  updateMe: (patch: { language?: string }) =>
+    post<SessionInfo>("/api/users/me", patch, "PATCH"),
   deleteUser: (id: string) =>
     request<{ ok: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
   impersonate: (id: string) =>

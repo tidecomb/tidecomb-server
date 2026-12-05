@@ -25,6 +25,10 @@ type User struct {
 	Admin        bool
 	Roles        map[string]string
 	CreatedAt    int64 // unix seconds
+	// Language is the account's interface language, one of Languages, or ""
+	// for Auto: the client's own locale when a translation exists, else the
+	// server's SettingLanguage (TC-0220). A preference, not a permission.
+	Language string
 }
 
 // CheckPassword reports whether pw matches the stored hash.
@@ -121,7 +125,7 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var roles string
 	var admin int
-	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &admin, &roles, &u.CreatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &admin, &roles, &u.CreatedAt, &u.Language); err != nil {
 		return nil, err
 	}
 	u.Admin = admin != 0
@@ -131,7 +135,7 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	return &u, nil
 }
 
-const userCols = "id, username, password_hash, admin, roles, created_at"
+const userCols = "id, username, password_hash, admin, roles, created_at, language"
 
 // ListUsers returns every user account.
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
@@ -172,20 +176,27 @@ func (s *Store) CreateUser(ctx context.Context, u *User) error {
 		admin = 1
 	}
 	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO users("+userCols+") VALUES(?,?,?,?,?,?)",
-		u.ID, u.Username, u.PasswordHash, admin, rolesJSON(u.Roles), u.CreatedAt)
+		"INSERT INTO users("+userCols+") VALUES(?,?,?,?,?,?,?)",
+		u.ID, u.Username, u.PasswordHash, admin, rolesJSON(u.Roles), u.CreatedAt, u.Language)
 	return err
 }
 
-// SaveUser writes a user's admin flag, roles, and password hash.
+// SaveUser writes a user's admin flag, roles, password hash and language.
 func (s *Store) SaveUser(ctx context.Context, u *User) error {
 	admin := 0
 	if u.Admin {
 		admin = 1
 	}
 	_, err := s.db.ExecContext(ctx,
-		"UPDATE users SET admin = ?, roles = ?, password_hash = ? WHERE id = ?",
-		admin, rolesJSON(u.Roles), u.PasswordHash, u.ID)
+		"UPDATE users SET admin = ?, roles = ?, password_hash = ?, language = ? WHERE id = ?",
+		admin, rolesJSON(u.Roles), u.PasswordHash, u.Language, u.ID)
+	return err
+}
+
+// SetUserLanguage updates only a user's interface language. The caller
+// validates it (ValidUserLanguage).
+func (s *Store) SetUserLanguage(ctx context.Context, id, language string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE users SET language = ? WHERE id = ?", language, id)
 	return err
 }
 

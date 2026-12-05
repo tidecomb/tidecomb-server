@@ -3264,3 +3264,10 @@ details.api-tokens > summary { cursor: pointer; padding: 6px 0; }
 details.api-tokens > summary .hint { margin-left: 6px; }
 /* Libraries list: Open has its own column, centred between Last scan and Scan. */
 table.files td.lib-open { text-align: center; padding-left: 16px; padding-right: 16px; }
+
+/* An icon set inline before a label's text (the language globe). */
+.inline-icon {
+  vertical-align: -0.125em;
+  margin-right: 0.35em;
+  flex: none;
+}

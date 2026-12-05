@@ -761,6 +761,10 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("PATCH /api/users/{id}", s.adminOnly(s.handleUserUpdate))
 	mux.Handle("DELETE /api/users/{id}", s.adminOnly(s.handleUserDelete))
 	mux.Handle("POST /api/users/me/password", s.auth(s.handlePassword))
+	// The caller's own preferences (interface language). Registered beside
+	// the admin-only PATCH /api/users/{id}: the literal "me" is the more
+	// specific pattern, so it wins for exactly that path.
+	mux.Handle("PATCH /api/users/me", s.auth(s.handleSelfUpdate))
 	mux.Handle("POST /api/users/{id}/impersonate", s.adminOnly(s.handleImpersonateStart))
 	mux.Handle("POST /api/impersonate/stop", s.auth(s.handleImpersonateStop))
 	mux.Handle("GET /api/collections", s.auth(s.handleCollectionsList))

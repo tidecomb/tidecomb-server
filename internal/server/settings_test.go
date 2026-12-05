@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/mtest"
 	"github.com/tidecomb/tidecomb-server/internal/telemetry"
 )
@@ -375,6 +377,12 @@ func TestLanguageSetting(t *testing.T) {
 
 	if got := read(); got != "en" {
 		t.Errorf("default language = %q, want en", got)
+	}
+	// The choices are served, so clients keep no copy of their own.
+	var v settingsView
+	json.Unmarshal(request(t, h, "GET", "/api/settings", "secret").Body.Bytes(), &v)
+	if !slices.Equal(v.Languages, db.Languages) {
+		t.Errorf("languages = %v, want db.Languages %v", v.Languages, db.Languages)
 	}
 	if code := patch(`{"language":"en"}`); code != http.StatusOK {
 		t.Fatalf("PATCH en = %d", code)

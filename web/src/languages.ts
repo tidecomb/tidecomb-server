@@ -1,11 +1,90 @@
-// Language lists for the server's language setting and for a new subtitle
-// track. Names come from the browser (Intl.DisplayNames) so this file holds
-// codes only, and a translated dashboard later gets translated names free.
+// Language lists for the interface language and for a new subtitle track.
+// Names come from the browser (Intl.DisplayNames) so this file holds codes
+// only, and a translated dashboard later gets translated names free.
+import { useEffect, useState } from "react";
+import { api } from "./api";
 
-// SERVER_LANGUAGES mirrors db.Languages: the languages the dashboard is
-// available in. The server refuses anything else, so this moves only with a
-// translation (TC-0220, multi-language support, not yet designed).
-export const SERVER_LANGUAGES = ["en"];
+// The interface languages are the server's list (db.Languages, sent as
+// Settings.languages), never a copy here: one list, so the pickers cannot
+// offer a language the server refuses, or miss one it accepts (TC-0220).
+// It is fixed for the life of a server process, so it is fetched once.
+let interfaceLanguages: Promise<string[]> | undefined;
+
+function loadInterfaceLanguages(): Promise<string[]> {
+  interfaceLanguages ??= api
+    .settings()
+    .then((s) => s.languages ?? [s.language])
+    .catch((e) => {
+      interfaceLanguages = undefined; // retry on the next mount
+      throw e;
+    });
+  return interfaceLanguages;
+}
+
+// useInterfaceLanguages is the server's language list, undefined until it
+// loads (or when it cannot be read: a picker then stays disabled rather
+// than guessing).
+export function useInterfaceLanguages(): string[] | undefined {
+  const [langs, setLangs] = useState<string[]>();
+  useEffect(() => {
+    let live = true;
+    loadInterfaceLanguages()
+      .then((l) => live && setLangs(l))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return langs;
+}
+
+// UI_LANGUAGE is the language the interface is rendered in. English until
+// translated strings exist; the t() stage of TC-0220 replaces it with the
+// resolved language (account, else browser, else server).
+export const UI_LANGUAGE = "en";
+
+// languageOptionLabel is a picker's label for an interface language: its
+// name in itself, then its name in the interface's language ("Español —
+// Spanish", "简体中文 — Simplified Chinese"). The first is what someone who
+// cannot read the interface recognizes; the second is what the person
+// helping them does. A language shown in its own interface needs only one
+// ("English" while the interface is English).
+export function languageOptionLabel(code: string, ui: string = UI_LANGUAGE): string {
+  const own = nativeLanguageName(code);
+  const inUI = nameIn(code, ui);
+  if (!inUI || inUI === own || primaryTag(code) === primaryTag(ui)) return own;
+  return `${own} — ${inUI}`;
+}
+
+function primaryTag(tag: string): string {
+  return tag.toLowerCase().split("-")[0];
+}
+
+// nameIn is code's name in the language ui, capitalized as a label ("inglés"
+// becomes "Inglés"), or "" when the browser cannot name it.
+function nameIn(code: string, ui: string): string {
+  try {
+    const name = new Intl.DisplayNames([ui], { type: "language" }).of(code);
+    if (!name || name === code) return "";
+    return name.charAt(0).toLocaleUpperCase(ui) + name.slice(1);
+  } catch {
+    return "";
+  }
+}
+
+// nativeLanguageName is a language's name in that language ("Español",
+// "English"), for a language picker: someone who cannot read the current
+// interface can still find their own language in the list. Falls back to
+// the code when the browser cannot name it.
+export function nativeLanguageName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+    if (!name || name === code) return code;
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code;
+  }
+}
 
 // SubtitleLanguage pairs the ISO 639-2 code a subtitle track stores (what
 // the MP4 muxer keeps, and what SubtitleTrack.language reads back) with the
