@@ -2959,6 +2959,23 @@ export function EditorTitlebar({
   );
 }
 
+// GlobeIcon marks every interface-language control (TC-0220). It is
+// recognized without reading anything, so someone who cannot read the word
+// "Language" in the current interface can still find where to change it.
+// Inline SVG, sized to the text it sits beside.
+export function GlobeIcon() {
+  return (
+    <svg className="inline-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <ellipse cx="12" cy="12" rx="4" ry="10" />
+      <path d="M2 12h20" />
+      <path d="M3.5 7h17M3.5 17h17" />
+    </svg>
+  );
+}
+
 // InfoIcon is the ⓘ that opens a page's keyboard-shortcuts dialog (the
 // media view's menu row, the chapter editor's hint). Inline SVG: glyphs
 // like ⌨ render inconsistently.

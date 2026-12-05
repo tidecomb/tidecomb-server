@@ -5,7 +5,7 @@
 // what the caller may see, and add/edit/delete are admin-only), and
 // Account (change password) is only for a real, non-impersonating account.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { languageName } from "./languages";
+import { languageOptionLabel } from "./languages";
 import { ActivitySection } from "./activity";
 import { FolderPickerModal } from "./folderpicker";
 import { folderNameOf } from "./foldername";
@@ -67,6 +67,7 @@ import {
   COLUMN_DEFS,
   defaultColumns,
   defaultViewForType,
+  GlobeIcon,
   HeaderCheck,
   kindsForType,
   MenuButton,
@@ -874,7 +875,10 @@ function LanguageSetting() {
 
   return (
     <div className="setting-block">
-      <h3>Language</h3>
+      <h3>
+        <GlobeIcon />
+        Language
+      </h3>
       <p className="hint">
         The server's language: the interface language for an account set to
         Auto whose browser language is not available. Only English is
@@ -889,7 +893,7 @@ function LanguageSetting() {
       >
         {languages.map((code) => (
           <option key={code} value={code}>
-            {languageName(code)}
+            {languageOptionLabel(code)}
           </option>
         ))}
       </select>
@@ -4446,7 +4450,10 @@ function AccountLanguage({
 
   return (
     <div className="setting-block">
-      <h3>Language</h3>
+      <h3>
+        <GlobeIcon />
+        Language
+      </h3>
       <p className="hint">
         The language of the interface for your account. Auto follows your
         browser's language when the interface is available in it, otherwise

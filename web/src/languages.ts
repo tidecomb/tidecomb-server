@@ -38,6 +38,40 @@ export function useInterfaceLanguages(): string[] | undefined {
   return langs;
 }
 
+// UI_LANGUAGE is the language the interface is rendered in. English until
+// translated strings exist; the t() stage of TC-0220 replaces it with the
+// resolved language (account, else browser, else server).
+export const UI_LANGUAGE = "en";
+
+// languageOptionLabel is a picker's label for an interface language: its
+// name in itself, then its name in the interface's language ("Español —
+// Spanish", "简体中文 — Simplified Chinese"). The first is what someone who
+// cannot read the interface recognizes; the second is what the person
+// helping them does. A language shown in its own interface needs only one
+// ("English" while the interface is English).
+export function languageOptionLabel(code: string, ui: string = UI_LANGUAGE): string {
+  const own = nativeLanguageName(code);
+  const inUI = nameIn(code, ui);
+  if (!inUI || inUI === own || primaryTag(code) === primaryTag(ui)) return own;
+  return `${own} — ${inUI}`;
+}
+
+function primaryTag(tag: string): string {
+  return tag.toLowerCase().split("-")[0];
+}
+
+// nameIn is code's name in the language ui, capitalized as a label ("inglés"
+// becomes "Inglés"), or "" when the browser cannot name it.
+function nameIn(code: string, ui: string): string {
+  try {
+    const name = new Intl.DisplayNames([ui], { type: "language" }).of(code);
+    if (!name || name === code) return "";
+    return name.charAt(0).toLocaleUpperCase(ui) + name.slice(1);
+  } catch {
+    return "";
+  }
+}
+
 // nativeLanguageName is a language's name in that language ("Español",
 // "English"), for a language picker: someone who cannot read the current
 // interface can still find their own language in the list. Falls back to

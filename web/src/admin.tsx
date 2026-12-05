@@ -3,7 +3,8 @@
 // on the Settings > Libraries section, not here.
 import { useEffect, useRef, useState } from "react";
 import { api, DeviceTokenRow, Library, SessionInfo, User } from "./api";
-import { nativeLanguageName, useInterfaceLanguages } from "./languages";
+import { GlobeIcon } from "./components";
+import { languageOptionLabel, useInterfaceLanguages } from "./languages";
 import { PasswordField } from "./passwordfield";
 
 const ROLES = ["", "viewer", "admin"] as const;
@@ -43,7 +44,7 @@ export function UserLanguageSelect({
       <option value="">Auto (browser language)</option>
       {shown.map((code) => (
         <option key={code} value={code} lang={code}>
-          {nativeLanguageName(code)}
+          {languageOptionLabel(code)}
         </option>
       ))}
     </select>
@@ -157,7 +158,10 @@ function UserForm({
           />
         </label>
         <label>
-          Language
+          <span>
+            <GlobeIcon />
+            Language
+          </span>
           <UserLanguageSelect
             value={d.language}
             onChange={(language) => setD({ ...d, language })}
