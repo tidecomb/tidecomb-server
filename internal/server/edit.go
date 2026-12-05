@@ -95,6 +95,23 @@ func photoFieldsFrom(p tagPatch) photowrite.Fields {
 	}
 }
 
+// dropUnchangedPhotoDate removes a date that is the one the record already
+// shows, so editing a title does not rewrite the date.
+//
+// ⚠️ The edit form (and any client that echoes the record) sends every field
+// back, including the untouched date. A photo's stored date can carry
+// fractional seconds and a UTC offset ("2026-04-20 13:21:48.949-07:00") that
+// EXIF's date-time cannot hold: rewriting it would either be rejected as an
+// invalid date or, accepted, would cut the date down to whole seconds in the
+// file. A date the caller actually changed still goes through. Photos only:
+// a video's date is written to a different atom by a different tool, and
+// nothing there rejects what the record shows.
+func dropUnchangedPhotoDate(p *tagPatch, stored *string) {
+	if p.Date != nil && stored != nil && *stored != "" && strings.TrimSpace(*p.Date) == strings.TrimSpace(*stored) {
+		p.Date = nil
+	}
+}
+
 // unsupportedForPhoto names the fields set in p that a photo file cannot
 // store. album is included because a photo's album is synthesized from its
 // parent directory at scan time (scan.albumFromPath), not read from the
@@ -253,6 +270,7 @@ func (s *Server) handleFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if kind == config.MediaTypePhoto {
+		dropUnchangedPhotoDate(&patch, f.Date)
 		// Reject rather than silently drop: the kind-aware UI never sends
 		// these, so one arriving means the caller is confused about what a
 		// photo can store, and a silent drop would look like a failed edit.

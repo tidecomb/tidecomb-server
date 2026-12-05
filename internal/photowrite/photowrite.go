@@ -24,6 +24,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -167,6 +168,12 @@ var inputDateLayouts = []string{
 	"2006:01:02",
 }
 
+// subsecOffsetDate matches a date-time with seconds followed by fractional
+// seconds, a UTC offset, or both ("2026-04-20 13:21:48.949-07:00"); group 1 is
+// the part EXIF can store.
+var subsecOffsetDate = regexp.MustCompile(
+	`^(\d{4}[-:]\d{2}[-:]\d{2}[ T]\d{2}:\d{2}:\d{2})(?:[.,]\d+)?(?:Z|[+-]\d{2}(?::?\d{2})?)?$`)
+
 // toEXIFDate converts an API date string to the EXIF "YYYY:MM:DD HH:MM:SS"
 // form. An empty string passes through as empty (clearing the tag). A
 // date-only value is anchored at midnight.
@@ -174,6 +181,14 @@ func toEXIFDate(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return "", nil
+	}
+	// A photo can show a date with fractional seconds and a UTC offset (the
+	// dashboard displays the stored string as it is), but EXIF's date-time has
+	// room for neither: exiftool keeps the wall-clock part and discards the
+	// rest without a word (checked with 13.55). So accept them and write the
+	// wall-clock part, rather than rejecting what the dashboard itself showed.
+	if m := subsecOffsetDate.FindStringSubmatch(s); m != nil {
+		s = m[1]
 	}
 	for _, layout := range inputDateLayouts {
 		if t, err := time.Parse(layout, s); err == nil {

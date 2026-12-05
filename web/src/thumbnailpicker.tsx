@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { api, preciseTime, MediaFile, SessionInfo, ThumbnailCrop } from "./api";
 import { useVideoRecovery } from "./playback";
-import { ScrubBar, useVolume, VolumeControl } from "./player";
-import { fileKind } from "./components";
+import {
+  EditorTransport,
+  FINE_SECONDS,
+  FRAME_SECONDS,
+  MINUTE_SECONDS,
+  ScrubBar,
+  SKIP_SECONDS,
+  useVolume,
+} from "./player";
+import { fileKind, InfoIcon } from "./components";
+import { ShortcutsHelp } from "./shortcutshelp";
+import { THUMBNAIL_PICKER_SHORTCUTS } from "./shortcuts";
 
-// Seek increments match the chapter editor: ←/→ skip 20s, shift+←/→ jump
-// 1 min, `,`/`.` nudge 1s.
-const SKIP_SECONDS = 20;
-const MINUTE_SECONDS = 60;
-const FINE_SECONDS = 1;
-// Exact frame stepping is not achievable against an HTML <video> — there
-// is no frame-accurate seek API, and the stream may be an HLS transcode
-// rather than the original — so this is the closest a thumbnail pick
-// gets: a small time nudge, not a frame. `[`/`]`, so it doesn't collide
-// with the chapter editor's `,`/`.` convention for the coarser 1s step.
-const FRAME_SECONDS = 0.1;
+// Seek steps are the editors' shared ones (player.tsx): ←/→ 20s,
+// shift+←/→ 1 min, `,`/`.` 1s, `[`/`]` 0.1s. Exact frame stepping is not
+// achievable against an HTML <video> (no frame-accurate seek API, and the
+// stream may be an HLS transcode), so 0.1s is the closest a pick gets;
+// Preview shows the server's real frame.
 
 // centeredCrop is the default 4:3 box, sized against the frame's own
 // aspect ratio (not assumed to be anything in particular) and centred.
@@ -213,6 +217,8 @@ export function ThumbnailPicker({
   // that opens it can be disabled purely on those, with no risk of a
   // stray click re-opening it mid-save.
   const [previewOpen, setPreviewOpen] = useState(false);
+  // The shortcuts dialog (ⓘ, or ?); the key effect goes quiet while open.
+  const [showKeys, setShowKeys] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -286,12 +292,16 @@ export function ThumbnailPicker({
   //   space        play/pause
   //   ←/→          seek ∓20s     shift+←/→  jump ∓1 min
   //   ,/.          seek ∓1s      [/]        seek ∓0.1s
+  //   m            mute          ?          the shortcuts dialog
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (previewOpen) return;
+      if (previewOpen || showKeys) return;
       const el = e.target as HTMLElement | null;
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
-      if (e.key === " ") {
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowKeys(true);
+      } else if (e.key === " ") {
         e.preventDefault();
         e.stopPropagation();
         togglePlay();
@@ -320,7 +330,7 @@ export function ThumbnailPicker({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [previewOpen]);
+  }, [previewOpen, showKeys]);
 
   // Escape dismisses the confirm panel, same convention every other
   // modal in the app uses.
@@ -603,46 +613,38 @@ export function ThumbnailPicker({
         onScrubEnd={handleScrubEnd}
       />
 
-      <div className="player-controls">
-        <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
-          {paused ? "▶" : "⏸"}
-        </button>
-        <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
-          ⟲ {SKIP_SECONDS}s
-        </button>
-        <button onClick={() => skip(-FINE_SECONDS)} title="Back 1s (,)">
-          ⟲ {FINE_SECONDS}s
-        </button>
-        <button onClick={() => skip(-FRAME_SECONDS)} title="Back 0.1s ([)">
-          ⟲ {FRAME_SECONDS}s
-        </button>
-        <button onClick={() => skip(FRAME_SECONDS)} title="Forward 0.1s (])">
-          {FRAME_SECONDS}s ⟳
-        </button>
-        <button onClick={() => skip(FINE_SECONDS)} title="Forward 1s (.)">
-          {FINE_SECONDS}s ⟳
-        </button>
-        <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
-          {SKIP_SECONDS}s ⟳
-        </button>
-        <span className="player-time">
-          <span className="pt-now">{preciseTime(currentTime)}</span>
-          <span className="pt-sep">/</span>
-          <span className="pt-total">{preciseTime(duration)}</span>
-        </span>
-        <VolumeControl {...vol} />
-      </div>
+      {/* The editors' shared transport (player.tsx), laid out like the
+          media view's: time and Go to left, steps either side of play,
+          volume right. No waveform here: sound doesn't help pick a frame. */}
+      <EditorTransport
+        paused={paused}
+        onTogglePlay={togglePlay}
+        onSkip={skip}
+        currentTime={currentTime}
+        duration={duration}
+        onGoto={seekTo}
+        vol={vol}
+      />
 
+      {/* Two lines and an ⓘ, as in the other editors: the key list lives
+          in the dialog (THUMBNAIL_PICKER_SHORTCUTS). Preview is the answer
+          to the player's frame drifting from the real one (no frame-
+          accurate seek in a browser, and a possible transcode), so it is
+          what the second line points at. */}
       <div className="chapter-edit-hint">
-        Drag the box on the video to reposition it — the dashed square is what
-        stays visible on the Apple app's square tile. <kbd>space</kbd>{" "}
-        play/pause, <kbd>←</kbd>/<kbd>→</kbd> seek ±{SKIP_SECONDS}s,{" "}
-        <kbd>shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> ±1&nbsp;min, <kbd>,</kbd>/
-        <kbd>.</kbd> ±{FINE_SECONDS}s, <kbd>[</kbd>/<kbd>]</kbd> ±
-        {FRAME_SECONDS}s, <kbd>m</kbd> mute. There is no frame-accurate seek
-        against a browser video, and under a transcode fallback the frame
-        shown here can drift slightly from the real one — pause, then{" "}
-        <b>Preview</b>, to see and save the exact frame the server will embed.
+        Drag the box on the video to reposition it. The dashed square is what
+        stays visible on the Apple app's square tile.
+        <br />
+        Pause, then <b>Preview…</b> to see and save the exact frame the server
+        will embed.
+        <button
+          className="icon-btn chapter-hint-keys"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          onClick={() => setShowKeys(true)}
+        >
+          <InfoIcon />
+        </button>
       </div>
       {willUpscale && (
         <div className="thumb-zoom-warning">
@@ -689,6 +691,13 @@ export function ThumbnailPicker({
             </div>
           </div>
         </div>
+      )}
+      {showKeys && (
+        <ShortcutsHelp
+          title="Thumbnail picker shortcuts"
+          groups={THUMBNAIL_PICKER_SHORTCUTS}
+          onClose={() => setShowKeys(false)}
+        />
       )}
     </div>
   );
