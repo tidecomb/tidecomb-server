@@ -637,7 +637,7 @@ export function ScrubBar({
               key={i}
               className={"chapter-tick" + (i === activeIndex ? " active" : "")}
               style={{ left: `${pos(c.start)}%` }}
-              title={c.title || "Untitled"}
+              title={c.title ?? ""}
             />
           ) : null
         )}
@@ -1328,7 +1328,7 @@ export function ChapterList({
           onClick={() => onSeek(c.start)}
         >
           <span className="time">{chapterTime(c.start)}</span>
-          <span className="ch-title">{c.title || "Untitled"}</span>
+          <span className="ch-title">{c.title ?? ""}</span>
         </li>
       ))}
     </ol>
