@@ -24,6 +24,12 @@ func TestToEXIFDate(t *testing.T) {
 		{"2021-03-04", "2021:03:04 00:00:00"},
 		{"  2021-03-04  ", "2021:03:04 00:00:00"},
 		{"2021:03:04 05:06:07", "2021:03:04 05:06:07"}, // raw EXIF passes through
+		// What the dashboard shows for a photo whose stored date has a
+		// fraction and an offset: EXIF holds neither, so the wall clock is kept.
+		{"2026-04-20 13:21:48.949-07:00", "2026:04:20 13:21:48"},
+		{"2026-04-20T13:21:48.5Z", "2026:04:20 13:21:48"},
+		{"2026-04-20 13:21:48+0530", "2026:04:20 13:21:48"},
+		{"2026-04-20 13:21:48,25", "2026:04:20 13:21:48"},
 	}
 	for _, c := range ok {
 		got, err := toEXIFDate(c.in)
@@ -37,7 +43,11 @@ func TestToEXIFDate(t *testing.T) {
 	}
 	// EXIF has no bare-year form (unlike video's ©day atom), so these are
 	// rejected rather than silently stored as something else.
-	for _, bad := range []string{"2021", "March 2021", "04/03/2021", "2021-13-01"} {
+	for _, bad := range []string{
+		"2021", "March 2021", "04/03/2021", "2021-13-01",
+		// A zone or fraction on a value with no seconds is not a shape we know.
+		"2021-03-04 05:06-07:00", "2021-03-04-07:00",
+	} {
 		if _, err := toEXIFDate(bad); err == nil {
 			t.Errorf("toEXIFDate(%q): want error, got nil", bad)
 		}

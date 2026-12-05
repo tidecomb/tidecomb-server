@@ -1879,7 +1879,12 @@ paths:
         `album`, `album_artist`, `genre` or `track` for a photo is a 400 rather
         than a silent no-op, since a rescan would discard them. A photo `date` must
         be `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS` (EXIF has no bare-year form,
-        unlike video's `©day`).
+        unlike video's `©day`). A `date` equal to the one the record already
+        shows is not written, so a client may send back every field it read:
+        a stored photo date can carry fractional seconds and a UTC offset that
+        EXIF's date-time cannot hold. A changed date may carry them too
+        (`2026-04-20 13:21:48.949-07:00`); the fraction and the offset are
+        dropped and the wall-clock time is written.
       requestBody:
         required: true
         content:
@@ -6505,7 +6510,7 @@ components:
         album_artist: { type: string, nullable: true, description: "Video/audio only." }
         genre: { type: string, nullable: true, description: "Video/audio only." }
         comment: { type: string, nullable: true, description: "All kinds. For a photo this is the EXIF/XMP description." }
-        date: { type: string, nullable: true, description: "All kinds. Photos require YYYY-MM-DD or YYYY-MM-DD HH:MM:SS." }
+        date: { type: string, nullable: true, description: "All kinds. Photos require YYYY-MM-DD or YYYY-MM-DD HH:MM:SS, optionally with fractional seconds and a UTC offset, which are not stored. A photo date equal to the record's current one is ignored." }
         track: { type: string, nullable: true, description: "Audio only, and single-file only (not accepted in a bulk edit)." }
         rating: { type: integer, minimum: 0, maximum: 5, description: "All kinds. 0 clears the rating." }
         gps:
