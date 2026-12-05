@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, chapterTime, MediaFile, preciseTime, SessionInfo } from "./api";
 import { useVideoRecovery } from "./playback";
-import { activeChapterIndex, ScrubBar, useVolume, VolumeControl } from "./player";
-import { EditorTitlebar, fileKind } from "./components";
+import { activeChapterIndex, useVolume, VolumeControl } from "./player";
+import { EditorTitlebar, fileKind, InfoIcon } from "./components";
+import { Timeline } from "./waveform";
+import { ShortcutsHelp } from "./shortcutshelp";
+import { CHAPTER_EDITOR_SHORTCUTS } from "./shortcuts";
 import { usePaneWidth } from "./panewidth";
 
 // Seek increments match the detail player: ←/→ skip 20s, shift+←/→ jump
@@ -97,6 +100,16 @@ export function ChapterEditor({
   const vol = useVolume(videoRef);
   const recovery = useVideoRecovery();
   const { bodyRef, bodyStyle, dividerProps } = usePaneWidth(PANE);
+  // The shortcuts dialog (ⓘ, or ?). Mirrored in a ref because the key
+  // effect below is registered once and must go quiet while it is open.
+  const [showKeys, setShowKeys] = useState(false);
+  const showKeysRef = useRef(false);
+  showKeysRef.current = showKeys;
+  // A chapter just added gets its title focused, so naming it is typing,
+  // not reaching for the mouse: addChapter records where it put the mark,
+  // and the effect below focuses that row once it has rendered.
+  const focusAt = useRef<number | null>(null);
+  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
     api
@@ -152,11 +165,22 @@ export function ChapterEditor({
   // the container requires is added alongside the first real one.
   const addChapter = () => {
     const at = videoRef.current?.currentTime ?? currentTime;
+    focusAt.current = at;
     setChapters((prev) => {
       if (prev.some((c) => Math.abs(c.start - at) < 0.001)) return prev;
       return withZeroChapter([...prev, { start: at, title: "" }]);
     });
   };
+
+  // Focus the title of the chapter addChapter just placed (or of the one
+  // already at that time, when the press was a duplicate).
+  useEffect(() => {
+    const at = focusAt.current;
+    if (at === null) return;
+    focusAt.current = null;
+    const i = chapters.findIndex((c) => Math.abs(c.start - at) < 0.001);
+    inputRefs.current[i]?.focus();
+  }, [chapters]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -164,7 +188,8 @@ export function ChapterEditor({
   };
 
   // Keyboard shortcuts (ignored while typing in a field):
-  //   c            add a chapter at the playhead
+  //   c            add a chapter at the playhead (and focus its title)
+  //   ?            the shortcuts dialog
   //   space        play/pause
   //   ←/→          seek ∓20s     shift+←/→  jump ∓1 min
   //
@@ -180,9 +205,13 @@ export function ChapterEditor({
   // capture is a habit worth not forming.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (showKeysRef.current) return; // the dialog owns the keyboard
       const el = e.target as HTMLElement | null;
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
-      if (e.key === "c" || e.key === "C") {
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowKeys(true);
+      } else if (e.key === "c" || e.key === "C") {
         e.preventDefault();
         e.stopPropagation();
         addChapter();
@@ -338,21 +367,26 @@ export function ChapterEditor({
             />
           </div>
 
-          {/* The same bar the player uses, so a chapter mark lands exactly
-              where the viewer will later see it. The video carries no native
-              controls, so this is the only scrubber — and the editor needs a
-              playhead readout more than anywhere else, since placing a mark
-              is the whole job. */}
-          <ScrubBar
+          {/* The waveform (loaded on request) over the same scrub bar the
+              player uses, the pair the subtitle editor and cutter share
+              (waveform.tsx, Timeline), so a chapter mark lands exactly
+              where the viewer will later see it, and a quiet gap or a
+              change of sound can be found by eye. The video carries no
+              native controls, so this is the only scrubber. */}
+          <Timeline
+            id={file.id}
             duration={duration}
             currentTime={currentTime}
-            chapters={chapters.map((c) => ({ start: c.start, title: c.title || undefined }))}
-            activeIndex={activeIndex}
-            alwaysShowHandle
+            laneClassName="chapter-waveform"
             onSeek={seekTo}
             onScrubStart={handleScrubStart}
             onScrub={handleScrub}
             onScrubEnd={handleScrubEnd}
+            scrub={{
+              chapters: chapters.map((c) => ({ start: c.start, title: c.title || undefined })),
+              activeIndex,
+              alwaysShowHandle: true,
+            }}
           />
 
           <div className="player-controls">
@@ -382,13 +416,21 @@ export function ChapterEditor({
             <VolumeControl {...vol} />
           </div>
 
+          {/* Two lines and an ⓘ: the full key list lives in the dialog
+              (CHAPTER_EDITOR_SHORTCUTS), not spelled out here. */}
           <div className="chapter-edit-hint">
-            Press <kbd>c</kbd> to add a chapter at the current position
-            {duration > 0 && ` (${preciseTime(currentTime)})`}. <kbd>←</kbd>/<kbd>→</kbd> seek ±
-            {SKIP_SECONDS}s, <kbd>,</kbd>/<kbd>.</kbd> ±{FINE_SECONDS}s,{" "}
-            <kbd>shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> ±1&nbsp;min, <kbd>space</kbd> play/pause,{" "}
-            <kbd>m</kbd> mute. Marks are stored to the millisecond. The first chapter
-            always starts at 0:00 and is added for you.
+            Marks are stored to the millisecond. The first chapter always starts at
+            0:00 and is added for you.
+            <br />
+            Press <kbd>c</kbd> to add a chapter at the current position.
+            <button
+              className="icon-btn chapter-hint-keys"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              onClick={() => setShowKeys(true)}
+            >
+              <InfoIcon />
+            </button>
           </div>
         </div>
         <div
@@ -417,11 +459,23 @@ export function ChapterEditor({
                     {preciseTime(c.start)}
                   </button>
                   <input
+                    ref={(el) => {
+                      inputRefs.current[i] = el;
+                    }}
                     className="ch-title-input"
                     type="text"
                     value={c.title}
                     placeholder={i === 0 && c.start < 0.001 ? "(untitled, title optional)" : "(untitled)"}
                     onChange={(e) => setTitle(i, e.target.value)}
+                    // Enter, Tab or Esc finishes the title and hands the
+                    // keyboard back to the page, so c adds the next
+                    // chapter straight away. Shift+Tab still moves focus.
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === "Escape" || (e.key === "Tab" && !e.shiftKey)) {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
                   />
                   <button
                     onClick={() => removeChapter(i)}
@@ -443,6 +497,13 @@ export function ChapterEditor({
           )}
         </div>
       </div>
+      {showKeys && (
+        <ShortcutsHelp
+          title="Chapter editor shortcuts"
+          groups={CHAPTER_EDITOR_SHORTCUTS}
+          onClose={() => setShowKeys(false)}
+        />
+      )}
     </div>
   );
 }

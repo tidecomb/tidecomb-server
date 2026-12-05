@@ -1078,6 +1078,8 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   background: #000;
 }
 .chapter-edit-hint { color: var(--text-dim); font-size: 12px; margin: 10px 0 14px; }
+/* The chapter editor's ⓘ, at the end of its hint's last line. */
+.chapter-hint-keys { vertical-align: middle; margin-left: 4px; padding: 2px; }
 /* The video cutter's on-demand shortcuts/keyframe explanation — collapsed
    by default, so it reads once rather than as permanent chrome on every
    open. `.chapter-edit-hint` inside it keeps the same text styling this
@@ -1135,6 +1137,24 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   border: 1px solid var(--border);
 }
 .waveform-lane canvas { display: block; width: 100%; height: 100%; }
+/* The unloaded waveform (Timeline before its click): a thin strip in the
+   lane's place, so the editors start compact and fetch nothing. The
+   margin stands in for the zoom row's, which only appears once loaded. */
+.waveform-load {
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin-top: 6px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.waveform-load:hover { color: var(--text); border-color: var(--text-dim); background: var(--bg-hover); }
 /* The zoomed timeline (waveform.tsx: Timeline) — the zoom row, then the
    waveform lane and the scrub bar stacked in one column, with a page
    arrow either side of that column only while zoomed. At 1× there are no
@@ -1191,6 +1211,9 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
 /* Reserved for the waveform (decision 4) — same column width as the video
    and the scrub bar above/below it. */
 .cutter-waveform-lane { height: 22px; margin-top: 6px; }
+/* The chapter editor's lane: taller than the cutter's reserved strip, not
+   as tall as the subtitle editor's main editing surface. */
+.chapter-waveform { height: 48px; }
 /* The transport row is a 3-cell grid, not a flex row: a flex row with
    justify-content:center stops being visually centered the moment one
    side carries content and the other doesn't (real-use feedback — the

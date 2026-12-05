@@ -1,23 +1,22 @@
 import { Modal } from "./components";
-import { shortcutsFor, ShortcutKind, ShortcutWhen } from "./shortcuts";
+import { ShortcutRow } from "./shortcuts";
 
-// ShortcutsHelp is the "?" dialog on the media view: the keys that work on
-// *this* file, for this viewer, read from the one table in shortcuts.ts.
-// A row for a binding that cannot fire here (chapter keys on a file with
-// none, the rating digits for a viewer who cannot rate) is left out rather
-// than greyed, so the list is short enough to take in at a glance.
+// ShortcutsHelp is the keyboard-shortcuts dialog: the media view's "?"
+// (rows from shortcutsFor, filtered to *this* file for this viewer — a row
+// for a binding that cannot fire here is left out rather than greyed, so
+// the list is short enough to take in at a glance) and the chapter
+// editor's ⓘ (CHAPTER_EDITOR_SHORTCUTS). The caller picks the table.
 export function ShortcutsHelp({
-  kind,
-  flags,
+  groups,
+  title = "Keyboard shortcuts",
   onClose,
 }: {
-  kind: ShortcutKind;
-  flags: Partial<Record<ShortcutWhen, boolean>>;
+  groups: { group: string; rows: ShortcutRow[] }[];
+  title?: string;
   onClose: () => void;
 }) {
-  const groups = shortcutsFor(kind, flags);
   return (
-    <Modal title="Keyboard shortcuts" onClose={onClose}>
+    <Modal title={title} onClose={onClose}>
       <div className="shortcuts-help">
         {groups.map(({ group, rows }) => (
           <section key={group} className="shortcuts-group">

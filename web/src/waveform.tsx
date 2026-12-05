@@ -11,6 +11,13 @@
 // getComputedStyle — it cannot participate in the CSS cascade the way an
 // SVG mark wearing `fill: var(--accent)` can.
 //
+// Loaded on request: the lane starts as a thin "Click to load audio
+// waveform" strip and fetches nothing until clicked, every visit (not
+// remembered). A render decodes the whole file's audio on the server and
+// is only sometimes useful (finding a cue's or chapter's edge by ear), so
+// it is an explicit action rather than something every editor open pays
+// for. The scrub bar below it works the same either way.
+//
 // No spinner while data is pending or never arrives — [[no-loading-
 // indicators-wait-instead]], the same posture the cutter's keyframe lane
 // already takes (finding 7's own "no spinner" story): the lane just stays
@@ -119,6 +126,11 @@ export function Timeline({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [status, setStatus] = useState<WaveformStatus>({ state: "pending" });
+  // Which file the viewer asked to load, rather than a boolean, so moving
+  // to another file is unloaded again without a reset effect (which would
+  // run after the fetch effect had already seen the stale `true`).
+  const [requestedId, setRequestedId] = useState<string | null>(null);
+  const requested = requestedId === id;
 
   // Zoom is kept as log2 so the slider is linear in "doublings" and the
   // buttons step by exactly ×2 / ÷2. Not persisted: every open starts at
@@ -183,6 +195,7 @@ export function Timeline({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setStatus({ state: "pending" });
+    if (!requested) return;
     const poll = () => {
       api
         .waveform(id, WAVEFORM_BUCKETS)
@@ -200,7 +213,7 @@ export function Timeline({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, requested]);
 
   // Track the container's own size. Not sized once: the subtitle editor's
   // draggable dividers resize this lane live, and a canvas sized at mount
@@ -213,7 +226,8 @@ export function Timeline({
     ro.observe(el);
     setSize({ w: el.clientWidth, h: el.clientHeight });
     return () => ro.disconnect();
-  }, []);
+    // The lane (and so wrapRef) only exists once the waveform is requested.
+  }, [requested]);
 
   // Draw: background track, the peak envelope mirrored top/bottom around
   // the vertical center (the conventional waveform look), an accent
@@ -291,47 +305,50 @@ export function Timeline({
 
   return (
     <div className={"timeline" + (zoomed ? " zoomed" : "")}>
-      <div className="waveform-zoom">
-        {/* The window's edges, so the scale is legible when the lane no
-            longer starts at 0:00 — hidden rather than absent at 1× so
-            zooming doesn't reflow the lane. Millisecond precision, the
-            editors' own readout (preciseTime), because at full zoom a
-            column is well under a second. */}
-        <span className={"waveform-zoom-edge" + (zoomed ? "" : " is-hidden")}>{preciseTime(view.start)}</span>
-        <button
-          type="button"
-          className="waveform-zoom-btn"
-          title="Zoom out"
-          aria-label="Zoom out"
-          disabled={zl <= 0}
-          onClick={() => zoomTo(zl - 1)}
-        >
-          {zoomOutIcon}
-        </button>
-        <input
-          type="range"
-          className="waveform-zoom-slider"
-          aria-label="Timeline zoom"
-          title={`Timeline zoom (${zoom.toFixed(zoom < 10 ? 1 : 0)}×)`}
-          min={0}
-          max={maxZoomLog}
-          step={0.05}
-          value={zl}
-          disabled={maxZoomLog <= 0}
-          onChange={(e) => zoomTo(Number(e.target.value))}
-        />
-        <button
-          type="button"
-          className="waveform-zoom-btn"
-          title="Zoom in"
-          aria-label="Zoom in"
-          disabled={zl >= maxZoomLog}
-          onClick={() => zoomTo(zl + 1)}
-        >
-          {zoomInIcon}
-        </button>
-        <span className={"waveform-zoom-edge" + (zoomed ? "" : " is-hidden")}>{preciseTime(view.end)}</span>
-      </div>
+      {/* Zoom needs peaks to zoom into, so the row waits for the load. */}
+      {requested && (
+        <div className="waveform-zoom">
+          {/* The window's edges, so the scale is legible when the lane no
+              longer starts at 0:00 — hidden rather than absent at 1× so
+              zooming doesn't reflow the lane. Millisecond precision, the
+              editors' own readout (preciseTime), because at full zoom a
+              column is well under a second. */}
+          <span className={"waveform-zoom-edge" + (zoomed ? "" : " is-hidden")}>{preciseTime(view.start)}</span>
+          <button
+            type="button"
+            className="waveform-zoom-btn"
+            title="Zoom out"
+            aria-label="Zoom out"
+            disabled={zl <= 0}
+            onClick={() => zoomTo(zl - 1)}
+          >
+            {zoomOutIcon}
+          </button>
+          <input
+            type="range"
+            className="waveform-zoom-slider"
+            aria-label="Timeline zoom"
+            title={`Timeline zoom (${zoom.toFixed(zoom < 10 ? 1 : 0)}×)`}
+            min={0}
+            max={maxZoomLog}
+            step={0.05}
+            value={zl}
+            disabled={maxZoomLog <= 0}
+            onChange={(e) => zoomTo(Number(e.target.value))}
+          />
+          <button
+            type="button"
+            className="waveform-zoom-btn"
+            title="Zoom in"
+            aria-label="Zoom in"
+            disabled={zl >= maxZoomLog}
+            onClick={() => zoomTo(zl + 1)}
+          >
+            {zoomInIcon}
+          </button>
+          <span className={"waveform-zoom-edge" + (zoomed ? "" : " is-hidden")}>{preciseTime(view.end)}</span>
+        </div>
+      )}
       {/* The page arrows exist only while zoomed: at 1× the bars stay
           exactly as wide as the video above them, lined up with it, and
           there is nothing to page. Tall and narrow, spanning both bars. */}
@@ -367,14 +384,21 @@ export function Timeline({
           draggingRef.current = false;
         }}
       >
-        <div
-          ref={wrapRef}
-          className={"waveform-lane" + (laneClassName ? " " + laneClassName : "")}
-          title="Click or drag to seek"
-          {...dragHandlers}
-        >
-          <canvas ref={canvasRef} />
-        </div>
+        {requested ? (
+          <div
+            ref={wrapRef}
+            className={"waveform-lane" + (laneClassName ? " " + laneClassName : "")}
+            title="Click or drag to seek"
+            {...dragHandlers}
+          >
+            <canvas ref={canvasRef} />
+          </div>
+        ) : (
+          // A plain button, not the lane: a click here loads, never seeks.
+          <button type="button" className="waveform-load" onClick={() => setRequestedId(id)}>
+            Click to load audio waveform
+          </button>
+        )}
         <ScrubBar {...scrub} {...scrubHandlers} duration={duration} currentTime={currentTime} window={view} />
       </div>
       {zoomed && (

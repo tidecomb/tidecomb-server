@@ -7,6 +7,10 @@
 //   - detail.tsx, InlineRating: 0-5
 //   - player.tsx, Player's key effect: Space, arrows, Shift+arrows, [ ], m, c, f, + / -
 //
+// The chapter editor (#/file/{id}/chapters) has its own, smaller table,
+// CHAPTER_EDITOR_SHORTCUTS below, describing chapters.tsx's key effect and
+// its title inputs' onKeyDown.
+//
 // A binding added, changed or removed in one of those handlers changes its
 // row here in the same edit, or the dialog will promise a key that does
 // nothing.
@@ -25,10 +29,14 @@ export type ShortcutWhen =
 
 export type ShortcutGroup = "Playback" | "Chapters" | "View" | "Photo" | "Queue" | "File";
 
-export interface Shortcut {
+// ShortcutRow is what the dialog draws: the keys and what they do.
+export interface ShortcutRow {
   // Each entry is one key combination; alternatives are separate entries.
   keys: string[];
   label: string;
+}
+
+export interface Shortcut extends ShortcutRow {
   group: ShortcutGroup;
   kinds: ShortcutKind[];
   when?: ShortcutWhen[];
@@ -107,3 +115,26 @@ export function shortcutsFor(
     rows: rows.filter((r) => r.group === group),
   })).filter((g) => g.rows.length > 0);
 }
+
+// CHAPTER_EDITOR_SHORTCUTS is the chapter editor's table (its ⓘ and ?).
+// Unconditional, so it is already grouped rather than filtered per file.
+export const CHAPTER_EDITOR_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] = [
+  {
+    group: "Playback",
+    rows: [
+      { keys: ["Space"], label: "Play / pause" },
+      { keys: ["←", "→"], label: "Back / forward 20 seconds" },
+      { keys: ["Shift+←", "Shift+→"], label: "Back / forward 1 minute" },
+      { keys: [",", "."], label: "Back / forward 1 second" },
+      { keys: ["m"], label: "Mute / unmute" },
+    ],
+  },
+  {
+    group: "Chapters",
+    rows: [
+      { keys: ["c"], label: "Add a chapter at the playhead and type its title" },
+      { keys: ["Enter", "Tab"], label: "Finish the title and return to these shortcuts" },
+      { keys: ["?"], label: "Show these shortcuts" },
+    ],
+  },
+];
