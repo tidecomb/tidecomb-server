@@ -4,7 +4,7 @@
 
 // SERVER_LANGUAGES mirrors db.Languages: the languages the dashboard is
 // available in. The server refuses anything else, so this moves only with a
-// translation.
+// translation (TC-0220, multi-language support, not yet designed).
 export const SERVER_LANGUAGES = ["en"];
 
 // SubtitleLanguage pairs the ISO 639-2 code a subtitle track stores (what

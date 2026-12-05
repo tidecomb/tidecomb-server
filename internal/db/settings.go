@@ -92,7 +92,8 @@ const (
 	// SettingLanguage is the server's language: a BCP 47 tag, one of
 	// Languages. Unset means LanguageDefault ("en"). It is groundwork for
 	// translating the dashboard and clients, which has not been designed
-	// yet — expect a per-user override to join it then. Today it only
+	// yet (TC-0220, multi-language support) — expect a per-user override
+	// to join it then. Today it only
 	// supplies a default where the server needs a language of its own (the
 	// subtitle editor's new-track language), and only English is accepted,
 	// so the setting can never name a language nothing is translated into.
