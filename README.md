@@ -144,8 +144,19 @@ cd tidecomb-server
 
 ## Install (macOS)
 
-For an Apple Silicon Mac with macOS 26 or later. There is no signed and notarized
-macOS download yet, so build the app from the source above. You need Xcode, Go,
+For an Apple Silicon Mac with macOS 26 or later. Download
+`Tidecomb-Server-<version>-arm64.dmg` from the
+[latest release](https://github.com/tidecomb/tidecomb-server/releases/latest). It
+is signed with a Developer ID and notarized by Apple, so it opens with macOS's
+ordinary "downloaded from the Internet" prompt.
+
+Open the DMG, drag **Tidecomb Server.app** to your Applications folder
+and launch it. A photo-stack icon appears in the menu bar — there's no Dock
+icon and no window. **It will ask you to create an administrator account, which
+isn't optional**: the server refuses to listen on anything but loopback without
+credentials, so this account is what makes it reachable from your phone at all.
+
+To build the app yourself instead, from the source above, you need Xcode, Go,
 Node.js, Python 3.12 or newer and [Task](https://taskfile.dev):
 
 ```sh
@@ -155,12 +166,6 @@ task macos:dmg      # builds the app and an ad-hoc signed DMG in dist/macos/
 
 An app you build is ad-hoc signed: it opens on the Mac that built it, but macOS
 blocks it if you copy it to another one.
-
-Open the DMG you built, drag **Tidecomb Server.app** to your Applications folder
-and launch it. A photo-stack icon appears in the menu bar — there's no Dock
-icon and no window. **It will ask you to create an administrator account, which
-isn't optional**: the server refuses to listen on anything but loopback without
-credentials, so this account is what makes it reachable from your phone at all.
 
 The dashboard is at **<http://127.0.0.1:8080>**.
 
