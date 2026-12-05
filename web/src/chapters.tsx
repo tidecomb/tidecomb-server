@@ -1,22 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, chapterTime, MediaFile, preciseTime, SessionInfo } from "./api";
+import { api, MediaFile, preciseTime, SessionInfo } from "./api";
 import { useVideoRecovery } from "./playback";
-import { activeChapterIndex, useVolume, VolumeControl } from "./player";
+import {
+  activeChapterIndex,
+  EditorTransport,
+  FINE_SECONDS,
+  FRAME_SECONDS,
+  MINUTE_SECONDS,
+  SKIP_SECONDS,
+  useVolume,
+} from "./player";
 import { EditorTitlebar, fileKind, InfoIcon } from "./components";
 import { Timeline } from "./waveform";
 import { ShortcutsHelp } from "./shortcutshelp";
 import { CHAPTER_EDITOR_SHORTCUTS } from "./shortcuts";
 import { usePaneWidth } from "./panewidth";
 
-// Seek increments match the detail player: ←/→ skip 20s, shift+←/→ jump
-// 1 min. (The editor deliberately does not skip by chapter.)
-const SKIP_SECONDS = 20;
-const MINUTE_SECONDS = 60;
-// Placing a mark is the one job here, and chapters are stored to the
+// Seek steps are the editors' shared ones (player.tsx): ←/→ 20s,
+// shift+←/→ 1 min, `,`/`.` 1s, `[`/`]` 0.1s. Chapters are stored to the
 // millisecond (internal/chapterwrite writes a 1/1000s timebase), so the
-// editor gets a fine step the player has no use for. `,`/`.` follow the
-// frame-stepping convention from video editors.
-const FINE_SECONDS = 1;
+// fine steps and Go to are what placing a mark precisely takes. (The
+// editor deliberately does not skip by chapter.)
 
 // EditChapter is one row in the editor: a start offset (seconds, set from
 // the playhead) and an editable title.
@@ -192,6 +196,7 @@ export function ChapterEditor({
   //   ?            the shortcuts dialog
   //   space        play/pause
   //   ←/→          seek ∓20s     shift+←/→  jump ∓1 min
+  //   ,/.          ∓1s           [/]        ∓0.1s
   //
   // Bound in the capture phase so "c" and space fire before the focused
   // element sees them: a focused button would otherwise eat space. Both
@@ -231,6 +236,12 @@ export function ChapterEditor({
       } else if (e.key === ".") {
         e.preventDefault();
         skip(FINE_SECONDS);
+      } else if (e.key === "[") {
+        e.preventDefault();
+        skip(-FRAME_SECONDS);
+      } else if (e.key === "]") {
+        e.preventDefault();
+        skip(FRAME_SECONDS);
       } else if (e.key === "m") {
         e.preventDefault();
         vol.toggleMute();
@@ -389,32 +400,19 @@ export function ChapterEditor({
             }}
           />
 
-          <div className="player-controls">
-            <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
-              {paused ? "▶" : "⏸"}
-            </button>
-            <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
-              ⟲ {SKIP_SECONDS}s
-            </button>
-            {/* The fine step. Nudging a mark a second either way is most of
-                what placing one involves, and the readout beside it is
-                millisecond-precise so the result is actually visible. */}
-            <button onClick={() => skip(-FINE_SECONDS)} title="Back 1s (,)">
-              ⟲ {FINE_SECONDS}s
-            </button>
-            <button onClick={() => skip(FINE_SECONDS)} title="Forward 1s (.)">
-              {FINE_SECONDS}s ⟳
-            </button>
-            <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
-              {SKIP_SECONDS}s ⟳
-            </button>
-            <span className="player-time">
-              <span className="pt-now">{preciseTime(currentTime)}</span>
-              <span className="pt-sep">/</span>
-              <span className="pt-total">{chapterTime(duration)}</span>
-            </span>
-            <VolumeControl {...vol} />
-          </div>
+          {/* The media view's transport layout (player.tsx): time and Go to
+              left, steps either side of play, volume right. Nudging a mark
+              by 1s or 0.1s is most of what placing one involves, and the
+              readout is millisecond-precise so the result is visible. */}
+          <EditorTransport
+            paused={paused}
+            onTogglePlay={togglePlay}
+            onSkip={skip}
+            currentTime={currentTime}
+            duration={duration}
+            onGoto={seekTo}
+            vol={vol}
+          />
 
           {/* Two lines and an ⓘ: the full key list lives in the dialog
               (CHAPTER_EDITOR_SHORTCUTS), not spelled out here. */}

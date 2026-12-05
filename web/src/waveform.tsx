@@ -230,9 +230,14 @@ export function Timeline({
   }, [requested]);
 
   // Draw: background track, the peak envelope mirrored top/bottom around
-  // the vertical center (the conventional waveform look), an accent
-  // overlay for what has played (the same idea chapter-bar-fill draws on
-  // the scrub bar), and the playhead itself. Everything is positioned
+  // the vertical center (the conventional waveform look), and the playhead
+  // itself. Every bar is drawn in the accent colour, before and after the
+  // playhead alike: an earlier cut dimmed what had not played yet, which
+  // read as a progress meter (or a recording) and made exactly the part
+  // being searched hard to see — this lane's job is finding peaks and
+  // quiet gaps to seek to, and the scrub bar below already shows progress.
+  // The playhead line is drawn in the text colour so it stands out on
+  // accent bars in either theme. Everything is positioned
   // through the visible window, so at 1× it is the whole file and zoomed
   // it is the slice around the playhead.
   useEffect(() => {
@@ -249,6 +254,7 @@ export function Timeline({
     const bg = style.getPropertyValue("--bg-hover") || "#232730";
     const unplayed = style.getPropertyValue("--border") || "#2c313c";
     const accent = style.getPropertyValue("--accent") || "#4f9cf9";
+    const playhead = style.getPropertyValue("--text") || "#e6e6e6";
 
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, size.w, size.h);
@@ -274,7 +280,7 @@ export function Timeline({
         let peak = 0;
         for (let b = b0; b < b1; b++) if (peaks[b] > peak) peak = peaks[b];
         const h = Math.max(1, (peak / 255) * mid);
-        ctx.fillStyle = x <= playedX ? accent : unplayed;
+        ctx.fillStyle = accent;
         ctx.fillRect(x, mid - h, 1, h * 2);
       }
     } else {
@@ -284,8 +290,8 @@ export function Timeline({
       ctx.fillRect(0, mid - 0.5, size.w, 1);
     }
 
-    ctx.fillStyle = accent;
-    ctx.fillRect(Math.min(size.w - 1.5, playedX), 0, 1.5, size.h);
+    ctx.fillStyle = playhead;
+    ctx.fillRect(Math.min(size.w - 2, Math.max(0, playedX - 1)), 0, 2, size.h);
   });
 
   const zoomTo = (v: number) => setZoomLog(Math.min(maxZoomLog, Math.max(0, v)));

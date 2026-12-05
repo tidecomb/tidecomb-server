@@ -707,6 +707,25 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   .hud-transport .hud-right { grid-row: 2; }
 }
 .player-transport button { padding: 3px 8px; font-size: 13px; }
+/* The editors' transport (player.tsx EditorTransport): the HUD's grid,
+   plus Go to beside the time. The left column of a two-pane editor can be
+   far narrower than the window, so it stacks on the column's own width
+   (container query on .editor-split-left) rather than the viewport's. */
+.editor-transport { margin-top: 8px; }
+.editor-transport .goto-btn { padding: 2px 6px; font-size: 12px; }
+.goto-input {
+  width: 9em;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.goto-input.invalid { border-color: #c96f6f; outline-color: #c96f6f; }
+@container editor-left (max-width: 760px) {
+  .player-transport.editor-transport { grid-template-columns: auto 1fr; }
+  .editor-transport .hud-center { grid-column: 1 / -1; justify-content: center; }
+  .editor-transport .hud-left { grid-row: 2; }
+  .editor-transport .hud-right { grid-row: 2; }
+}
 .rate-select { padding: 2px 4px; font-size: 12px; }
 .volume { display: inline-flex; align-items: center; gap: 4px; }
 .volume input[type="range"] { width: 84px; cursor: pointer; }
@@ -1453,6 +1472,8 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   min-height: 420px;
 }
 .editor-split-left {
+  /* Named container for the transport's narrow-column layout. */
+  container: editor-left / inline-size;
   display: flex;
   flex-direction: column;
   /* flex:1 here is horizontal only (.editor-split is a row) — this

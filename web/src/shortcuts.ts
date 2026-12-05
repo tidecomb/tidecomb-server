@@ -7,9 +7,10 @@
 //   - detail.tsx, InlineRating: 0-5
 //   - player.tsx, Player's key effect: Space, arrows, Shift+arrows, [ ], m, c, f, + / -
 //
-// The chapter editor (#/file/{id}/chapters) has its own, smaller table,
-// CHAPTER_EDITOR_SHORTCUTS below, describing chapters.tsx's key effect and
-// its title inputs' onKeyDown.
+// The chapter and subtitle editors have their own, smaller tables below
+// (CHAPTER_EDITOR_SHORTCUTS, SUBTITLE_EDITOR_SHORTCUTS), describing
+// chapters.tsx's and subtitles.tsx's key effects and the chapter title
+// inputs' onKeyDown.
 //
 // A binding added, changed or removed in one of those handlers changes its
 // row here in the same edit, or the dialog will promise a key that does
@@ -116,19 +117,21 @@ export function shortcutsFor(
   })).filter((g) => g.rows.length > 0);
 }
 
+// The editors' playback keys, shared by the chapter and subtitle editors'
+// tables (their key effects, and EditorTransport's button titles).
+const EDITOR_PLAYBACK_ROWS: ShortcutRow[] = [
+  { keys: ["Space"], label: "Play / pause" },
+  { keys: ["←", "→"], label: "Back / forward 20 seconds" },
+  { keys: ["Shift+←", "Shift+→"], label: "Back / forward 1 minute" },
+  { keys: [",", "."], label: "Back / forward 1 second" },
+  { keys: ["[", "]"], label: "Back / forward 0.1 second" },
+  { keys: ["m"], label: "Mute / unmute" },
+];
+
 // CHAPTER_EDITOR_SHORTCUTS is the chapter editor's table (its ⓘ and ?).
 // Unconditional, so it is already grouped rather than filtered per file.
 export const CHAPTER_EDITOR_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] = [
-  {
-    group: "Playback",
-    rows: [
-      { keys: ["Space"], label: "Play / pause" },
-      { keys: ["←", "→"], label: "Back / forward 20 seconds" },
-      { keys: ["Shift+←", "Shift+→"], label: "Back / forward 1 minute" },
-      { keys: [",", "."], label: "Back / forward 1 second" },
-      { keys: ["m"], label: "Mute / unmute" },
-    ],
-  },
+  { group: "Playback", rows: EDITOR_PLAYBACK_ROWS },
   {
     group: "Chapters",
     rows: [
@@ -137,4 +140,11 @@ export const CHAPTER_EDITOR_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] 
       { keys: ["?"], label: "Show these shortcuts" },
     ],
   },
+];
+
+// SUBTITLE_EDITOR_SHORTCUTS is the subtitle editor's table (its ⓘ and ?).
+// Retiming a cue is a mouse gesture, described in the editor's hint line.
+export const SUBTITLE_EDITOR_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] = [
+  { group: "Playback", rows: EDITOR_PLAYBACK_ROWS },
+  { group: "Editing", rows: [{ keys: ["?"], label: "Show these shortcuts" }] },
 ];

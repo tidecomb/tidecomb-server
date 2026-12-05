@@ -1,9 +1,20 @@
 import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, chapterTime, MediaFile, preciseTime, SessionInfo, SubtitleTrack } from "./api";
+import { api, MediaFile, preciseTime, SessionInfo, SubtitleTrack } from "./api";
 import { useVideoRecovery } from "./playback";
-import { defaultSubtitleTrack, subtitleLabel, useVolume, VolumeControl } from "./player";
+import {
+  defaultSubtitleTrack,
+  EditorTransport,
+  FINE_SECONDS,
+  FRAME_SECONDS,
+  MINUTE_SECONDS,
+  SKIP_SECONDS,
+  subtitleLabel,
+  useVolume,
+} from "./player";
 import { Timeline } from "./waveform";
-import { EditorTitlebar, fileKind, Modal } from "./components";
+import { EditorTitlebar, fileKind, InfoIcon, Modal } from "./components";
+import { ShortcutsHelp } from "./shortcutshelp";
+import { SUBTITLE_EDITOR_SHORTCUTS } from "./shortcuts";
 import { usePaneWidth } from "./panewidth";
 import {
   cueIssues,
@@ -17,11 +28,8 @@ import {
   splitCue,
 } from "./srt";
 
-// Seek increments match the other editors: ←/→ skip 20s, shift+←/→ jump
-// 1 min, `,`/`.` nudge 1s.
-const SKIP_SECONDS = 20;
-const MINUTE_SECONDS = 60;
-const FINE_SECONDS = 1;
+// Seek steps are the editors' shared ones (player.tsx): ←/→ 20s,
+// shift+←/→ 1 min, `,`/`.` 1s, `[`/`]` 0.1s.
 
 // A new cue's default length, when added at the playhead with no other
 // signal to size it from.
@@ -117,6 +125,8 @@ export function SubtitleEditor({
   );
 
   const [confirmDeleteTrack, setConfirmDeleteTrack] = useState(false);
+  // The shortcuts dialog (ⓘ, or ?); the key effect goes quiet while open.
+  const [showKeys, setShowKeys] = useState(false);
   const [deletingTrack, setDeletingTrack] = useState(false);
 
   // Cue pane width (panewidth.ts). paneW is the committed width, which
@@ -229,14 +239,18 @@ export function SubtitleEditor({
   // foreign-track confirm owns the keyboard):
   //   space        play/pause
   //   ←/→          seek ∓20s     shift+←/→  jump ∓1 min
-  //   ,/.          seek ∓1s
+  //   ,/.          seek ∓1s      [/]        seek ∓0.1s
   //   m            mute
+  //   ?            the shortcuts dialog
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (needsForeignConfirm) return;
+      if (needsForeignConfirm || showKeys) return;
       const el = e.target as HTMLElement | null;
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
-      if (e.key === " ") {
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowKeys(true);
+      } else if (e.key === " ") {
         e.preventDefault();
         e.stopPropagation();
         togglePlay();
@@ -252,6 +266,12 @@ export function SubtitleEditor({
       } else if (e.key === ".") {
         e.preventDefault();
         skip(FINE_SECONDS);
+      } else if (e.key === "[") {
+        e.preventDefault();
+        skip(-FRAME_SECONDS);
+      } else if (e.key === "]") {
+        e.preventDefault();
+        skip(FRAME_SECONDS);
       } else if (e.key === "m") {
         e.preventDefault();
         vol.toggleMute();
@@ -259,7 +279,7 @@ export function SubtitleEditor({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [needsForeignConfirm]);
+  }, [needsForeignConfirm, showKeys]);
 
   // Cue mutation. All by index into `cues` — the raw view bypasses these
   // entirely (it replaces the whole array on Apply).
@@ -606,29 +626,18 @@ export function SubtitleEditor({
                         selectedCueIndex !== null ? (r) => updateCueRange(selectedCueIndex, r) : undefined,
                     }}
                   />
-                  <div className="player-controls">
-                    <button onClick={togglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
-                      {paused ? "▶" : "⏸"}
-                    </button>
-                    <button onClick={() => skip(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`}>
-                      ⟲ {SKIP_SECONDS}s
-                    </button>
-                    <button onClick={() => skip(-FINE_SECONDS)} title="Back 1s (,)">
-                      ⟲ {FINE_SECONDS}s
-                    </button>
-                    <button onClick={() => skip(FINE_SECONDS)} title="Forward 1s (.)">
-                      {FINE_SECONDS}s ⟳
-                    </button>
-                    <button onClick={() => skip(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`}>
-                      {SKIP_SECONDS}s ⟳
-                    </button>
-                    <span className="player-time">
-                      <span className="pt-now">{preciseTime(currentTime)}</span>
-                      <span className="pt-sep">/</span>
-                      <span className="pt-total">{chapterTime(duration)}</span>
-                    </span>
-                    <VolumeControl {...vol} />
-                  </div>
+                  {/* The editors' shared transport (player.tsx), laid out like
+                      the media view's: time and Go to left, steps either side
+                      of play, volume right. */}
+                  <EditorTransport
+                    paused={paused}
+                    onTogglePlay={togglePlay}
+                    onSkip={skip}
+                    currentTime={currentTime}
+                    duration={duration}
+                    onGoto={seekTo}
+                    vol={vol}
+                  />
                   {/* Directly under the video's own transport, not below
                       the cue list — the cue pane can run to hundreds of
                       rows (reported with a 206-cue file), which pushed
@@ -636,13 +645,20 @@ export function SubtitleEditor({
                       in the left column now, so it wraps to two lines at
                       the column's own width rather than staying full-page
                       width — which is fine; staying next to the controls
-                      it describes is what matters here. */}
+                      it describes is what matters here. The key list itself is
+                      behind the ⓘ (SUBTITLE_EDITOR_SHORTCUTS), as in the
+                      chapter editor; only the mouse gesture is spelled out. */}
                   <div className="chapter-edit-hint">
-                    <kbd>space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> seek ±
-                    {SKIP_SECONDS}s, <kbd>shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> ±1&nbsp;min,{" "}
-                    <kbd>,</kbd>/<kbd>.</kbd> ±{FINE_SECONDS}s, <kbd>m</kbd> mute. Click a
-                    cue to select it, then drag its handles on the bar above to
-                    retime it.
+                    Click a cue to select it, then drag its handles on the bar above
+                    to retime it.
+                    <button
+                      className="icon-btn chapter-hint-keys"
+                      aria-label="Keyboard shortcuts"
+                      title="Keyboard shortcuts (?)"
+                      onClick={() => setShowKeys(true)}
+                    >
+                      <InfoIcon />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -832,6 +848,13 @@ export function SubtitleEditor({
             </div>
           </>
         )
+      )}
+      {showKeys && (
+        <ShortcutsHelp
+          title="Subtitle editor shortcuts"
+          groups={SUBTITLE_EDITOR_SHORTCUTS}
+          onClose={() => setShowKeys(false)}
+        />
       )}
     </div>
   );

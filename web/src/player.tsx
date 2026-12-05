@@ -23,14 +23,26 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, Chapter, chapterTime, hasNoPicture, MediaFile, SearchParams, SubtitleTrack } from "./api";
+import {
+  api,
+  Chapter,
+  chapterTime,
+  hasNoPicture,
+  MediaFile,
+  parseClock,
+  preciseTime,
+  SearchParams,
+  SubtitleTrack,
+} from "./api";
 import type { AudioControl } from "./popup";
 import { useHlsFallback } from "./hlsfallback";
 import { useVideoRecovery } from "./playback";
 import { Minimap, ZERO, ZOOM_STEP, ZoomControls, minimapSize, useZoomPan, type Size } from "./zoom";
 
-const SKIP_SECONDS = 20;
-const MINUTE_SECONDS = 60;
+// ←/→ skip 20s and shift+←/→ a minute, in the player and every editor
+// (exported for them; EditorTransport below adds the editors' finer steps).
+export const SKIP_SECONDS = 20;
+export const MINUTE_SECONDS = 60;
 /** The video zoom ceiling, as a multiple of fit. */
 const VIDEO_MAX_ZOOM = 8;
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -156,6 +168,127 @@ export function VolumeControl({
         onChange={(e) => setLevel(Number(e.target.value))}
       />
     </span>
+  );
+}
+
+// The editors' finer seek steps (chapter and subtitle editors,
+// EditorTransport below), beside SKIP_SECONDS (←/→): `,`/`.` 1s and
+// `[`/`]` 0.1s. A true frame step isn't
+// reliable against a browser <video> (no frame-accurate seek, and the HLS
+// fallback can drift), so the finest step is a tenth of a second — the
+// thumbnail picker's own — and Go to covers an exact typed time.
+export const FINE_SECONDS = 1;
+export const FRAME_SECONDS = 0.1;
+
+// EditorTransport is the chapter and subtitle editors' control row, laid
+// out like the media view's HUD (the same .hud-transport grid): the time on
+// the left with a Go to button, the transport centred with the backward
+// steps left of play and the forward steps right of it, volume on the
+// right. Go to swaps the readout for a field; Enter jumps to the typed time
+// (parseClock), Esc or leaving the field cancels, and junk stays open
+// marked invalid. While it is focused the editors' key handlers ignore
+// the typing, since they skip events aimed at an input.
+export function EditorTransport({
+  paused,
+  onTogglePlay,
+  onSkip,
+  currentTime,
+  duration,
+  onGoto,
+  vol,
+}: {
+  paused: boolean;
+  onTogglePlay: () => void;
+  onSkip: (delta: number) => void;
+  currentTime: number;
+  duration: number;
+  onGoto: (t: number) => void;
+  vol: ReturnType<typeof useVolume>;
+}) {
+  const [gotoText, setGotoText] = useState<string | null>(null);
+  const [gotoBad, setGotoBad] = useState(false);
+  const openGoto = () => {
+    setGotoText(preciseTime(currentTime));
+    setGotoBad(false);
+  };
+  const closeGoto = () => {
+    setGotoText(null);
+    setGotoBad(false);
+  };
+  const commitGoto = () => {
+    const t = parseClock(gotoText ?? "");
+    if (t === null) {
+      setGotoBad(true);
+      return;
+    }
+    onGoto(Math.min(Math.max(0, t), duration || t));
+    closeGoto();
+  };
+  const steps = [SKIP_SECONDS, FINE_SECONDS, FRAME_SECONDS];
+  const keys: Record<number, [string, string]> = {
+    [SKIP_SECONDS]: ["←", "→"],
+    [FINE_SECONDS]: [",", "."],
+    [FRAME_SECONDS]: ["[", "]"],
+  };
+  return (
+    <div className="player-transport hud-transport editor-transport">
+      <div className="hud-left">
+        {gotoText === null ? (
+          <>
+            <span className="player-time">
+              <span className="pt-now">{preciseTime(currentTime)}</span>
+              <span className="pt-sep">/</span>
+              <span className="pt-total">{chapterTime(duration)}</span>
+            </span>
+            <button className="goto-btn" onClick={openGoto} title="Go to a time (e.g. 1:23.456)">
+              Go to
+            </button>
+          </>
+        ) : (
+          <input
+            className={"goto-input" + (gotoBad ? " invalid" : "")}
+            type="text"
+            value={gotoText}
+            aria-label="Go to time"
+            title="m:ss.mmm or h:mm:ss.mmm — Enter to go, Esc to cancel"
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => {
+              setGotoText(e.target.value);
+              setGotoBad(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitGoto();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                closeGoto();
+              }
+            }}
+            onBlur={closeGoto}
+          />
+        )}
+      </div>
+      <div className="hud-center">
+        {steps.map((s) => (
+          <button key={-s} onClick={() => onSkip(-s)} title={`Back ${s}s (${keys[s][0]})`}>
+            ⟲ {s}s
+          </button>
+        ))}
+        <button onClick={onTogglePlay} title={paused ? "Play (space)" : "Pause (space)"}>
+          {paused ? "▶" : "⏸"}
+        </button>
+        {[...steps].reverse().map((s) => (
+          <button key={s} onClick={() => onSkip(s)} title={`Forward ${s}s (${keys[s][1]})`}>
+            {s}s ⟳
+          </button>
+        ))}
+      </div>
+      <div className="hud-right">
+        <VolumeControl {...vol} />
+      </div>
+    </div>
   );
 }
 
