@@ -66,6 +66,8 @@ itself judging correctly.
 3. `task macos:dmg` (which runs the compatibility suite), `task macos:test:gates`, then the functional tests below on a signed build.
    `task macos:test:isolated` runs that feature test with `/opt/homebrew` and `/usr/local` unreadable to the server and its helpers
    (`sandbox-exec`), so a library or plugin loaded only from this Mac's Homebrew fails here and not on a user's Mac; it leaves transcription out.
+   During a release, `release:macos:build` ends by naming it with the version (`task macos:test:isolated VERSION=x.y.z`), and with
+   that `VERSION` a pass ends by printing what is left: the image run, the draft, and what to do on GitHub (`release.py next`).
    The compatibility suite is the regression test for a moved ffmpeg, x264 or x265 pin (`task compat:images` compares against the container images).
 
 ## Release
