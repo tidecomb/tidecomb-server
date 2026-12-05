@@ -533,6 +533,72 @@ func DeleteTrack(ctx context.Context, path string, track int) error {
 	})
 }
 
+// AddTrack appends cues to the file at path as a new subtitle track, last
+// among its subtitle streams, keeping every existing stream — video,
+// audio, cover art and every subtitle track, ours or foreign — exactly as
+// it was. It is how a track is started by hand (the subtitle editor's Add
+// track), as opposed to Write, which replaces the transcript.
+//
+// The new track is marked as ours (HandlerName) and carries lang, through
+// MovLanguage, so empty or unknown becomes UnknownLanguage. There is no
+// free-text track name: in MP4 the only per-track name is handler_name,
+// and that is this package's ownership marker. A user-named track would
+// read as foreign from then on.
+//
+// No foreign-track gate: nothing existing is overwritten. The refusals are
+// Write's: a non-MP4 container and an empty cue list, both before anything
+// is touched (an empty mov_text stream is not worth a whole-file remux).
+func AddTrack(ctx context.Context, path string, cues []Cue, lang string) error {
+	if !Supported(path) {
+		return fmt.Errorf("%w: %s — convert it to .mp4 first (tidecomb convert)",
+			ErrUnsupportedContainer, filepath.Ext(path))
+	}
+	if len(cues) == 0 {
+		return ErrNoCues
+	}
+	doc := RenderSRT(cues)
+	if doc == "" {
+		return ErrNoCues
+	}
+
+	tech, err := mediainfo.Probe(path)
+	if err != nil {
+		return fmt.Errorf("subwrite: inspecting %s: %w", filepath.Base(path), err)
+	}
+
+	srt, err := writeTemp(filepath.Dir(path), doc)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(srt)
+
+	// "-map 1" comes after every stream "-map 0" keeps, so the new track's
+	// output subtitle index is the number of subtitle streams already
+	// there. Existing subtitle streams are stream-copied ("-c copy"), never
+	// re-encoded: only the new one is converted from SRT, so a bitmap
+	// sibling (which has no text encoder) passes through untouched.
+	outIdx := len(tech.Subtitles)
+	args := []string{
+		"-map", "0",
+		"-map", "1",
+		"-map_metadata", "0",
+		"-c", "copy",
+		fmt.Sprintf("-c:s:%d", outIdx), "mov_text",
+		fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name=" + HandlerName,
+		fmt.Sprintf("-metadata:s:s:%d", outIdx), "language=" + MovLanguage(lang),
+		"-movflags", "+faststart",
+	}
+
+	return remux.Run(ctx, remux.Spec{
+		Src:    path,
+		Label:  "subtitle add",
+		Prefix: "subadd",
+		Inputs: []string{srt},
+		Args:   args,
+		Fixup:  preserveRating(path),
+	})
+}
+
 // inspect reports whether the file already carries a transcript this
 // server wrote, and refuses when it carries anyone else's subtitles.
 //

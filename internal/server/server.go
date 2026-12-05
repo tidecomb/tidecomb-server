@@ -703,6 +703,9 @@ func newServer(o Options) (*Server, http.Handler) {
 	// Replace one subtitle track's cues by ordinal, preserving every
 	// sibling track — see subtitleedit.go.
 	mux.Handle("PUT /api/files/{id}/subtitles", s.auth(s.handleSubtitleUpdate))
+	// Append a new subtitle track (language + cues), preserving every
+	// existing one — see subtitleedit.go.
+	mux.Handle("POST /api/files/{id}/subtitles", s.auth(s.handleSubtitleAdd))
 	// Permanently remove one subtitle track by ordinal (?track=N),
 	// preserving every sibling track — see subtitleedit.go.
 	mux.Handle("DELETE /api/files/{id}/subtitles", s.auth(s.handleSubtitleDelete))

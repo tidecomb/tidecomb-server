@@ -673,7 +673,7 @@ paths:
         the fields the browse and encode views use (server_name,
         always_copy_tag_writes, backfill_date_from_mtime,
         default_encoding_profile, job_history_enabled, job_history_days,
-        password_policy, password_min_length, home_screen).
+        password_policy, password_min_length, home_screen, language).
         Only a global admin also gets the operational fields (log_level,
         log_level_effective, log_file, metrics_*, announce_*, transcode,
         hover_cache_max_bytes); for anyone else those keys are absent, not
@@ -706,6 +706,12 @@ paths:
                   description: >
                     What the All-libraries home shows before any search; see
                     the Settings schema. Any other value is a 400.
+                language:
+                  type: string
+                  enum: [en]
+                  description: >
+                    The server's language; see the Settings schema. Any other
+                    value is a 400.
                 metrics_enabled:
                   type: boolean
                   description: >
@@ -2189,6 +2195,42 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "422": { description: "The subtitle write failed (the remux did not complete).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "ffmpeg is not installed on the server. Not retryable — an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    post:
+      tags: [edit]
+      summary: Add a new subtitle track
+      description: >
+        Requires library write access + writable mount; video and audio
+        files only (never photo), in an MP4-family container. Capability
+        `subtitles.add`. Appends one new track via
+        `internal/subwrite.AddTrack` (a new file, atomic-renamed over the
+        original) and re-states the refreshed record, the same shape
+        `PUT .../subtitles` uses: the new track is the last entry of
+        `subtitles`.
+
+
+        Every existing stream is kept untouched, subtitle tracks included,
+        whoever wrote them. The new track is marked as this server's
+        (`Subtitle.ours` is true), so editing it later needs no
+        `replace_foreign`. It has no number (it is always appended last)
+        and no free-text name: an MP4 track's only name field is the one
+        this server uses to recognise its own tracks.
+      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubtitleAdd" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MediaFile" }
+        "400": { description: "Invalid JSON body, no non-blank cue, a non-finite/negative cue offset, or a container that cannot carry a text subtitle track (convert it to MP4 first).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "The mount is read-only.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "The subtitle write failed (the remux did not complete).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "ffmpeg is not installed on the server. Not retryable — an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     delete:
@@ -5529,6 +5571,16 @@ components:
             order=desc, unscoped). blank: a search prompt and no results. A
             display preference only; the server answers every query the same
             either way. The web dashboard honours it; a native client may.
+        language:
+          type: string
+          enum: [en]
+          description: >
+            The server's language, a BCP 47 tag. "en" (the default, also
+            reported when never set) is the only value today: the setting
+            exists ahead of translated interfaces, and accepts only a
+            language the dashboard is available in. Clients use it as the
+            default for anything language-bearing, such as a new subtitle
+            track's language.
         password_policy_floor:
           type: string
           enum: [home, standard, exposed]
@@ -5552,7 +5604,7 @@ components:
       required:
         [always_copy_tag_writes, backfill_date_from_mtime, server_name,
          default_encoding_profile, job_history_enabled, job_history_days,
-         password_policy, password_min_length, home_screen]
+         password_policy, password_min_length, home_screen, language]
 
     VersionInfo:
       type: object
@@ -5567,7 +5619,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "waveform", "jobs.history", "video.encode_quality_check"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "video.encode_quality_check"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"
@@ -6594,6 +6646,24 @@ components:
         replace_foreign:
           type: boolean
           description: "Required (true) to edit a track this server did not write (Subtitle.ours == false). Defaults to false, matching POST .../transcribe's own default refusal."
+
+    SubtitleAdd:
+      type: object
+      required: [cues]
+      properties:
+        language:
+          type: string
+          description: "The new track's language: two-letter (\"en\") or a three-letter mov code. Omitted or unrecognised is stored as \"und\" (not stated). The web editor defaults it to Settings.language."
+        cues:
+          type: array
+          description: "At least one cue with non-blank text."
+          items:
+            type: object
+            required: [start, end, text]
+            properties:
+              start: { type: number, description: "Seconds." }
+              end: { type: number, description: "Seconds." }
+              text: { type: string }
 
     Waveform:
       type: object

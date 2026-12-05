@@ -17,6 +17,13 @@ import { ShortcutsHelp } from "./shortcutshelp";
 import { SUBTITLE_EDITOR_SHORTCUTS } from "./shortcuts";
 import { usePaneWidth } from "./panewidth";
 import {
+  isLanguageCode,
+  languageName,
+  SUBTITLE_LANGUAGES,
+  subtitleLanguageFor,
+  UNKNOWN_LANGUAGE,
+} from "./languages";
+import {
   cueIssues,
   EditCue,
   insertCueAfter,
@@ -48,6 +55,18 @@ const PANE = { storageKey: "tc-subs-pane-w", defaultW: 760, minW: 420 };
 // closing it is what should ask again, unlike volume/rate, which persist
 // forever in localStorage.
 const FOREIGN_ACK_KEY = "tc-subs-foreign-ack";
+
+// DRAFT_TRACK is selectedTrack while a new track (Add track) is being
+// written: it exists only here until its first Save creates it, so it has
+// no ordinal yet and nothing to fetch.
+const DRAFT_TRACK = -1;
+
+// canCarryTextTrack mirrors subwrite.Supported (its mp4Exts): the
+// containers a new text subtitle track can be written into. Anything else
+// has to be converted to MP4 first.
+function canCarryTextTrack(path: string): boolean {
+  return /\.(mp4|m4v|mov|m4a|m4b)$/i.test(path);
+}
 
 // activeCueIndex is the cue the playhead currently sits inside, or -1
 // between cues — the cue-pane counterpart to player.tsx's
@@ -135,6 +154,21 @@ export function SubtitleEditor({
   // The shortcuts dialog (ⓘ, or ?); the key effect goes quiet while open.
   const [showKeys, setShowKeys] = useState(false);
   const [deletingTrack, setDeletingTrack] = useState(false);
+  // A new track not yet saved (selectedTrack === DRAFT_TRACK), and the Add
+  // track dialog. The dialog's language defaults to the server language.
+  const [draft, setDraft] = useState<{ language: string } | null>(null);
+  const [showAddTrack, setShowAddTrack] = useState(false);
+  const [serverLanguage, setServerLanguage] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    api
+      .settings()
+      .then((s) => live && setServerLanguage(s.language))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Cue pane width (panewidth.ts). paneW is the committed width, which
   // re-measures the growing textareas; a drag only moves the CSS variable.
@@ -172,7 +206,7 @@ export function SubtitleEditor({
   // existing GET .../subtitles?format=srt is reused, and the parser this
   // needs is the same one the raw-SRT view needs anyway.
   useEffect(() => {
-    if (selectedTrack === undefined) return;
+    if (selectedTrack === undefined || selectedTrack === DRAFT_TRACK) return;
     let live = true;
     api
       .fetchSubtitleText(id, selectedTrack)
@@ -295,7 +329,7 @@ export function SubtitleEditor({
   //   ?            the shortcuts dialog
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (needsForeignConfirm || showKeys) return;
+      if (needsForeignConfirm || showKeys || showAddTrack) return;
       const el = e.target as HTMLElement | null;
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
       if (e.key === "?") {
@@ -330,7 +364,7 @@ export function SubtitleEditor({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [needsForeignConfirm, showKeys]);
+  }, [needsForeignConfirm, showKeys, showAddTrack]);
 
   // Cue mutation. All by index into `cues` — the raw view bypasses these
   // entirely (it replaces the whole array on Apply).
@@ -435,8 +469,39 @@ export function SubtitleEditor({
 
   const switchTrack = (next: number) => {
     if (dirty && !window.confirm("Discard unsaved changes to this track and switch?")) return;
+    // Leaving an unsaved new track discards it: it exists nowhere else.
+    if (selectedTrack === DRAFT_TRACK) setDraft(null);
     setSelectedTrack(next);
     setRawMode(false);
+  };
+
+  // startDraft begins a new track in the chosen language: an empty cue
+  // list, written to the file only by its first Save.
+  const startDraft = (language: string) => {
+    if (dirty && !window.confirm("Discard unsaved changes to this track and start a new one?")) return;
+    setShowAddTrack(false);
+    setDraft({ language });
+    setSelectedTrack(DRAFT_TRACK);
+    setCues([]);
+    setSavedCues([]);
+    setSelectedCueIndex(null);
+    setRawMode(false);
+  };
+
+  // discardDraft drops the unsaved new track and returns to the default
+  // existing one, if any. Nothing on disk changes.
+  const discardDraft = () => {
+    if (dirty && !window.confirm("Discard this new track?")) return;
+    setDraft(null);
+    setRawMode(false);
+    setSelectedCueIndex(null);
+    if (subs.length > 0) {
+      setSelectedTrack(defaultSubtitleTrack(subs));
+    } else {
+      setSelectedTrack(undefined);
+      setCues([]);
+      setSavedCues([]);
+    }
   };
 
   const save = async () => {
@@ -444,11 +509,18 @@ export function SubtitleEditor({
     setSaving(true);
     setError("");
     try {
-      const updated = await api.updateSubtitles(id, {
-        track: selectedTrack,
-        cues: cues.map((c) => ({ start: c.start, end: c.end, text: c.text })),
-        replaceForeign: isForeign || undefined,
-      });
+      const plain = cues.map((c) => ({ start: c.start, end: c.end, text: c.text }));
+      // A draft's first save creates it (appended last, so the same
+      // re-targeting below finds it); after that it is an ordinary track.
+      const updated =
+        selectedTrack === DRAFT_TRACK && draft
+          ? await api.addSubtitleTrack(id, draft.language, plain)
+          : await api.updateSubtitles(id, {
+              track: selectedTrack,
+              cues: plain,
+              replaceForeign: isForeign || undefined,
+            });
+      setDraft(null);
       setFile(updated);
       // The save just remuxed the file (new bytes): remount the <video>
       // (see streamRev). recovery's recoverOnLoadedMetadata restores the
@@ -532,6 +604,14 @@ export function SubtitleEditor({
         : undefined;
 
   const selectedCue = selectedCueIndex !== null ? cues[selectedCueIndex] : undefined;
+  const isDraft = selectedTrack === DRAFT_TRACK && !!draft;
+  // Why Add track is unavailable, if it is.
+  const addTrackReason =
+    disabledReason ??
+    (!canCarryTextTrack(file.path)
+      ? "This container can't hold a text subtitle track — convert it to MP4 first (Tools → Convert to MP4)"
+      : undefined);
+  const draftLabel = draft ? `${languageName(draft.language)} (new)` : "";
 
   return (
     <div className="chapter-editor subtitle-editor">
@@ -542,7 +622,7 @@ export function SubtitleEditor({
           disabled={saving || !dirty || !canEdit || !writable || needsForeignConfirm}
           title={disabledReason}
         >
-          {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
+          {saving ? "Saving…" : !dirty ? (isDraft ? "Save" : "Saved") : "Save"}
         </button>
       </EditorTitlebar>
       {error && <div className="empty">{error}</div>}
@@ -554,8 +634,25 @@ export function SubtitleEditor({
           edit them.
         </div>
       )}
-      {isVideo && subs.length === 0 && (
-        <div className="empty">This file has no editable (text) subtitle track.</div>
+      {isVideo && subs.length === 0 && !draft && (
+        <div className="empty subtitle-empty">
+          <p>This file has no editable (text) subtitle track.</p>
+          {addTrackReason ? (
+            <p className="hint">{addTrackReason}</p>
+          ) : (
+            <button className="raw-btn primary" onClick={() => setShowAddTrack(true)}>
+              Add track
+            </button>
+          )}
+        </div>
+      )}
+
+      {showAddTrack && (
+        <AddTrackModal
+          defaultLanguage={subtitleLanguageFor(serverLanguage)}
+          onCancel={() => setShowAddTrack(false)}
+          onAdd={startDraft}
+        />
       )}
 
       {confirmDeleteTrack && track && (
@@ -612,7 +709,7 @@ export function SubtitleEditor({
         </Modal>
       ) : (
         isVideo &&
-        subs.length > 0 && (
+        (subs.length > 0 || isDraft) && (
           <>
             <div
               className="editor-split"
@@ -732,7 +829,7 @@ export function SubtitleEditor({
               />
               <div className="editor-split-right">
                 <div className="subtitle-track-row">
-                  {subs.length > 1 ? (
+                  {subs.length + (draft ? 1 : 0) > 1 ? (
                     <label className="subtitle-track-picker">
                       Track
                       <select
@@ -745,8 +842,11 @@ export function SubtitleEditor({
                             {t.ours ? "" : " (yours)"}
                           </option>
                         ))}
+                        {draft && <option value={DRAFT_TRACK}>{draftLabel}</option>}
                       </select>
                     </label>
+                  ) : isDraft ? (
+                    <span className="subtitle-track-picker">{draftLabel}</span>
                   ) : (
                     track && (
                       <span className="subtitle-track-picker">
@@ -756,13 +856,30 @@ export function SubtitleEditor({
                     )
                   )}
                   <button
-                    className="raw-btn danger"
-                    onClick={() => setConfirmDeleteTrack(true)}
-                    disabled={!canEdit || !writable || deletingTrack || selectedTrack === undefined}
-                    title={disabledReason ?? "Delete this subtitle track"}
+                    className="raw-btn"
+                    onClick={() => setShowAddTrack(true)}
+                    disabled={!!addTrackReason || !!draft}
+                    title={
+                      addTrackReason ??
+                      (draft ? "Save or discard the new track first" : "Start a new subtitle track")
+                    }
                   >
-                    Delete track
+                    + Add track
                   </button>
+                  {isDraft ? (
+                    <button className="raw-btn" onClick={discardDraft} title="Discard this unsaved track">
+                      Discard track
+                    </button>
+                  ) : (
+                    <button
+                      className="raw-btn danger"
+                      onClick={() => setConfirmDeleteTrack(true)}
+                      disabled={!canEdit || !writable || deletingTrack || selectedTrack === undefined}
+                      title={disabledReason ?? "Delete this subtitle track"}
+                    >
+                      Delete track
+                    </button>
+                  )}
                 </div>
                 <div className="subtitle-right-head">
                   <span className="muted">
@@ -965,3 +1082,75 @@ const CueText = forwardRef<
     />
   );
 });
+
+// AddTrackModal asks for the one thing a new subtitle track needs: its
+// language. No number (a new track is always appended last) and no name
+// (an MP4 track's only name field is the server's ownership marker; see
+// subwrite.AddTrack). "Other…" takes any three-letter ISO 639-2 code.
+function AddTrackModal({
+  defaultLanguage,
+  onCancel,
+  onAdd,
+}: {
+  defaultLanguage: string;
+  onCancel: () => void;
+  onAdd: (language: string) => void;
+}) {
+  const OTHER = "other";
+  const [choice, setChoice] = useState(defaultLanguage);
+  const [other, setOther] = useState("");
+  const otherCode = other.trim().toLowerCase();
+  const language = choice === OTHER ? otherCode : choice;
+  const valid = choice !== OTHER || isLanguageCode(otherCode);
+  const submit = () => valid && onAdd(language);
+
+  return (
+    <Modal title="Add subtitle track" onClose={onCancel}>
+      <form
+        className="modal-body"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <label className="subtitle-add-lang">
+          Language{" "}
+          <select value={choice} onChange={(e) => setChoice(e.target.value)} autoFocus>
+            <option value={UNKNOWN_LANGUAGE}>Unspecified</option>
+            {SUBTITLE_LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {languageName(l.code)}
+              </option>
+            ))}
+            <option value={OTHER}>Other…</option>
+          </select>
+        </label>
+        {choice === OTHER && (
+          <label className="subtitle-add-lang">
+            Code{" "}
+            <input
+              type="text"
+              value={other}
+              maxLength={3}
+              placeholder="e.g. isl"
+              onChange={(e) => setOther(e.target.value)}
+              autoFocus
+            />
+          </label>
+        )}
+        <p className="hint">
+          The track is created in the file when you first save it with at least
+          one cue.
+        </p>
+        <div className="modal-footer">
+          <button type="button" className="raw-btn" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="submit" className="raw-btn primary" disabled={!valid}>
+            Add
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

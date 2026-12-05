@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
@@ -380,5 +381,72 @@ func TestHandleSubtitleDeleteLastTrackClearsSubtitles(t *testing.T) {
 	}
 	if got := subsOfPath(t, path); len(got) != 0 {
 		t.Fatalf("got %d subtitle tracks on disk after deleting the only one, want 0", len(got))
+	}
+}
+
+func TestHandleSubtitleAddGatesOnKind(t *testing.T) {
+	store := mtest.Store(t)
+	lib := config.Library{ID: "roll", Name: "Roll", Path: t.TempDir(), Type: config.MediaTypeMixed}
+	if err := store.CreateLibrary(context.Background(), &lib); err != nil {
+		t.Fatal(err)
+	}
+	photo := db.File{ID: db.NewID(), Library: "roll", Path: "IMG_1.jpg",
+		Type: "photo", Size: 16, Mtime: 1, LastSeen: 1, Title: "Still"}
+	if err := store.PutFile(context.Background(), photo); err != nil {
+		t.Fatal(err)
+	}
+	_, h := newServer(Options{Store: store, Token: "secret", ThumbDir: t.TempDir(), DataDir: t.TempDir()})
+	w := send(t, h, "POST", "/api/files/"+photo.ID+"/subtitles", `{"language":"en","cues":[{"start":0,"end":1,"text":"x"}]}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("subtitle add on a photo: got %d, want 400 (body %s)", w.Code, w.Body)
+	}
+}
+
+// TestHandleSubtitleAddRefusals: a malformed body and an empty cue list
+// are the caller's to fix (400), and leave the file untouched.
+func TestHandleSubtitleAddRefusals(t *testing.T) {
+	h, id, path := subtitleEditFixture(t, nil)
+	for name, body := range map[string]string{
+		"bad JSON":   `not json`,
+		"no cues":    `{"language":"en","cues":[]}`,
+		"blank cues": `{"language":"en","cues":[{"start":0,"end":1,"text":"  "}]}`,
+		"bad offset": `{"language":"en","cues":[{"start":-1,"end":1,"text":"x"}]}`,
+	} {
+		if w := send(t, h, "POST", "/api/files/"+id+"/subtitles", body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400 (body %s)", name, w.Code, w.Body)
+		}
+	}
+	if got := subsOfPath(t, path); len(got) != 0 {
+		t.Fatalf("a refused add left %d subtitle tracks", len(got))
+	}
+}
+
+// TestHandleSubtitleAddAppendsOurTrack: a new track lands last, marked as
+// ours with the requested language, and the user's own track beside it is
+// kept. The response is the refreshed record, already listing both.
+func TestHandleSubtitleAddAppendsOurTrack(t *testing.T) {
+	h, id, path := subtitleEditFixture(t, func(p string) {
+		addForeignSubtitleTrack(t, p, "deu", "Theirs.")
+	})
+	w := send(t, h, "POST", "/api/files/"+id+"/subtitles",
+		`{"language":"en","cues":[{"start":0,"end":1.5,"text":"Hello."}]}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("add: got %d, want 200 (body %s)", w.Code, w.Body)
+	}
+	var rec struct {
+		Subtitles []db.SubtitleTrack `json:"subtitles"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Subtitles) != 2 {
+		t.Fatalf("response lists %d tracks, want 2: %+v", len(rec.Subtitles), rec.Subtitles)
+	}
+	if first, last := rec.Subtitles[0], rec.Subtitles[1]; first.Ours || first.Language != "deu" ||
+		!last.Ours || last.Language != "eng" || last.Index != 1 {
+		t.Errorf("tracks = %+v, want foreign deu then ours eng at index 1", rec.Subtitles)
+	}
+	if subs := subsOfPath(t, path); len(subs) != 2 || !subwrite.IsOurs(subs[1].Handler) {
+		t.Errorf("on disk: %+v", subs)
 	}
 }

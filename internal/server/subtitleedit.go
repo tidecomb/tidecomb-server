@@ -80,26 +80,8 @@ func normalizeSubtitleCues(in []subtitleCueInput) ([]subwrite.Cue, error) {
 // the tracker: a user's subtitles are their data, and the editor's
 // once-per-session confirm is what stands in for that opt-in.
 func (s *Server) handleSubtitleUpdate(w http.ResponseWriter, r *http.Request) {
-	f := s.fileByID(w, r)
-	if f == nil {
-		return
-	}
-	if !caller(r).canWrite(f.Library) {
-		jsonError(w, http.StatusForbidden, "write access required")
-		return
-	}
-	lib, err := s.library(r.Context(), f.Library)
-	if err != nil {
-		s.internalError(w, err)
-		return
-	}
-	kind := fileKind(f, lib)
-	if kind != config.MediaTypeVideo && kind != config.MediaTypeAudio {
-		jsonError(w, http.StatusBadRequest, "subtitle editing is supported for video and audio files only")
-		return
-	}
-	if !subwrite.Available() {
-		jsonError(w, http.StatusServiceUnavailable, "ffmpeg is not available on the server")
+	f, lib, ok := s.subtitleTarget(w, r)
+	if !ok {
 		return
 	}
 
@@ -118,14 +100,8 @@ func (s *Server) handleSubtitleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	abs, err := s.absPath(r.Context(), f)
-	if err != nil {
-		jsonError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	if !pathWritable(lib.Path) {
-		jsonError(w, http.StatusConflict,
-			"library is not writable by the server: mount it read-write and run the container as a user that owns the media files")
+	abs, ok := s.subtitleWritable(w, r, f, lib)
+	if !ok {
 		return
 	}
 
@@ -156,24 +132,7 @@ func (s *Server) handleSubtitleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// See the identical context.WithoutCancel note in handleFileUpdate /
-	// handleChapterUpdate: the track is already on disk, so a dropped
-	// connection must not abort the reindex and strand the DB out of step
-	// with the file.
-	refreshCtx := context.WithoutCancel(r.Context())
-	if _, _, err := scan.RefreshFile(refreshCtx, s.store, *lib, f.ID); err != nil {
-		slog.ErrorContext(refreshCtx, "reindexing after a subtitle edit",
-			"library", f.Library, "path", f.Path, "err", err)
-		jsonError(w, http.StatusInternalServerError, "file written but reindex failed: "+err.Error())
-		return
-	}
-
-	results, _, err := search.Run(r.Context(), s.store, search.Query{ID: f.ID})
-	if err == nil && len(results) > 0 {
-		writeJSON(w, results[0])
-		return
-	}
-	writeJSON(w, f)
+	s.respondReindexed(w, r, f, lib, "a subtitle edit", "file written")
 }
 
 // handleSubtitleDelete permanently removes one subtitle track by remuxing
@@ -193,26 +152,8 @@ func (s *Server) handleSubtitleUpdate(w http.ResponseWriter, r *http.Request) {
 // since deleting overwrites no one's transcript content; the editor's own
 // irreversible-action confirm dialog is the consent step instead.
 func (s *Server) handleSubtitleDelete(w http.ResponseWriter, r *http.Request) {
-	f := s.fileByID(w, r)
-	if f == nil {
-		return
-	}
-	if !caller(r).canWrite(f.Library) {
-		jsonError(w, http.StatusForbidden, "write access required")
-		return
-	}
-	lib, err := s.library(r.Context(), f.Library)
-	if err != nil {
-		s.internalError(w, err)
-		return
-	}
-	kind := fileKind(f, lib)
-	if kind != config.MediaTypeVideo && kind != config.MediaTypeAudio {
-		jsonError(w, http.StatusBadRequest, "subtitle editing is supported for video and audio files only")
-		return
-	}
-	if !subwrite.Available() {
-		jsonError(w, http.StatusServiceUnavailable, "ffmpeg is not available on the server")
+	f, lib, ok := s.subtitleTarget(w, r)
+	if !ok {
 		return
 	}
 
@@ -222,14 +163,8 @@ func (s *Server) handleSubtitleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	abs, err := s.absPath(r.Context(), f)
-	if err != nil {
-		jsonError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	if !pathWritable(lib.Path) {
-		jsonError(w, http.StatusConflict,
-			"library is not writable by the server: mount it read-write and run the container as a user that owns the media files")
+	abs, ok := s.subtitleWritable(w, r, f, lib)
+	if !ok {
 		return
 	}
 
@@ -246,14 +181,121 @@ func (s *Server) handleSubtitleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// See the identical context.WithoutCancel note in handleSubtitleUpdate:
-	// the track is already gone from disk, so a dropped connection must
-	// not abort the reindex and strand the DB out of step with the file.
+	s.respondReindexed(w, r, f, lib, "a subtitle delete", "track deleted")
+}
+
+// subtitleAdd is the JSON body of POST /api/files/{id}/subtitles: the new
+// track's language and its cues. There is no track number (a new track is
+// always appended last) and no name (see subwrite.AddTrack).
+type subtitleAdd struct {
+	Language string             `json:"language,omitempty"`
+	Cues     []subtitleCueInput `json:"cues"`
+}
+
+// handleSubtitleAdd appends a new subtitle track (subwrite.AddTrack),
+// keeping every existing one, and returns the refreshed MediaFile: the new
+// track is the last entry of its subtitles array. Same gates and reindex
+// as handleSubtitleUpdate. No foreign-track gate, since nothing existing
+// is overwritten. An empty cue list or a container that cannot carry the
+// track is the caller's to fix, so both are 400s rather than write
+// failures.
+func (s *Server) handleSubtitleAdd(w http.ResponseWriter, r *http.Request) {
+	f, lib, ok := s.subtitleTarget(w, r)
+	if !ok {
+		return
+	}
+
+	var body subtitleAdd
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	cues, err := normalizeSubtitleCues(body.Cues)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	abs, ok := s.subtitleWritable(w, r, f, lib)
+	if !ok {
+		return
+	}
+
+	if err := subwrite.AddTrack(r.Context(), abs, cues, body.Language); err != nil {
+		if errors.Is(err, subwrite.ErrNoCues) || errors.Is(err, subwrite.ErrUnsupportedContainer) {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.report(r.Context(), telemetry.Signal{
+			Event: writeEvent(err), Library: f.Library, FileID: f.ID,
+			Path: f.Path, Detail: "adding subtitle track", Err: err,
+		})
+		jsonError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+
+	s.respondReindexed(w, r, f, lib, "a subtitle add", "track added")
+}
+
+// subtitleTarget resolves the file a subtitle write names and applies the
+// gates every subtitle write shares, in their order: the file exists, the
+// caller may write its library, it is video or audio (never photo), and
+// ffmpeg is present. ok is false once an error has been written.
+func (s *Server) subtitleTarget(w http.ResponseWriter, r *http.Request) (f *search.Result, lib *config.Library, ok bool) {
+	f = s.fileByID(w, r)
+	if f == nil {
+		return nil, nil, false
+	}
+	if !caller(r).canWrite(f.Library) {
+		jsonError(w, http.StatusForbidden, "write access required")
+		return nil, nil, false
+	}
+	lib, err := s.library(r.Context(), f.Library)
+	if err != nil {
+		s.internalError(w, err)
+		return nil, nil, false
+	}
+	kind := fileKind(f, lib)
+	if kind != config.MediaTypeVideo && kind != config.MediaTypeAudio {
+		jsonError(w, http.StatusBadRequest, "subtitle editing is supported for video and audio files only")
+		return nil, nil, false
+	}
+	if !subwrite.Available() {
+		jsonError(w, http.StatusServiceUnavailable, "ffmpeg is not available on the server")
+		return nil, nil, false
+	}
+	return f, lib, true
+}
+
+// subtitleWritable resolves f's absolute path and refuses a library the
+// server cannot write. ok is false once an error has been written.
+func (s *Server) subtitleWritable(w http.ResponseWriter, r *http.Request, f *search.Result, lib *config.Library) (abs string, ok bool) {
+	abs, err := s.absPath(r.Context(), f)
+	if err != nil {
+		jsonError(w, http.StatusNotFound, err.Error())
+		return "", false
+	}
+	if !pathWritable(lib.Path) {
+		jsonError(w, http.StatusConflict,
+			"library is not writable by the server: mount it read-write and run the container as a user that owns the media files")
+		return "", false
+	}
+	return abs, true
+}
+
+// respondReindexed refreshes f's record after a subtitle write and replies
+// with the refreshed MediaFile, so the client reads the new subtitles list
+// without a second fetch. The reindex runs under context.WithoutCancel, as
+// in handleFileUpdate/handleChapterUpdate: the bytes are already on disk,
+// so a dropped connection must not abort it and strand the index out of
+// step with the file. what names the write in the log ("a subtitle edit"),
+// done in the error ("file written").
+func (s *Server) respondReindexed(w http.ResponseWriter, r *http.Request, f *search.Result, lib *config.Library, what, done string) {
 	refreshCtx := context.WithoutCancel(r.Context())
 	if _, _, err := scan.RefreshFile(refreshCtx, s.store, *lib, f.ID); err != nil {
-		slog.ErrorContext(refreshCtx, "reindexing after a subtitle delete",
+		slog.ErrorContext(refreshCtx, "reindexing after "+what,
 			"library", f.Library, "path", f.Path, "err", err)
-		jsonError(w, http.StatusInternalServerError, "track deleted but reindex failed: "+err.Error())
+		jsonError(w, http.StatusInternalServerError, done+" but reindex failed: "+err.Error())
 		return
 	}
 

@@ -187,6 +187,13 @@ var capabilities = []string{
 	// the editor without a delete button on a server too old to have
 	// this route.
 	"subtitles.delete",
+	// Start a new subtitle track: POST /api/files/{id}/subtitles with
+	// {language, cues}. Appended last via subwrite.AddTrack, marked as
+	// this server's (so editing it needs no foreign confirm), every
+	// existing track kept. 400 for an empty cue list or a non-MP4
+	// container. Advertised separately from subtitles.edit so a client can
+	// hide "Add track" on a server too old to have this route.
+	"subtitles.add",
 	// A media file's audio waveform, as a peak-amplitude envelope:
 	// GET /api/files/{id}/waveform[?buckets=N] -> {"peaks": "<base64>"}.
 	// 200 once cached, 202 while a render is running, 404 for a file with

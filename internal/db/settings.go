@@ -89,6 +89,16 @@ const (
 	// display preference only — it changes no query the server answers.
 	SettingHomeScreen = "home_screen"
 
+	// SettingLanguage is the server's language: a BCP 47 tag, one of
+	// Languages. Unset means LanguageDefault ("en"). It is groundwork for
+	// translating the dashboard and clients, which has not been designed
+	// yet (TC-0220, multi-language support) — expect a per-user override
+	// to join it then. Today it only
+	// supplies a default where the server needs a language of its own (the
+	// subtitle editor's new-track language), and only English is accepted,
+	// so the setting can never name a language nothing is translated into.
+	SettingLanguage = "language"
+
 	// SettingServerID is an opaque id this server mints for itself once, on
 	// first read, and never regenerates. It is never shown to a user, never
 	// part of a URL, and authorizes nothing — it exists only so a client
@@ -313,6 +323,29 @@ func (s *Store) HomeScreen(ctx context.Context) string {
 // against HomeScreens.
 func (s *Store) SetHomeScreen(ctx context.Context, v string) error {
 	return s.SetSetting(ctx, SettingHomeScreen, v)
+}
+
+// LanguageDefault is SettingLanguage's built-in value.
+const LanguageDefault = "en"
+
+// Languages are the accepted SettingLanguage values: the languages the
+// dashboard is available in. Extend it only alongside a translation.
+var Languages = []string{LanguageDefault}
+
+// Language returns the server's language, LanguageDefault when it is
+// unset, unreadable or not one of Languages.
+func (s *Store) Language(ctx context.Context) string {
+	v, err := s.Setting(ctx, SettingLanguage)
+	if err != nil || !slices.Contains(Languages, v) {
+		return LanguageDefault
+	}
+	return v
+}
+
+// SetLanguage stores the server's language. The caller validates it
+// against Languages.
+func (s *Store) SetLanguage(ctx context.Context, v string) error {
+	return s.SetSetting(ctx, SettingLanguage, v)
 }
 
 // LogLevel returns the stored log-level override, or "" when none is set and
