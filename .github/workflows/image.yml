@@ -35,6 +35,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/tidecomb/tidecomb-server
+  # docker/build-push-action writes a long build report into the run's summary
+  # for every build step. The `publish` job writes the one that matters: the
+  # package link, the tags and what to do next.
+  DOCKER_BUILD_SUMMARY: "false"
   PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
 
 jobs:
@@ -95,7 +99,7 @@ jobs:
         run: go vet ./...
 
       - name: gofmt check
-        run: test -z "$(gofmt -l $(git ls-files '*.go'))"
+        run: test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
 
       # Same version as GOVULNCHECK in Taskfile.yml.
       - name: govulncheck
@@ -309,8 +313,9 @@ jobs:
           VERSION: ${{ inputs.version }}
           ARCH: ${{ matrix.arch }}
         run: |
-          test "$(ls "$RUNNER_TEMP/digest" | wc -l)" -eq 1
-          scripts/image-check/check-image.sh "$IMAGE@sha256:$(ls "$RUNNER_TEMP/digest")" "$ARCH" "$VERSION"
+          set -- "$RUNNER_TEMP"/digest/*
+          test $# -eq 1
+          scripts/image-check/check-image.sh "$IMAGE@sha256:${1##*/}" "$ARCH" "$VERSION"
 
   # Waits for the reviewer of the `release` environment (Settings >
   # Environments). Everything before this job is untagged; this is the only
@@ -356,14 +361,39 @@ jobs:
           VERSION: ${{ inputs.version }}
         working-directory: ${{ runner.temp }}/source-digest
         run: |
-          test "$(ls | wc -l)" -eq 1
-          docker buildx imagetools create -t "$IMAGE:$VERSION-source" "$IMAGE@sha256:$(ls)"
+          set -- *
+          test $# -eq 1
+          docker buildx imagetools create -t "$IMAGE:$VERSION-source" "$IMAGE@sha256:$1"
           docker buildx imagetools inspect "$IMAGE:$VERSION-source"
 
       - name: Publish the multi-architecture image
         working-directory: ${{ runner.temp }}/digests
         run: |
-          tags=$(jq -r '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          refs=$(printf "$IMAGE@sha256:%s " *)
-          docker buildx imagetools create $tags $refs
+          mapfile -t tags < <(jq -r '.tags[] | ("-t", .)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          refs=()
+          for d in *; do refs+=("$IMAGE@sha256:$d"); done
+          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
           docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+
+      # Last, so the run's summary page ends with where the release is and what
+      # is left to do. It only reads; the release is already made when it runs.
+      - name: Summary
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" | awk '/^Digest:/ { print $2; exit }')
+          pkg="https://github.com/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/package/${GITHUB_REPOSITORY#*/}"
+          {
+            echo "## Published $VERSION"
+            echo
+            echo "[Package page, with every version]($pkg)"
+            echo
+            echo "Tags made:"
+            jq -r '.tags[] | "- `" + . + "`"' <<< "$DOCKER_METADATA_OUTPUT_JSON"
+            echo "- \`$IMAGE:$VERSION-source\`"
+            echo
+            echo "Digest of \`$VERSION\`: \`$digest\`"
+            echo
+            echo "Next: run \`task release:macos:publish VERSION=$VERSION\` for the draft"
+            echo "release, then publish that draft on GitHub."
+          } >> "$GITHUB_STEP_SUMMARY"

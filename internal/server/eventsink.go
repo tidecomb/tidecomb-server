@@ -39,9 +39,16 @@ const (
 // busy_timeout — see db.Open). A handler that wrote an event inline would
 // stall behind a scan or a conversion at exactly the moment things are
 // already going wrong.
+//
+// Only Close stops it. Cancelling ctx does not: Server.Close cancels the
+// server's context first, then waits for the scheduler (a job failing on the
+// way down reports from there), then closes the sink, so a sink that gave up on
+// the cancel would drop what is still queued and what those last jobs report.
+// Its writes are likewise made without the cancel (each bounded by its own
+// timeout), or every shutdown would log "context canceled" and keep nothing.
 type eventSink struct {
 	store *db.Store
-	ctx   context.Context
+	ctx   context.Context // only for its values; see above
 
 	ch   chan telemetry.Signal
 	done chan struct{}
@@ -114,9 +121,6 @@ func (s *eventSink) run() {
 			}
 		case <-timer.C:
 			flush()
-		case <-s.ctx.Done():
-			flush()
-			return
 		}
 	}
 }
@@ -129,7 +133,7 @@ func (s *eventSink) run() {
 // exactly what this type exists to avoid. Batches carry one or two libraries
 // in practice, so this is a lookup per flush, not per event.
 func (s *eventSink) write(batch []telemetry.Signal) {
-	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), 10*time.Second)
 	defer cancel()
 
 	records := make(map[string]bool, 2) // library -> diagnostics enabled

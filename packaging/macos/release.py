@@ -3,6 +3,7 @@
 
     release.py build <x.y.z> [--candidate] [--submit-to-apple] [--keep-sources <dir>]
     release.py publish <x.y.z>
+    release.py next <x.y.z>
 
 build   makes the file and publishes nothing:
           preflight, build, content check, every source link, Developer ID
@@ -17,6 +18,10 @@ publish uploads what build recorded, never rebuilding: the same file, from the
         same commit on origin/main, passing the checks again. It makes a DRAFT
         release, downloads the assets back and compares them. A person tests the
         download and publishes the draft on GitHub; that creates the tag.
+
+next    checks that a finished build of that version is recorded and unchanged, then
+        prints the steps that remain (the image, the draft, GitHub). `task
+        macos:test:isolated VERSION=x.y.z` ends with it.
 
 Any failed check stops the run. The notary credentials stay in the keychain
 (profile NOTARY_PROFILE, default tidecomb-notary).
@@ -295,7 +300,7 @@ def build(version, candidate, submit, keep_sources):
     (out / "record.json").write_text(json.dumps(record, indent=1) + "\n")
     step(f"built and checked: {dmg}")
     print(json.dumps(record, indent=1))
-    print("\nNothing is published. Test this exact file before `release.py publish`.")
+    print(after_build(version, candidate))
 
 
 # --- publish ------------------------------------------------------------------
@@ -333,6 +338,42 @@ def release_notes(version):
             f"[Package page, with every version]({PACKAGE_PAGE}).\n")
 
 
+def after_build(version, candidate):
+    if candidate:
+        return "\nNothing is published. A candidate build can be tested but its record can never be published."
+    return (f"\nNothing is published. Next, test this exact file:\n\n"
+            f"    task macos:test:isolated VERSION={version}\n")
+
+
+def next_steps(version):
+    """What is left once the build and its tests have passed."""
+    tag = f"v{version}"
+    return (f"\nThe macOS build of {version} is recorded and unchanged. What is left:\n\n"
+            f"1. The container image, unless {IMAGE}:{version} is already published:\n\n"
+            f"    gh workflow run image.yml --repo {REPOSITORY} --ref main -f version={version}\n\n"
+            f"   Watch it and approve the `release` gate once check-image has passed on both\n"
+            f"   architectures: https://github.com/{REPOSITORY}/actions/workflows/image.yml\n"
+            f"   The run ends with a summary that links the package page.\n\n"
+            f"2. Make the draft release (not public until you publish it):\n\n"
+            f"    task release:macos:publish VERSION={version}\n\n"
+            f"3. On GitHub, open the draft. Download the DMG in a browser, on another Mac if you\n"
+            f"   can, and open it with no Gatekeeper bypass. If it opens, click Publish release;\n"
+            f"   that creates the tag {tag}. If anything is wrong, do not publish.\n\n"
+            f"4. Check the result:\n\n"
+            f"    gh release view {tag} --repo {REPOSITORY}\n")
+
+
+def after_draft(version, url):
+    return (f"\nIt is not public. Next, on GitHub:\n\n"
+            f"1. Open the draft: {url}\n"
+            f"2. Download the DMG in a browser, on another Mac if you can, and open it with no\n"
+            f"   Gatekeeper bypass.\n"
+            f"3. Click Publish release; that creates the tag v{version}. If anything is wrong,\n"
+            f"   do not publish it.\n\n"
+            f"The image should already be published: {PACKAGE_PAGE}\n"
+            f"Then check: gh release view v{version} --repo {REPOSITORY}\n")
+
+
 def publish(version):
     check_version(version)
     step("preflight")
@@ -367,8 +408,7 @@ def publish(version):
         compare_downloads(pathlib.Path(downloaded), record)
     url = read("gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "url", "--jq", ".url")
     step(f"draft ready, and its assets match what was checked: {url}")
-    print("It is not public. On another Mac, download the image in a browser and open it with no")
-    print("bypass. Then publish the draft on GitHub. If anything is wrong, do not publish it.")
+    print(after_draft(version, url))
 
 
 def compare_downloads(directory, record):
@@ -394,6 +434,9 @@ def main(argv):
         build(version, "--candidate" in flags, "--submit-to-apple" in flags, keep)
     elif len(argv) == 2 and argv[0] == "publish":
         publish(argv[1])
+    elif len(argv) == 2 and argv[0] == "next":
+        load_record(argv[1])
+        print(next_steps(argv[1]))
     else:
         sys.exit(__doc__)
 

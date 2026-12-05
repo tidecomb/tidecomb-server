@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
+  Collection,
   formatDuration,
   formatSize,
   Library,
@@ -98,6 +99,7 @@ export function FileDetail({
   libMounted,
   session,
   play,
+  collection: collectionId,
   onStep,
   onBack,
   backHref = "#/",
@@ -125,6 +127,12 @@ export function FileDetail({
   // Absent for a bare #/file/{id} link, which is then exactly the detail
   // page it has always been: no arrows, no toggles, no position.
   play?: PlaySession;
+  // The collection this page was opened from (a collection-scoped route,
+  // or a collection play session). On such a page the File menu offers
+  // "Remove from collection" and never Delete…: the intent there is to take
+  // the file out of the collection, and a library delete beside it trashed
+  // the file for everyone. Delete stays on library and search pages.
+  collection?: string;
   // Moving the cursor rewrites the URL (replace, not push) so a reload
   // resumes here and Back leaves the session rather than walking it
   // backwards one history entry per item.
@@ -165,6 +173,21 @@ export function FileDetail({
   const [showRename, setShowRename] = useState(false);
   const [showAddColl, setShowAddColl] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  // The collection this page was opened from, fetched for its role: only
+  // its owner or an admin grantee may remove a member.
+  const [coll, setColl] = useState<Collection>();
+  useEffect(() => {
+    setColl(undefined);
+    if (!collectionId) return;
+    let live = true;
+    api
+      .collection(collectionId)
+      .then((c) => live && setColl(c))
+      .catch(() => {}); // no role, no Remove entry; Delete stays hidden regardless
+    return () => {
+      live = false;
+    };
+  }, [collectionId]);
   const [showMove, setShowMove] = useState(false);
   const [showOrganize, setShowOrganize] = useState(false);
   const [showRefresh, setShowRefresh] = useState(false);
@@ -658,6 +681,18 @@ export function FileDetail({
   const nav = (hash: string) => () => {
     window.location.hash = hash;
   };
+  // Membership only: reversible by adding it back, so no confirmation, the
+  // same as the collection page's own remove. Leaves like a delete does,
+  // since the file is no longer in the collection this page came from.
+  const canRemoveFromColl = !!coll && (coll.role === "owner" || coll.role === "admin") &&
+    coll.membership !== "dynamic";
+  const removeFromColl = () => {
+    if (!coll) return;
+    api
+      .removeCollectionItem(coll.id, id)
+      .then(onBack)
+      .catch((e) => setError(String(e.message ?? e)));
+  };
   const fileEntries: MenuEntry[] = [
     {
       label: "Download",
@@ -692,8 +727,11 @@ export function FileDetail({
       ? [{ label: "Organize…", enabled: byte, onSelect: () => setShowOrganize(true) }]
       : []),
     { label: "Add to collection…", onSelect: () => setShowAddColl(true) },
+    ...(canRemoveFromColl
+      ? [{ label: "Remove from collection", onSelect: removeFromColl }]
+      : []),
     SEP,
-    ...(canEdit
+    ...(canEdit && !collectionId
       ? [{ label: "Delete…", enabled: byte, danger: true, onSelect: () => setShowDelete(true) }]
       : []),
   ];

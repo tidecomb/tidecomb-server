@@ -159,6 +159,23 @@ def notes_cases():
     report("the notes never point at `latest`", "latest" not in notes, notes)
 
 
+def guidance_cases():
+    built = release.after_build("1.2.3", False)
+    report("a finished build names the next command, with its version",
+           "task macos:test:isolated VERSION=1.2.3" in built, built)
+    candidate = release.after_build("1.2.3", True)
+    report("a candidate build offers no next command and says it cannot be published",
+           "macos:test:isolated" not in candidate and "never be published" in candidate, candidate)
+    steps = release.next_steps("1.2.3")
+    wanted = ("-f version=1.2.3", "task release:macos:publish VERSION=1.2.3", "v1.2.3",
+              "gh release view v1.2.3", "Publish release")
+    report("the steps that remain name the image run, the draft, the tag and the check",
+           all(w in steps for w in wanted), steps)
+    draft = release.after_draft("1.2.3", "https://example.invalid/draft")
+    report("the draft's message gives its link and says what to do on GitHub",
+           "https://example.invalid/draft" in draft and "Publish release" in draft and "v1.2.3" in draft, draft)
+
+
 class Repo:
     """What git and gh would answer. Any command that changes GitHub is a fault."""
 
@@ -329,6 +346,7 @@ def main(argv):
     version_cases()
     print("== release notes")
     notes_cases()
+    guidance_cases()
     with tempfile.TemporaryDirectory() as work:
         publish_cases(pathlib.Path(work))
     with tempfile.TemporaryDirectory(dir=app.parent) as work:
