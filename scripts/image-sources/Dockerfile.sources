@@ -1,18 +1,4 @@
 # The source image published as <version>-source: only files, never run. The
 # build context is the folder collect.sh filled.
-#
-# One layer per part, the parts that rarely change first. upstream/ and
-# czkawka-crates/ move only when a pin in the Dockerfile does, and they are most
-# of the size, so a release that leaves them alone shares those two layers with
-# the previous -source tag and the registry stores and receives them once.
-# The publish step passes SOURCE_DATE_EPOCH=0 and rewrite-timestamp=true: a layer
-# is identical only if its timestamps are, and a download is stamped with the
-# day it was fetched (and COPY stamps /sources with the build time).
-# collect.sh also fails if the folder holds something not named
-# here, so a new top-level entry cannot be left out of the image.
 FROM scratch
-COPY upstream /sources/upstream
-COPY czkawka-crates /sources/czkawka-crates
-COPY ubuntu /sources/ubuntu
-COPY tidecomb /sources/tidecomb
-COPY Dockerfile README.txt ubuntu-packages.txt SHA256SUMS /sources/
+COPY . /sources/
