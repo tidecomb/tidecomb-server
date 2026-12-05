@@ -320,16 +320,17 @@ def load_record(version):
 
 def release_notes(version):
     dmg, archive = asset_names(version)
-    # The image is not tied to this release's number: its notes point at `latest` and at the
-    # package page, which lists every version (and its `-source` tag).
+    # The image shares this release's number (since 0.2.2), so the notes name it exactly: `latest`
+    # moves, and a release's notes must keep pointing at the image it was cut with. The draft is made
+    # before the image is published, so the image must be published before the draft is.
     return (f"## macOS (Apple Silicon, macOS 26 or later)\n\n"
             f"- `{dmg}`: signed and notarized.\n"
             f"- `{archive}`: where the source of the bundled GPL, LGPL and MPL software is, with the build "
             f"recipes. The same list is in the app under Contents/Resources/licenses/SOURCES.txt.\n\n"
             f"## Container image (`linux/amd64` and `linux/arm64`)\n\n"
-            f"```\ndocker pull {IMAGE}:latest\n```\n\n"
-            f"[Package page, with every version]({PACKAGE_PAGE}). `latest` is the newest image release; each "
-            f"version is also tagged by its number, with its source in the matching `-source` tag.\n")
+            f"```\ndocker pull {IMAGE}:{version}\n```\n\n"
+            f"Its source is the image `{IMAGE}:{version}-source`. "
+            f"[Package page, with every version]({PACKAGE_PAGE}).\n")
 
 
 def publish(version):
