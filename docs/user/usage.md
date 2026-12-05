@@ -376,6 +376,11 @@ per-file decode that costs, and it only happens once per file version.
 There is no `tidecomb delete` — deleting is a dashboard action. Select files in
 the browse view, then **Actions → Delete…**.
 
+A collection never offers Delete, neither its own page nor a file opened from
+it, in the dashboard or the Apple app: there, **Remove from collection** takes
+the file out of that collection and leaves it in its library. Delete from the
+library instead.
+
 Deleted files are **moved into the library's own trash**,
 `<library>/.tc-trash/`, keeping their folder structure so you can see where
 each came from. Their index records and collection membership are removed,

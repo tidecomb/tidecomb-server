@@ -1105,6 +1105,9 @@ export default function App() {
               libMounted={libMounted}
               session={session}
               play={fileRoute.session}
+              // The collection this page was opened from, which swaps
+              // Delete… for Remove from collection in its File menu.
+              collection={fileRoute.collection ?? fileRoute.session?.collection}
               // replace, not push: Back leaves the session rather than
               // walking the queue backwards one history entry per item.
               onStep={replaceRoute}
