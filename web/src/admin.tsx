@@ -3,7 +3,7 @@
 // on the Settings > Libraries section, not here.
 import { useEffect, useRef, useState } from "react";
 import { api, DeviceTokenRow, Library, SessionInfo, User } from "./api";
-import { nativeLanguageName, SERVER_LANGUAGES } from "./languages";
+import { nativeLanguageName, useInterfaceLanguages } from "./languages";
 import { PasswordField } from "./passwordfield";
 
 const ROLES = ["", "viewer", "admin"] as const;
@@ -30,10 +30,18 @@ export function UserLanguageSelect({
   disabled?: boolean;
   onChange: (language: string) => void;
 }) {
+  const languages = useInterfaceLanguages();
+  // Until the list loads, the current value stays shown (an option of its
+  // own) so the select never displays a language the account does not have.
+  const shown = languages ?? (value ? [value] : []);
   return (
-    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+    <select
+      value={value}
+      disabled={disabled || languages === undefined}
+      onChange={(e) => onChange(e.target.value)}
+    >
       <option value="">Auto (browser language)</option>
-      {SERVER_LANGUAGES.map((code) => (
+      {shown.map((code) => (
         <option key={code} value={code} lang={code}>
           {nativeLanguageName(code)}
         </option>

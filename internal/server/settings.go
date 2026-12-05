@@ -88,6 +88,11 @@ type PublicSettings struct {
 	// never empty. Public because a client needs it to default anything
 	// language-bearing — today the subtitle editor's new-track language.
 	Language string `json:"language"`
+
+	// Languages is db.Languages: every value Language and an account's
+	// language (besides Auto) may take. The one list; clients read it here
+	// rather than keeping a copy that could drift (TC-0220).
+	Languages []string `json:"languages"`
 }
 
 // OperationalSettings is the admin-only part of settingsView: how this
@@ -285,6 +290,7 @@ func (s *Server) settingsDoc(ctx context.Context, admin bool) (settingsView, err
 		PasswordMinLength:      policy.MinLength(),
 		HomeScreen:             s.store.HomeScreen(ctx),
 		Language:               s.store.Language(ctx),
+		Languages:              db.Languages,
 	}}
 	if !admin {
 		return v, nil

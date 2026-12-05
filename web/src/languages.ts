@@ -1,13 +1,42 @@
-// Language lists for the server's language setting and for a new subtitle
-// track. Names come from the browser (Intl.DisplayNames) so this file holds
-// codes only, and a translated dashboard later gets translated names free.
+// Language lists for the interface language and for a new subtitle track.
+// Names come from the browser (Intl.DisplayNames) so this file holds codes
+// only, and a translated dashboard later gets translated names free.
+import { useEffect, useState } from "react";
+import { api } from "./api";
 
-// SERVER_LANGUAGES mirrors db.Languages: the languages the interface is
-// available in, or being translated into. The server refuses anything else,
-// for the server language and for an account's own, so this moves only with
-// a translation (TC-0220). Spanish is the development and test language;
-// until its strings exist, choosing it still shows English.
-export const SERVER_LANGUAGES = ["en", "es"];
+// The interface languages are the server's list (db.Languages, sent as
+// Settings.languages), never a copy here: one list, so the pickers cannot
+// offer a language the server refuses, or miss one it accepts (TC-0220).
+// It is fixed for the life of a server process, so it is fetched once.
+let interfaceLanguages: Promise<string[]> | undefined;
+
+function loadInterfaceLanguages(): Promise<string[]> {
+  interfaceLanguages ??= api
+    .settings()
+    .then((s) => s.languages ?? [s.language])
+    .catch((e) => {
+      interfaceLanguages = undefined; // retry on the next mount
+      throw e;
+    });
+  return interfaceLanguages;
+}
+
+// useInterfaceLanguages is the server's language list, undefined until it
+// loads (or when it cannot be read: a picker then stays disabled rather
+// than guessing).
+export function useInterfaceLanguages(): string[] | undefined {
+  const [langs, setLangs] = useState<string[]>();
+  useEffect(() => {
+    let live = true;
+    loadInterfaceLanguages()
+      .then((l) => live && setLangs(l))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return langs;
+}
 
 // nativeLanguageName is a language's name in that language ("Español",
 // "English"), for a language picker: someone who cannot read the current

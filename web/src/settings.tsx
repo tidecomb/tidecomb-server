@@ -5,7 +5,7 @@
 // what the caller may see, and add/edit/delete are admin-only), and
 // Account (change password) is only for a real, non-impersonating account.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { languageName, SERVER_LANGUAGES } from "./languages";
+import { languageName } from "./languages";
 import { ActivitySection } from "./activity";
 import { FolderPickerModal } from "./folderpicker";
 import { folderNameOf } from "./foldername";
@@ -831,11 +831,13 @@ function ServerNameSetting() {
   );
 }
 
-// LanguageSetting is the server's language (db.SettingLanguage). It exists
-// ahead of translated interfaces, so English is the only choice for now;
-// today it is the default language of a new subtitle track.
+// LanguageSetting is the server's language (db.SettingLanguage): the
+// interface language for an account on Auto whose browser language is not
+// available, and the default language of a new subtitle track. Its choices
+// are the server's own list (Settings.languages).
 function LanguageSetting() {
   const [value, setValue] = useState<string>();
+  const [languages, setLanguages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -843,7 +845,11 @@ function LanguageSetting() {
     let live = true;
     api
       .settings()
-      .then((s) => live && setValue(s.language))
+      .then((s) => {
+        if (!live) return;
+        setValue(s.language);
+        setLanguages(s.languages ?? [s.language]);
+      })
       .catch((e) => live && setError(String((e as Error).message ?? e)));
     return () => {
       live = false;
@@ -877,11 +883,11 @@ function LanguageSetting() {
       </p>
       {error && <div className="error">{error}</div>}
       <select
-        value={value ?? SERVER_LANGUAGES[0]}
-        disabled={value === undefined || busy || SERVER_LANGUAGES.length < 2}
+        value={value ?? ""}
+        disabled={value === undefined || busy || languages.length < 2}
         onChange={(e) => change(e.target.value)}
       >
-        {SERVER_LANGUAGES.map((code) => (
+        {languages.map((code) => (
           <option key={code} value={code}>
             {languageName(code)}
           </option>

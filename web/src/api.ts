@@ -1442,11 +1442,15 @@ export type Settings = {
   // "newest" (every readable file, newest capture date first, the default)
   // or "blank" (a search prompt). Sent to every signed-in user.
   home_screen: HomeScreen;
-  // language is the server's language, a BCP 47 tag ("en", the only one
-  // today). It exists ahead of translated interfaces; for now it is the
-  // default wherever the dashboard needs a language of its own, such as a
-  // new subtitle track's. Sent to every signed-in user.
+  // language is the server's language, a BCP 47 tag: the interface
+  // language for an account on Auto whose browser language is not
+  // available, and the default wherever the dashboard needs a language of
+  // its own, such as a new subtitle track's. Sent to every signed-in user.
   language: string;
+  // languages is every value language (and an account's own language,
+  // besides Auto) may take: the server's list (db.Languages), the only one.
+  // Absent from a server older than the field.
+  languages?: string[];
   // Admin only: the flag's floor, the admin's stored choice ("" = following
   // the flag), and whether the server listens beyond loopback (the hint).
   password_policy_floor?: PasswordPolicy;
