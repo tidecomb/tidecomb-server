@@ -5,6 +5,7 @@
 // what the caller may see, and add/edit/delete are admin-only), and
 // Account (change password) is only for a real, non-impersonating account.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { languageName, SERVER_LANGUAGES } from "./languages";
 import { ActivitySection } from "./activity";
 import { FolderPickerModal } from "./folderpicker";
 import { folderNameOf } from "./foldername";
@@ -607,11 +608,12 @@ function ServerPage() {
       <h2>Server</h2>
       <p className="hint">
         Most of this page is local to this server and set by flags or
-        environment variables, not from here — Name and Discovery below are
-        the settings you can change.
+        environment variables, not from here — Name, Language and Discovery
+        below are the settings you can change.
       </p>
 
       <ServerNameSetting />
+      <LanguageSetting />
       <PasswordPolicySetting />
 
       <div className="setting-block">
@@ -818,6 +820,64 @@ function ServerNameSetting() {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+// LanguageSetting is the server's language (db.SettingLanguage). It exists
+// ahead of translated interfaces, so English is the only choice for now;
+// today it is the default language of a new subtitle track.
+function LanguageSetting() {
+  const [value, setValue] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    api
+      .settings()
+      .then((s) => live && setValue(s.language))
+      .catch((e) => live && setError(String((e as Error).message ?? e)));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const change = async (next: string) => {
+    const prev = value;
+    setBusy(true);
+    setError("");
+    setValue(next);
+    try {
+      const s = await api.updateSettings({ language: next });
+      setValue(s.language);
+    } catch (e) {
+      setValue(prev);
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setting-block">
+      <h3>Language</h3>
+      <p className="hint">
+        The server's language. Only English is available for now. It is also
+        the default language of a new subtitle track.
+      </p>
+      {error && <div className="error">{error}</div>}
+      <select
+        value={value ?? SERVER_LANGUAGES[0]}
+        disabled={value === undefined || busy || SERVER_LANGUAGES.length < 2}
+        onChange={(e) => change(e.target.value)}
+      >
+        {SERVER_LANGUAGES.map((code) => (
+          <option key={code} value={code}>
+            {languageName(code)}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

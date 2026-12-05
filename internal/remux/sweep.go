@@ -58,7 +58,7 @@ import (
 var TempPrefixes = []string{
 	".convert-", ".chapout-", ".tagnorm-", ".chapmeta-", ".tctag-",
 	".movconvert-", ".tccut-", ".tcencode-", ".tcsmartcut-",
-	".subout-", ".subedit-", ".subdel-", ".thumbembed-",
+	".subout-", ".subedit-", ".subdel-", ".subadd-", ".thumbembed-",
 	".tcrepair-", // internal/server/repair.go's work copy, not via Run
 }
 

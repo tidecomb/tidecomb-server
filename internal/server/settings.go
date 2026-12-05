@@ -83,6 +83,11 @@ type PublicSettings struct {
 	// "newest" (every readable file, newest capture date first) or "blank"
 	// (a search prompt). Public because every user's home reads it.
 	HomeScreen string `json:"home_screen"`
+
+	// Language is the server's language, a BCP 47 tag (db.SettingLanguage),
+	// never empty. Public because a client needs it to default anything
+	// language-bearing — today the subtitle editor's new-track language.
+	Language string `json:"language"`
 }
 
 // OperationalSettings is the admin-only part of settingsView: how this
@@ -229,6 +234,8 @@ type settingsPatch struct {
 	PasswordPolicy *string `json:"password_policy"`
 	// HomeScreen sets db.SettingHomeScreen: one of db.HomeScreens.
 	HomeScreen *string `json:"home_screen"`
+	// Language sets db.SettingLanguage: one of db.Languages.
+	Language *string `json:"language"`
 }
 
 // protection resolves the tag-write protection for this request. Every write
@@ -277,6 +284,7 @@ func (s *Server) settingsDoc(ctx context.Context, admin bool) (settingsView, err
 		PasswordPolicy:         string(policy),
 		PasswordMinLength:      policy.MinLength(),
 		HomeScreen:             s.store.HomeScreen(ctx),
+		Language:               s.store.Language(ctx),
 	}}
 	if !admin {
 		return v, nil
@@ -330,6 +338,10 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "home_screen must be one of: "+strings.Join(db.HomeScreens, ", "))
 		return
 	}
+	if patch.Language != nil && !slices.Contains(db.Languages, *patch.Language) {
+		jsonError(w, http.StatusBadRequest, "language must be one of: "+strings.Join(db.Languages, ", "))
+		return
+	}
 	var newPolicy string
 	if patch.PasswordPolicy != nil && *patch.PasswordPolicy != "" {
 		p, err := passwords.Parse(*patch.PasswordPolicy)
@@ -355,6 +367,12 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.HomeScreen != nil {
 		if err := s.store.SetHomeScreen(r.Context(), *patch.HomeScreen); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
+	if patch.Language != nil {
+		if err := s.store.SetLanguage(r.Context(), *patch.Language); err != nil {
 			s.internalError(w, err)
 			return
 		}

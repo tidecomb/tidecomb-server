@@ -1437,6 +1437,11 @@ export type Settings = {
   // "newest" (every readable file, newest capture date first, the default)
   // or "blank" (a search prompt). Sent to every signed-in user.
   home_screen: HomeScreen;
+  // language is the server's language, a BCP 47 tag ("en", the only one
+  // today). It exists ahead of translated interfaces; for now it is the
+  // default wherever the dashboard needs a language of its own, such as a
+  // new subtitle track's. Sent to every signed-in user.
+  language: string;
   // Admin only: the flag's floor, the admin's stored choice ("" = following
   // the flag), and whether the server listens beyond loopback (the hint).
   password_policy_floor?: PasswordPolicy;
@@ -2210,6 +2215,14 @@ export const api = {
   // the refreshed record, exactly like updateSubtitles, so the caller can
   // read the new subtitles list and pick the next track to show without a
   // second fetch.
+  // addSubtitleTrack starts a new subtitle track (POST
+  // /api/files/{id}/subtitles, capability subtitles.add): appended last,
+  // marked as this server's, every existing track kept. language is a
+  // two- or three-letter code ("" is stored as "und"); cues must hold at
+  // least one non-blank cue. Returns the refreshed record; the new track
+  // is the last entry of its subtitles.
+  addSubtitleTrack: (id: string, language: string, cues: { start: number; end: number; text: string }[]) =>
+    post<MediaFile>(`/api/files/${id}/subtitles`, { language: language || undefined, cues }),
   deleteSubtitleTrack: (id: string, track: number) =>
     request<MediaFile>(`/api/files/${id}/subtitles?track=${track}`, { method: "DELETE" }),
   // updateThumbnail embeds the chosen frame as the file's cover-art stream,

@@ -348,3 +348,41 @@ func TestHomeScreenSetting(t *testing.T) {
 		t.Errorf("a refused value changed the setting to %q", got)
 	}
 }
+
+// TestLanguageSetting: an unset language reads as "en", "en" round-trips,
+// and a language nothing is translated into is refused without being
+// stored, so the setting never claims more than the dashboard has.
+func TestLanguageSetting(t *testing.T) {
+	_, h, _, _ := newTestServer(t)
+
+	read := func() string {
+		t.Helper()
+		w := request(t, h, "GET", "/api/settings", "secret")
+		var v settingsView
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Language
+	}
+	patch := func(body string) int {
+		t.Helper()
+		req := httptest.NewRequest("PATCH", "/api/settings", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer secret")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	if got := read(); got != "en" {
+		t.Errorf("default language = %q, want en", got)
+	}
+	if code := patch(`{"language":"en"}`); code != http.StatusOK {
+		t.Fatalf("PATCH en = %d", code)
+	}
+	if code := patch(`{"language":"fr"}`); code != http.StatusBadRequest {
+		t.Errorf("PATCH fr = %d, want 400", code)
+	}
+	if got := read(); got != "en" {
+		t.Errorf("a refused value changed the setting to %q", got)
+	}
+}

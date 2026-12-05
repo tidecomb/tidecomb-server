@@ -708,15 +708,15 @@ export function FileDetail({
                 enabled: !!writable,
                 onSelect: nav(chaptersHref ?? `#/file/${id}/chapters`),
               },
-              ...(hasSubtitles
-                ? [
-                    {
-                      label: "Edit subtitles",
-                      enabled: byte,
-                      onSelect: nav(subtitlesHref ?? `#/file/${id}/subtitles`),
-                    },
-                  ]
-                : []),
+              // Every video, with or without a track: the editor is also
+              // where a track is started (Add track). A container that
+              // cannot carry one is explained there, not here, since this
+              // menu's one disabled-reason line is about the library.
+              {
+                label: "Edit subtitles",
+                enabled: byte,
+                onSelect: nav(subtitlesHref ?? `#/file/${id}/subtitles`),
+              },
               {
                 label: "Pick thumbnail",
                 enabled: !!writable,

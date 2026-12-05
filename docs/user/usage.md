@@ -37,6 +37,10 @@ before anyone searches or picks a library: **Newest media** (the default: every
 file you can read, newest capture date first) or **Blank** (just the search
 prompt). It applies to every user of the server.
 
+**Language.** Settings > Server sets the server's language. Only English is
+available for now; the setting is there for translations to come. Today it
+is the default language of a new subtitle track.
+
 Add / edit / remove from the CLI:
 
 ```sh
@@ -404,6 +408,16 @@ A file's page shows a pencil (**Edit metadata**) and three menus next to its tit
 
 Which items appear depends on the kind of file and on your access to its
 library. On a narrow screen the three menus share one **⋯** button.
+
+**Subtitles.** **Edit > Edit subtitles** is on every video, including one
+with no subtitles yet. In the editor, **+ Add track** starts a new track:
+pick its language (it defaults to the server's language, below), add cues,
+and **Save**. The track is written into the file on that first save, beside
+any tracks it already has. A file with several text tracks shows a **Track**
+picker above the cues. Picture-based subtitles (from a DVD or Blu-ray) are
+not listed, because they hold images rather than text. Only an MP4-family
+file (`.mp4`, `.m4v`, `.mov`) can take a new track; convert others with
+**Tools > Convert to MP4** first.
 
 ### Keyboard shortcuts
 
