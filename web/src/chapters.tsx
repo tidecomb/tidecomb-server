@@ -27,12 +27,27 @@ function toEditChapters(file: MediaFile): EditChapter[] {
     .sort((a, b) => a.start - b.start);
 }
 
+const LOCKED_TIP =
+  "Can't be removed: a video's first chapter must start at 0:00. It doesn't need a title; leave it blank or name it (e.g. Intro).";
+
+// withZeroChapter returns the list sorted, with an untitled chapter at 0:00
+// prepended when the first one starts later: MP4 cannot represent a gap
+// before the first chapter and would move that chapter to 0:00 itself.
+function withZeroChapter(list: EditChapter[]): EditChapter[] {
+  const sorted = [...list].sort((a, b) => a.start - b.start);
+  if (sorted.length === 0 || sorted[0].start < 0.001) return sorted;
+  return [{ start: 0, title: "" }, ...sorted];
+}
+
 // ChapterEditor is a full-page chapter authoring view for a video: a
 // large player + timeline, and a list of chapters that can be added
 // (press "c" at the playhead), named, reordered-by-time, and removed.
 // Save remuxes the chapters into the file (server-side) and re-syncs to
-// the re-read record, so the displayed state matches what is stored
-// (notably MP4 anchors the first chapter at 0:00).
+// the re-read record, so the displayed state matches what is stored.
+// MP4 anchors the first chapter at 0:00 (a first mark at 10s is silently
+// moved to 0 by the muxer), so the editor owns that chapter: addChapter
+// and save create an untitled 0:00 chapter when none exists, and it
+// cannot be removed while other chapters remain.
 export function ChapterEditor({
   id,
   libTypes,
@@ -126,12 +141,13 @@ export function ChapterEditor({
   };
 
   // addChapter inserts a chapter at the current playhead (kept sorted,
-  // empty title). Duplicate exact starts are ignored.
+  // empty title). Duplicate exact starts are ignored. The 0:00 chapter
+  // the container requires is added alongside the first real one.
   const addChapter = () => {
     const at = videoRef.current?.currentTime ?? currentTime;
     setChapters((prev) => {
       if (prev.some((c) => Math.abs(c.start - at) < 0.001)) return prev;
-      return [...prev, { start: at, title: "" }].sort((a, b) => a.start - b.start);
+      return withZeroChapter([...prev, { start: at, title: "" }]);
     });
   };
 
@@ -189,6 +205,7 @@ export function ChapterEditor({
   }, []);
 
   const removeChapter = (i: number) => {
+    if (i === 0 && chapters.length > 1) return; // 0:00 is required by MP4
     setChapters((prev) => prev.filter((_, idx) => idx !== i));
   };
   const setTitle = (i: number, title: string) => {
@@ -216,7 +233,7 @@ export function ChapterEditor({
     try {
       const updated = await api.updateChapters(
         id,
-        chapters.map((c) => ({ start: c.start, title: c.title || undefined }))
+        withZeroChapter(chapters).map((c) => ({ start: c.start, title: c.title || undefined }))
       );
       setFile(updated);
       // Same remux-changes-the-bytes hazard ThumbnailPicker's confirmSave
@@ -367,8 +384,8 @@ export function ChapterEditor({
         {duration > 0 && ` (${preciseTime(currentTime)})`}. <kbd>←</kbd>/<kbd>→</kbd> seek ±
         {SKIP_SECONDS}s, <kbd>,</kbd>/<kbd>.</kbd> ±{FINE_SECONDS}s,{" "}
         <kbd>shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> ±1&nbsp;min, <kbd>space</kbd> play/pause,{" "}
-        <kbd>m</kbd> mute. Marks are stored to the millisecond. Note: MP4 anchors the
-        first chapter at 0:00.
+        <kbd>m</kbd> mute. Marks are stored to the millisecond. The first chapter
+        always starts at 0:00 and is added for you.
       </div>
 
       <div className="chapters-head">Chapters ({chapters.length})</div>
@@ -387,14 +404,20 @@ export function ChapterEditor({
                 className="ch-title-input"
                 type="text"
                 value={c.title}
-                placeholder="(untitled)"
+                placeholder={i === 0 && c.start < 0.001 ? "(untitled, title optional)" : "(untitled)"}
                 onChange={(e) => setTitle(i, e.target.value)}
               />
               <button
-                className="ch-remove"
                 onClick={() => removeChapter(i)}
-                aria-label="Remove chapter"
-                title="Remove chapter"
+                className={i === 0 && chapters.length > 1 ? "ch-remove locked" : "ch-remove"}
+                aria-disabled={i === 0 && chapters.length > 1}
+                aria-label={
+                  i === 0 && chapters.length > 1 ? LOCKED_TIP : "Remove chapter"
+                }
+                // Locked rows use a CSS tooltip (data-tip): the native title
+                // waits ~3s in Chromium and cannot be shortened.
+                data-tip={i === 0 && chapters.length > 1 ? LOCKED_TIP : undefined}
+                title={i === 0 && chapters.length > 1 ? undefined : "Remove chapter"}
               >
                 ×
               </button>

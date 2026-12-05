@@ -1339,6 +1339,44 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   line-height: 1;
 }
 .chapter-edit-list .ch-remove:hover { color: #c96f6f; border-color: #c96f6f; }
+/* aria-disabled rather than disabled so the explanatory tooltip still shows. */
+.chapter-edit-list .ch-remove.locked {
+  color: color-mix(in srgb, var(--text-dim) 45%, transparent);
+  cursor: not-allowed;
+}
+.chapter-edit-list .ch-remove.locked:hover {
+  color: color-mix(in srgb, var(--text-dim) 45%, transparent);
+  border-color: var(--border);
+}
+/* Fast tooltip: native title takes ~3s. Opens leftwards from the button. */
+.chapter-edit-list .ch-remove[data-tip] { position: relative; }
+.chapter-edit-list .ch-remove[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border, currentColor);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 20;
+}
+.chapter-edit-list .ch-remove[data-tip]:hover::after,
+.chapter-edit-list .ch-remove[data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.1s 0.4s, visibility 0s 0.4s;
+}
 
 /* Subtitle editor (enhance-subtitles item, stage 4). Reuses .chapter-editor
    for the page shell, same as the video cutter — but this is the one full-
