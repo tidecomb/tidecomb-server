@@ -66,6 +66,36 @@ func TestEventSinkBatches(t *testing.T) {
 	}
 }
 
+// TestEventSinkWritesWhatArrivesAfterCancel is the order Server.Close uses: it
+// cancels the server's context, then waits for the scheduler (a job failing on
+// the way down reports from there), then closes the sink. Cancelling must not
+// stop the sink from writing what it holds or what arrives afterwards; only
+// Close does. A sink that wrote under the cancelled context dropped both rows
+// and logged "recording events ... context canceled" on every shutdown.
+func TestEventSinkWritesWhatArrivesAfterCancel(t *testing.T) {
+	store := sinkFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	sink := newEventSink(ctx, store)
+	r := telemetry.NewReporter(sink)
+	report := func() {
+		r.Report(context.Background(), telemetry.Signal{
+			Event: telemetry.EventWriteFailed, Library: "clips",
+			Path: "a.mp4", Err: errors.New("nope"),
+		})
+	}
+
+	report() // waiting for its batch when the server is told to stop
+	cancel()
+	time.Sleep(50 * time.Millisecond) // let a sink that gives up on cancel do so
+	report()                          // reported during shutdown
+	if err := sink.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := eventsFor(t, store, "clips"); len(got) != 2 {
+		t.Errorf("recorded %d events, want 2: a shutdown must not lose the events still queued", len(got))
+	}
+}
+
 // TestEventSinkHonoursDiagnosticsOff: "off" means no history, and it must not
 // take the rest of the batch down with it.
 func TestEventSinkHonoursDiagnosticsOff(t *testing.T) {
