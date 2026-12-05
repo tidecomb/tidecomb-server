@@ -2800,6 +2800,19 @@ export function preciseTime(seconds: number): string {
   return `${chapterTime(Math.floor(ms / 1000))}.${String(ms % 1000).padStart(3, "0")}`;
 }
 
+// parseClock reads a typed time, the inverse of preciseTime: "ss[.mmm]",
+// "m:ss[.mmm]" or "h:mm:ss[.mmm]" (the editors' Go to field). Fields after
+// the first must be under 60; anything else, including a negative or empty
+// value, is null. Callers clamp the result to the file's duration.
+export function parseClock(raw: string): number | null {
+  const m = /^(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)$/.exec(raw.trim());
+  if (!m) return null;
+  const [, h, min, sec] = m;
+  const s = Number(sec);
+  if (min !== undefined && (s >= 60 || (h !== undefined && Number(min) >= 60))) return null;
+  return Number(h ?? 0) * 3600 + Number(min ?? 0) * 60 + s;
+}
+
 // formatElapsed renders a unix-seconds timestamp as "5 minutes ago" — the
 // Job Queue page's "started 5 minutes ago" reading. Every other timestamp
 // in the dashboard is the absolute new Date(unix * 1000).toLocaleString()
