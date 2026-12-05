@@ -92,6 +92,13 @@ export function SubtitleEditor({
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [paused, setPaused] = useState(true);
+  // Bumped on every successful save: the remux rewrites the file under the
+  // same id and URL, so the <video> is remounted with a versioned src (a
+  // fresh element, and a URL the media cache holds no stale ranges of).
+  // A bare .load() left the player unable to seek and, by firing a
+  // timeupdate at 0 before metadata reloaded, overwrote the recovery
+  // target so the playhead went back to the start.
+  const [streamRev, setStreamRev] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const vol = useVolume(videoRef);
   const recovery = useVideoRecovery();
@@ -188,6 +195,7 @@ export function SubtitleEditor({
   const seekTo = (t: number) => {
     const v = videoRef.current;
     if (!v) return;
+    clearCueStop();
     recovery.seek(v, t);
     setCurrentTime(Math.max(0, t));
   };
@@ -202,6 +210,7 @@ export function SubtitleEditor({
   // and the scrub bar below.
   const wasPlayingRef = useRef(false);
   const handleScrubStart = () => {
+    clearCueStop();
     const v = videoRef.current;
     wasPlayingRef.current = !!v && !v.paused;
     v?.pause();
@@ -215,8 +224,46 @@ export function SubtitleEditor({
     wasPlayingRef.current = false;
   };
 
+  // Cue preview: a row's ▶ plays only that cue's span, then pauses at its
+  // end. cueStopRef is the end time being watched (null = not previewing);
+  // a rAF loop watches it because timeupdate fires only ~4x a second, which
+  // would overshoot a short cue by a quarter of a second. Anything the
+  // viewer does themselves (transport play, a seek, a scrub, a pause)
+  // drops the stop, so the main player's play resumes normal playback from
+  // where the preview ended.
+  const cueStopRef = useRef<number | null>(null);
+  const cueRafRef = useRef(0);
+  const clearCueStop = () => {
+    cueStopRef.current = null;
+    cancelAnimationFrame(cueRafRef.current);
+  };
+  useEffect(() => () => cancelAnimationFrame(cueRafRef.current), []);
+  const playCue = (i: number) => {
+    const v = videoRef.current;
+    const c = cues[i];
+    if (!v || !c) return;
+    clearCueStop();
+    seekTo(c.start);
+    setSelectedCueIndex(i);
+    cueStopRef.current = c.end;
+    void v.play().catch(clearCueStop);
+    const tick = () => {
+      const el = videoRef.current;
+      const stop = cueStopRef.current;
+      if (!el || stop === null) return;
+      if (el.currentTime >= stop) {
+        cueStopRef.current = null;
+        el.pause();
+        return;
+      }
+      cueRafRef.current = requestAnimationFrame(tick);
+    };
+    cueRafRef.current = requestAnimationFrame(tick);
+  };
+
   const togglePlay = () => {
     const v = videoRef.current;
+    clearCueStop();
     if (v) v.paused ? void v.play() : v.pause();
   };
 
@@ -399,11 +446,12 @@ export function SubtitleEditor({
         replaceForeign: isForeign || undefined,
       });
       setFile(updated);
-      // The save just remuxed the file — new bytes, unchanged URL — so
-      // <video> never learns the file underneath it moved. .load() forces
-      // a real reload; recovery's own recoverOnLoadedMetadata restores
-      // the playhead once ready. Same trap chapters.tsx documents.
-      videoRef.current?.load();
+      // The save just remuxed the file (new bytes): remount the <video>
+      // (see streamRev). recovery's recoverOnLoadedMetadata restores the
+      // playhead once the new element's metadata is ready. Same trap
+      // chapters.tsx documents.
+      clearCueStop();
+      setStreamRev((n) => n + 1);
       setDuration(updated.duration ?? duration);
       // A save that replaces one track among several does not preserve
       // that track's position — subwrite always appends the written
@@ -570,6 +618,7 @@ export function SubtitleEditor({
               <div className="editor-split-left">
                 <div className="editor-video-pane">
                   <video
+                    key={streamRev}
                     ref={videoRef}
                     className="chapter-video"
                     // No inline sizing here — .editor-video-pane's own
@@ -580,13 +629,16 @@ export function SubtitleEditor({
                     // stretching to fill a taller pane and leaving
                     // object-fit:contain to pad the difference with black
                     // bars between the video and the waveform below it.
-                    src={api.streamURL(file.id)}
+                    src={api.streamURL(file.id) + (streamRev ? `?v=${streamRev}` : "")}
                     poster={api.thumbURL(file.id, file.size)}
                     preload="metadata"
                     disablePictureInPicture
                     onClick={togglePlay}
                     onPlay={() => setPaused(false)}
-                    onPause={() => setPaused(true)}
+                    onPause={() => {
+                      setPaused(true);
+                      clearCueStop();
+                    }}
                     onTimeUpdate={(e) => {
                       setCurrentTime(e.currentTarget.currentTime);
                       recovery.noteTime(e.currentTarget.currentTime);
@@ -650,7 +702,7 @@ export function SubtitleEditor({
                       chapter editor; only the mouse gesture is spelled out. */}
                   <div className="chapter-edit-hint">
                     Click a cue to select it, then drag its handles on the bar above
-                    to retime it.
+                    to retime it. The ▶ on a cue plays just that cue.
                     <button
                       className="icon-btn chapter-hint-keys"
                       aria-label="Keyboard shortcuts"
@@ -793,6 +845,17 @@ export function SubtitleEditor({
                                   {x.chars} ch
                                 </span>
                               )}
+                              <button
+                                className="subtitle-cue-play"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  playCue(i);
+                                }}
+                                aria-label="Play this cue"
+                                title="Play just this cue, then pause"
+                              >
+                                ▶
+                              </button>
                             </div>
                             {selected && (
                               <div className="subtitle-row-actions">

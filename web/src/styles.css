@@ -1585,7 +1585,26 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   gap: 2px;
   white-space: nowrap;
 }
-.subtitle-row-meta { color: var(--text-dim); font-size: 12px; padding-left: 4px; }
+.subtitle-row-meta {
+  display: flex;
+  align-items: center;
+  color: var(--text-dim);
+  font-size: 12px;
+  padding-left: 4px;
+}
+/* Plays only this cue's span; sits at the right end of the meta line, in
+   the corner under the end time. */
+.subtitle-cue-play {
+  margin-left: auto;
+  padding: 0 6px;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.subtitle-cue-play:hover { color: var(--accent); }
 .subtitle-row-meta .warn { color: var(--chart-warn); }
 .subtitle-row-actions { display: flex; gap: 4px; margin-top: 2px; }
 .subtitle-row-actions .raw-btn { padding: 1px 6px; font-size: 12px; }
