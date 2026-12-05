@@ -1353,13 +1353,16 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   color: color-mix(in srgb, var(--text-dim) 45%, transparent);
   border-color: var(--border);
 }
-/* Fast tooltip: native title takes ~3s. Opens leftwards from the button. */
+/* Fast tooltip: native title takes ~3s. Opens leftwards from the button,
+   and downwards: only the first row's × is ever locked, and the list is
+   its pane's scroll container (overflow-y: auto), which clips anything
+   drawn above its top edge, so a tooltip opening upwards was invisible. */
 .chapter-edit-list .ch-remove[data-tip] { position: relative; }
 .chapter-edit-list .ch-remove[data-tip]::after {
   content: attr(data-tip);
   position: absolute;
   right: 0;
-  bottom: calc(100% + 6px);
+  top: calc(100% + 6px);
   width: max-content;
   max-width: 260px;
   padding: 6px 8px;
@@ -1392,7 +1395,8 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    column (the cutter, the thumbnail picker) but is exactly what boxed the
    two-pane editors in on a wide screen, real-use feedback found — they
    are meant to use the full window width, not a fixed reading measure, so
-   they opt out (.editor-wide on the chapter editor). Same specificity as .chapter-editor's rule (one class each);
+   they opt out (.editor-wide on the chapter editor). Same specificity as
+   .chapter-editor's rule (one class each);
    winning on source order, since this rule comes later in the file, is
    the deliberate mechanism, not an accident to "fix" later. */
 .subtitle-editor, .editor-wide { max-width: none; }
