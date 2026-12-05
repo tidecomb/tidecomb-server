@@ -675,7 +675,7 @@ export function SubtitleEditor({
                     autoLoad
                     // Edge retiming wants more magnification than the
                     // waveform's own detail can back on a long file.
-                    maxZoom={256}
+                    maxZoom={1024}
                     fit={cueFit}
                     onSeek={seekTo}
                     onScrubStart={handleScrubStart}

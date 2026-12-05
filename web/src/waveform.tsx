@@ -53,6 +53,10 @@ const WAVEFORM_BUCKETS = 20000;
 // columns and the picture is blocks, not a waveform.
 const ZOOM_CAP = 32;
 
+// FIT_MIN_PX is the least distance, in pixels, a fitted span's two edges
+// are given (see the fit prop).
+const FIT_MIN_PX = 160;
+
 const zoomOutIcon = (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
     <g fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -318,12 +322,17 @@ export function Timeline({
     ctx.fillRect(Math.min(size.w - 2, Math.max(0, playedX - 1)), 0, 2, size.h);
   });
 
-  // Fit: the span takes about a third of the window, so both of its edges
-  // stay in view as the playhead (the window's centre) moves across it.
+  // Fit: the span takes a third of the lane, and never fewer than
+  // FIT_MIN_PX pixels, so its two edges are far enough apart to see and
+  // grab, and both stay in view as the playhead (the window's centre)
+  // crosses it. A lane too narrow for a third gets the pixel floor; the
+  // zoom ceiling still wins for a cue too short to reach it.
   const fitSeq = fit?.seq;
   useEffect(() => {
-    if (!fit || duration <= 0 || maxZoomLog <= 0) return;
-    const want = duration / Math.max(0.5, (fit.end - fit.start) * 3);
+    if (!fit || duration <= 0 || size.w <= 0 || maxZoomLog <= 0) return;
+    const spanPx = Math.min(size.w, Math.max(FIT_MIN_PX, size.w / 3));
+    const windowSpan = Math.max(0.5, fit.end - fit.start) * (size.w / spanPx);
+    const want = duration / windowSpan;
     setZoomLog(Math.min(maxZoomLog, Math.max(0, Math.log2(want))));
     // Only a new request re-fits, not every render or a later resize.
     // eslint-disable-next-line react-hooks/exhaustive-deps
