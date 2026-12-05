@@ -64,6 +64,8 @@ itself judging correctly.
    bottle names the source URL and checksum). czkawka's version and source digest also appear in the `Dockerfile`.
    After a kid3 change, take TagLib's, utfcpp's and Qt's versions again from kid3's `build.sh` and the app.
 3. `task macos:dmg` (which runs the compatibility suite), `task macos:test:gates`, then the functional tests below on a signed build.
+   `task macos:test:isolated` runs that feature test with `/opt/homebrew` and `/usr/local` unreadable to the server and its helpers
+   (`sandbox-exec`), so a library or plugin loaded only from this Mac's Homebrew fails here and not on a user's Mac; it leaves transcription out.
    The compatibility suite is the regression test for a moved ffmpeg, x264 or x265 pin (`task compat:images` compares against the container images).
 
 ## Release

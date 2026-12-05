@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the features that bundled helpers make possible, against a built app.
 
-    functional_test.py <app> [--skip-model] [--keep]
+    functional_test.py <app> [--skip-model] [--skip-transcription] [--hide-homebrew] [--keep]
 
 Starts the app's own server binary with the app's Helpers first on PATH (and
 Homebrew absent), on a throwaway data directory and database, over media it
@@ -12,6 +12,14 @@ writes on MP4, MKV and M4A, transcription (including downloading the model, 148
 MB, unless --skip-model), similar-media detection, an HEVC encode and an HEVC
 smart cut. --keep leaves the generated media and the server's log for inspection. Not covered, and reported as NOT RUN: RAW (no RAW file can be
 generated here).
+
+--hide-homebrew runs the server (and so every helper it starts) inside a sandbox
+that denies reading, mapping or executing anything under /opt/homebrew and
+/usr/local, so a library or plugin that is found there on this Mac, and would be
+missing on another, fails here. A run without it passes on a Mac that has
+Homebrew whatever the bundle depends on. --skip-transcription leaves out the
+transcription step (it is reported as NOT RUN); `task macos:test:isolated` uses
+both flags.
 
 Run it on the SIGNED app: a hardened runtime can refuse what an unsigned build
 allows. The wrapper (menu bar) is not started: it uses the user's own data.
@@ -83,8 +91,10 @@ def probe(env, path, entries, stream=None):
 
 
 def main(argv):
-    skip_model, keep = "--skip-model" in argv, "--keep" in argv
-    argv = [a for a in argv if a not in ("--skip-model", "--keep")]
+    flags = ("--skip-model", "--skip-transcription", "--hide-homebrew", "--keep")
+    skip_model, skip_transcription = "--skip-model" in argv, "--skip-transcription" in argv
+    hide, keep = "--hide-homebrew" in argv, "--keep" in argv
+    argv = [a for a in argv if a not in flags]
     if len(argv) != 1:
         sys.exit(__doc__)
     app = pathlib.Path(argv[0]).resolve() / "Contents"
@@ -98,7 +108,9 @@ def main(argv):
     env = {"PATH": f"{helpers}:/usr/bin:/bin", "HOME": str(root / "home")}
     api, process = Api(), None
     try:
-        process = start(server, env, root)
+        if hide:
+            check_sandbox()
+        process = start(server, env, root, hide)
         generate(env, root)
         scan(api, root)
         ids = lookup(api)
@@ -107,7 +119,9 @@ def main(argv):
         tags(api, env, ids, root)
         similar(api, ids)
         encode_and_cut(api, env, ids, root)
-        if skip_model:
+        if skip_transcription:
+            not_run("transcription", "--skip-transcription")
+        elif skip_model:
             not_run("transcription", "--skip-model")
         else:
             transcription(api, env, ids, root)
@@ -134,12 +148,33 @@ def main(argv):
     sys.exit(1 if failed else 0)
 
 
-def start(server, env, root):
+# Reads, maps (a library loaded by dyld or dlopen) and executes under these two
+# prefixes are refused. /usr/local is empty on a clean Mac; /opt/homebrew is absent.
+HIDE_HOMEBREW = ('(version 1)(allow default)'
+                 '(deny file-read* file-map-executable process-exec* '
+                 '(subpath "/opt/homebrew") (subpath "/usr/local"))')
+
+
+def check_sandbox():
+    """The sandbox must really hide Homebrew: one that silently does nothing would
+    make every pass below meaningless."""
+    probe = pathlib.Path("/opt/homebrew")
+    if not probe.exists():
+        record("the sandbox hides Homebrew", True, "this Mac has no /opt/homebrew")
+        return
+    done = subprocess.run(["sandbox-exec", "-p", HIDE_HOMEBREW, "/bin/ls", str(probe)],
+                          capture_output=True, text=True)
+    record("the sandbox hides Homebrew", done.returncode != 0 and "not permitted" in done.stderr,
+           (done.stdout + done.stderr)[:200])
+
+
+def start(server, env, root, hide=False):
     log = open(root / "server.out", "w")
-    process = subprocess.Popen(
-        [str(server), "serve", "--addr", f"127.0.0.1:{PORT}", "--data-dir", str(root / "data"),
-         "--db-path", str(root / "data" / "test.db"), "--no-maintenance", "--announce=false"],
-        env=env, stdout=log, stderr=subprocess.STDOUT)
+    command = [str(server), "serve", "--addr", f"127.0.0.1:{PORT}", "--data-dir", str(root / "data"),
+               "--db-path", str(root / "data" / "test.db"), "--no-maintenance", "--announce=false"]
+    if hide:
+        command = ["sandbox-exec", "-p", HIDE_HOMEBREW, *command]
+    process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
     for _ in range(40):
         try:
             urllib.request.urlopen(BASE + "/version", timeout=2)

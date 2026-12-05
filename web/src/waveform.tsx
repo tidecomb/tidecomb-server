@@ -53,6 +53,10 @@ const WAVEFORM_BUCKETS = 20000;
 // columns and the picture is blocks, not a waveform.
 const ZOOM_CAP = 32;
 
+// FIT_MIN_PX is the least distance, in pixels, a fitted span's two edges
+// are given (see the fit prop).
+const FIT_MIN_PX = 160;
+
 const zoomOutIcon = (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
     <g fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -96,6 +100,9 @@ export function Timeline({
   onScrubEnd,
   laneClassName,
   scrub,
+  autoLoad = false,
+  maxZoom,
+  fit,
 }: {
   id: string;
   duration: number;
@@ -113,6 +120,20 @@ export function Timeline({
   // CSS (the cutter's .cutter-waveform-lane, the editor's own taller
   // lane) rather than this component hardcoding either.
   laneClassName?: string;
+  // Fetch the waveform on mount instead of waiting for the "Click to load"
+  // strip. Off by default: a render decodes the whole file's audio, which
+  // the cutter and chapter editor leave to an explicit click. The subtitle
+  // editor opts in because timing a cue by ear is its job.
+  autoLoad?: boolean;
+  // A higher magnification ceiling than ZOOM_CAP, with the peaks-per-column
+  // limit lifted: past that the waveform turns to blocks, but the bar under
+  // it keeps its precision, which is what retiming an edge needs on a long
+  // file. Default: the waveform-bound ZOOM_CAP, as every other caller.
+  maxZoom?: number;
+  // Zoom so this span fills a good part of the window, whenever `seq`
+  // changes (a counter, so asking for the same span again re-fits after the
+  // viewer has zoomed elsewhere). Nothing else moves the zoom.
+  fit?: { start: number; end: number; seq: number };
   // What the ScrubBar beneath the lane shows besides the playhead — the
   // cutter's keyframe ticks and kept range, the subtitle editor's cue
   // handles. Passed straight through; the time, seek/scrub handlers and
@@ -130,7 +151,7 @@ export function Timeline({
   // to another file is unloaded again without a reset effect (which would
   // run after the fetch effect had already seen the stale `true`).
   const [requestedId, setRequestedId] = useState<string | null>(null);
-  const requested = requestedId === id;
+  const requested = autoLoad || requestedId === id;
 
   // Zoom is kept as log2 so the slider is linear in "doublings" and the
   // buttons step by exactly ×2 / ÷2. Not persisted: every open starts at
@@ -141,9 +162,16 @@ export function Timeline({
   // Full zoom is one bucket per column: past that there is no more detail
   // in the data to show. Unknown (1×, control disabled) until the peaks
   // and the lane's width are both known.
-  const bucketCount = status.state === "ready" ? status.peaks.length : 0;
+  // While the render is still running (or never arrives) the lane is a flat
+  // line, but zoom still has work to do: the scrub bar zooms with it, and
+  // retiming a handle needs that window. So until the peaks land, size the
+  // range from the count that was asked for; it settles to the real count
+  // (which is "up to" that many) when they do.
+  const bucketCount = status.state === "ready" ? status.peaks.length : requested ? WAVEFORM_BUCKETS : 0;
   const maxZoomLog =
-    size.w > 0 && bucketCount > 0 ? Math.log2(Math.min(ZOOM_CAP, Math.max(1, bucketCount / size.w))) : 0;
+    size.w > 0 && bucketCount > 0
+      ? Math.log2(maxZoom ?? Math.min(ZOOM_CAP, Math.max(1, bucketCount / size.w)))
+      : 0;
   const zl = Math.min(zoomLog, maxZoomLog);
   const zoom = 2 ** zl;
   const zoomed = zl > 0;
@@ -293,6 +321,22 @@ export function Timeline({
     ctx.fillStyle = playhead;
     ctx.fillRect(Math.min(size.w - 2, Math.max(0, playedX - 1)), 0, 2, size.h);
   });
+
+  // Fit: the span takes a third of the lane, and never fewer than
+  // FIT_MIN_PX pixels, so its two edges are far enough apart to see and
+  // grab, and both stay in view as the playhead (the window's centre)
+  // crosses it. A lane too narrow for a third gets the pixel floor; the
+  // zoom ceiling still wins for a cue too short to reach it.
+  const fitSeq = fit?.seq;
+  useEffect(() => {
+    if (!fit || duration <= 0 || size.w <= 0 || maxZoomLog <= 0) return;
+    const spanPx = Math.min(size.w, Math.max(FIT_MIN_PX, size.w / 3));
+    const windowSpan = Math.max(0.5, fit.end - fit.start) * (size.w / spanPx);
+    const want = duration / windowSpan;
+    setZoomLog(Math.min(maxZoomLog, Math.max(0, Math.log2(want))));
+    // Only a new request re-fits, not every render or a later resize.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitSeq]);
 
   const zoomTo = (v: number) => setZoomLog(Math.min(maxZoomLog, Math.max(0, v)));
 

@@ -152,6 +152,13 @@ def version_cases():
         refuses(f"refuses the version '{bad}'", lambda: release.check_version(bad), "VERSION must be")
 
 
+def notes_cases():
+    notes = release.release_notes("1.2.3")
+    report("the notes name the image by this release's version",
+           f"{release.IMAGE}:1.2.3\n" in notes and f"{release.IMAGE}:1.2.3-source" in notes, notes)
+    report("the notes never point at `latest`", "latest" not in notes, notes)
+
+
 class Repo:
     """What git and gh would answer. Any command that changes GitHub is a fault."""
 
@@ -231,8 +238,8 @@ def publish_cases(work):
                "--draft" in command and command[command.index("--target") + 1] == "a" * 40, str(command))
 
         notes = (out / "release-notes.md").read_text()
-        report("  its notes name both files, and the image to pull and its package page",
-               dmg in notes and archive in notes and f"docker pull {release.IMAGE}:latest\n" in notes
+        report("  its notes name both files, the image to pull at this version and its package page",
+               dmg in notes and archive in notes and f"docker pull {release.IMAGE}:9.9.9\n" in notes
                and release.PACKAGE_PAGE in notes, notes)
 
         case("with no record", "no record", record=None)
@@ -320,6 +327,8 @@ def main(argv):
     wait_cases()
     print("== versions")
     version_cases()
+    print("== release notes")
+    notes_cases()
     with tempfile.TemporaryDirectory() as work:
         publish_cases(pathlib.Path(work))
     with tempfile.TemporaryDirectory(dir=app.parent) as work:

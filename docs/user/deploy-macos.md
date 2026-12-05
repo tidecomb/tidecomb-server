@@ -171,12 +171,13 @@ symptom.
 
 ## Distribution
 
-**No macOS download is published yet.** An app you build yourself is ad-hoc
-signed: it runs on the Mac that built it, and Gatekeeper blocks it on other
-Macs.
+Each [GitHub release](https://github.com/tidecomb/tidecomb-server/releases/latest)
+carries the DMG, signed with a Developer ID certificate and notarized by Apple,
+so it opens with the ordinary "downloaded from the Internet" prompt and needs no
+change to Gatekeeper. An app you build yourself is ad-hoc signed: it runs on the
+Mac that built it, and Gatekeeper blocks it on other Macs.
 
-A published build is signed with a Developer ID certificate and notarized by
-Apple. It is made in two steps, neither of which can do the other's job:
+A published build is made in two steps, neither of which can do the other's job:
 `task release:macos:build` builds, checks, signs and (when asked) notarizes, and
 publishes nothing; `task release:macos:publish` uploads that same file to a
 draft GitHub release. See

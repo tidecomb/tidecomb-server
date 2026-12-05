@@ -164,6 +164,16 @@ tasks:
     cmds:
       - python3 -I packaging/macos/test_release.py 'dist/macos/Tidecomb Server.app'
 
+  macos:test:isolated:
+    desc: >-
+      Run the feature test on the built app with Homebrew unreadable to it, so a library or plugin
+      found only on this Mac fails here (transcription is left out; a minute or two)
+    platforms: [darwin]
+    cmds:
+      - >-
+        python3 -I packaging/macos/functional_test.py
+        '{{.APP | default "dist/macos/Tidecomb Server.app"}}' --hide-homebrew --skip-transcription
+
   macos:test:gates:
     desc: Show every packaging check failing on a broken copy of the built app (about 5 minutes)
     platforms: [darwin]
