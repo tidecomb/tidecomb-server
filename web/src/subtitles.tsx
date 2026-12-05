@@ -666,6 +666,9 @@ export function SubtitleEditor({
                     duration={duration}
                     currentTime={currentTime}
                     laneClassName="subtitle-waveform"
+                    // Timing a cue by ear is this editor's job, so the
+                    // waveform loads on open; zoom works while it renders.
+                    autoLoad
                     onSeek={seekTo}
                     onScrubStart={handleScrubStart}
                     onScrub={handleScrub}

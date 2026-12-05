@@ -96,6 +96,7 @@ export function Timeline({
   onScrubEnd,
   laneClassName,
   scrub,
+  autoLoad = false,
 }: {
   id: string;
   duration: number;
@@ -113,6 +114,11 @@ export function Timeline({
   // CSS (the cutter's .cutter-waveform-lane, the editor's own taller
   // lane) rather than this component hardcoding either.
   laneClassName?: string;
+  // Fetch the waveform on mount instead of waiting for the "Click to load"
+  // strip. Off by default: a render decodes the whole file's audio, which
+  // the cutter and chapter editor leave to an explicit click. The subtitle
+  // editor opts in because timing a cue by ear is its job.
+  autoLoad?: boolean;
   // What the ScrubBar beneath the lane shows besides the playhead — the
   // cutter's keyframe ticks and kept range, the subtitle editor's cue
   // handles. Passed straight through; the time, seek/scrub handlers and
@@ -130,7 +136,7 @@ export function Timeline({
   // to another file is unloaded again without a reset effect (which would
   // run after the fetch effect had already seen the stale `true`).
   const [requestedId, setRequestedId] = useState<string | null>(null);
-  const requested = requestedId === id;
+  const requested = autoLoad || requestedId === id;
 
   // Zoom is kept as log2 so the slider is linear in "doublings" and the
   // buttons step by exactly ×2 / ÷2. Not persisted: every open starts at
@@ -141,7 +147,12 @@ export function Timeline({
   // Full zoom is one bucket per column: past that there is no more detail
   // in the data to show. Unknown (1×, control disabled) until the peaks
   // and the lane's width are both known.
-  const bucketCount = status.state === "ready" ? status.peaks.length : 0;
+  // While the render is still running (or never arrives) the lane is a flat
+  // line, but zoom still has work to do: the scrub bar zooms with it, and
+  // retiming a handle needs that window. So until the peaks land, size the
+  // range from the count that was asked for; it settles to the real count
+  // (which is "up to" that many) when they do.
+  const bucketCount = status.state === "ready" ? status.peaks.length : requested ? WAVEFORM_BUCKETS : 0;
   const maxZoomLog =
     size.w > 0 && bucketCount > 0 ? Math.log2(Math.min(ZOOM_CAP, Math.max(1, bucketCount / size.w))) : 0;
   const zl = Math.min(zoomLog, maxZoomLog);
