@@ -3,7 +3,8 @@ import { api, chapterTime, MediaFile, preciseTime, SessionInfo, SubtitleTrack } 
 import { useVideoRecovery } from "./playback";
 import { defaultSubtitleTrack, subtitleLabel, useVolume, VolumeControl } from "./player";
 import { Timeline } from "./waveform";
-import { fileKind, Modal } from "./components";
+import { EditorTitlebar, fileKind, Modal } from "./components";
+import { usePaneWidth } from "./panewidth";
 import {
   cueIssues,
   EditCue,
@@ -27,22 +28,9 @@ const FINE_SECONDS = 1;
 const DEFAULT_CUE_LEN = 2;
 
 // The cue pane's width is the viewer's to set (a drag handle between the
-// columns), remembered per browser. Cue text is what this editor is for,
-// so the default is wider than the 640px it was fixed at; the clamps keep
-// both columns usable.
-const PANE_W_KEY = "tc-subs-pane-w";
-const PANE_W_DEFAULT = 760;
-const PANE_W_MIN = 420;
-const LEFT_MIN = 360;
-
-function loadPaneW(): number {
-  try {
-    const n = Number(localStorage.getItem(PANE_W_KEY));
-    return n >= PANE_W_MIN ? n : PANE_W_DEFAULT;
-  } catch {
-    return PANE_W_DEFAULT;
-  }
-}
+// columns, usePaneWidth), remembered per browser. Cue text is what this
+// editor is for, so the default is wider than the 640px it was fixed at.
+const PANE = { storageKey: "tc-subs-pane-w", defaultW: 760, minW: 420 };
 
 // The once-per-session gate on opening a foreign track (a subtitle track
 // this server did not write — a user's own data). sessionStorage, not
@@ -131,40 +119,9 @@ export function SubtitleEditor({
   const [confirmDeleteTrack, setConfirmDeleteTrack] = useState(false);
   const [deletingTrack, setDeletingTrack] = useState(false);
 
-  // Cue pane width. A drag writes the CSS variable straight onto the body
-  // (no React render of every row per pointer move) and commits to state
-  // — which re-measures the growing textareas — only on release.
-  const [paneW, setPaneW] = useState(loadPaneW);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const dragW = useRef<number | null>(null);
-  const clampPaneW = (w: number) => {
-    const total = bodyRef.current?.getBoundingClientRect().width ?? Infinity;
-    return Math.round(Math.max(PANE_W_MIN, Math.min(w, total - LEFT_MIN)));
-  };
-  const commitPaneW = (w: number) => {
-    setPaneW(w);
-    try {
-      localStorage.setItem(PANE_W_KEY, String(w));
-    } catch {
-      // Private window or blocked storage: the width just isn't remembered.
-    }
-  };
-  const onDividerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragW.current = paneW;
-  };
-  const onDividerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const body = bodyRef.current;
-    if (dragW.current === null || !body) return;
-    const w = clampPaneW(body.getBoundingClientRect().right - e.clientX);
-    dragW.current = w;
-    body.style.setProperty("--subs-pane-w", `${w}px`);
-  };
-  const onDividerUp = () => {
-    if (dragW.current !== null) commitPaneW(dragW.current);
-    dragW.current = null;
-  };
+  // Cue pane width (panewidth.ts). paneW is the committed width, which
+  // re-measures the growing textareas; a drag only moves the CSS variable.
+  const { paneW, bodyRef, bodyStyle, dividerProps } = usePaneWidth(PANE);
 
   useEffect(() => {
     let live = true;
@@ -506,24 +463,16 @@ export function SubtitleEditor({
 
   return (
     <div className="chapter-editor subtitle-editor">
-      {/* Pinned like the detail page's header (.detail-sticky) so Back
-          and Save stay reachable when scrolled down. */}
-      <div className="detail-sticky">
-        <a className="back" href={backHref} onClick={onBack}>
-          ← Back to details
-        </a>
-        <div className="detail-head">
-          <h2>Edit Subtitles — {file.title ?? file.path.split("/").pop()}</h2>
-          <button
-            className="raw-btn primary"
-            onClick={save}
-            disabled={saving || !dirty || !canEdit || !writable || needsForeignConfirm}
-            title={disabledReason}
-          >
-            {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
-          </button>
-        </div>
-      </div>
+      <EditorTitlebar backHref={backHref} onBack={onBack} name={file.title ?? file.path.split("/").pop() ?? ""}>
+        <button
+          className="raw-btn primary"
+          onClick={save}
+          disabled={saving || !dirty || !canEdit || !writable || needsForeignConfirm}
+          title={disabledReason}
+        >
+          {saving ? "Saving…" : !dirty ? "Saved" : "Save"}
+        </button>
+      </EditorTitlebar>
       {error && <div className="empty">{error}</div>}
       {!isVideo && <div className="empty">Subtitles can only be edited for video files.</div>}
       {!mounted && (
@@ -594,16 +543,16 @@ export function SubtitleEditor({
         subs.length > 0 && (
           <>
             <div
-              className="subtitle-body"
+              className="editor-split"
               ref={bodyRef}
-              style={{ "--subs-pane-w": `${paneW}px` } as React.CSSProperties}
+              style={bodyStyle}
             >
-              <div className="subtitle-left">
-                <div className="subtitle-video-pane">
+              <div className="editor-split-left">
+                <div className="editor-video-pane">
                   <video
                     ref={videoRef}
                     className="chapter-video"
-                    // No inline sizing here — .subtitle-video-pane's own
+                    // No inline sizing here — .editor-video-pane's own
                     // CSS (width:100%, height:auto, max-height:70vh) lets
                     // the element size itself from its own intrinsic
                     // aspect ratio at the column's width, so the box
@@ -698,20 +647,11 @@ export function SubtitleEditor({
                 </div>
               </div>
               <div
-                className="subtitle-divider"
-                role="separator"
-                aria-orientation="vertical"
+                className="editor-split-divider"
                 title="Drag to resize the cue pane (double-click to reset)"
-                onPointerDown={onDividerDown}
-                onPointerMove={onDividerMove}
-                onPointerUp={onDividerUp}
-                onPointerCancel={onDividerUp}
-                onDoubleClick={() => {
-                  bodyRef.current?.style.removeProperty("--subs-pane-w");
-                  commitPaneW(clampPaneW(PANE_W_DEFAULT));
-                }}
+                {...dividerProps}
               />
-              <div className="subtitle-right">
+              <div className="editor-split-right">
                 <div className="subtitle-track-row">
                   {subs.length > 1 ? (
                     <label className="subtitle-track-picker">

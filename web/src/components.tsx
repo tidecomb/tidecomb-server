@@ -2929,3 +2929,32 @@ export function FileTable({
     </>
   );
 }
+
+// EditorTitlebar is a full-page editor's one-row header: Back, the file's
+// name (one line, ellipsis, the full name as its tooltip), and the editor's
+// own actions (Save) at the right. Pinned like the media view's header
+// (.detail-sticky + .detail-titlebar) so Back and Save stay reachable when
+// scrolled down. Shared by the chapter and subtitle editors.
+export function EditorTitlebar({
+  backHref,
+  onBack,
+  name,
+  children,
+}: {
+  backHref: string;
+  onBack: () => void;
+  name: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="detail-sticky editor-titlebar-sticky">
+      <div className="detail-titlebar editor-titlebar">
+        <a className="back" href={backHref} onClick={onBack}>
+          ← Back to details
+        </a>
+        <h2 title={name}>{name}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}

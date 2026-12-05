@@ -446,6 +446,9 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    width would otherwise push the tabs off-screen. */
 .detail img.thumb { max-height: 70vh; object-fit: contain; }
 .player-controls { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+/* Volume rides the far right of an editor's transport row, as it does in
+   the player's HUD, rather than trailing the seek buttons. */
+.player-controls .volume { margin-left: auto; }
 .player-controls .hint { color: var(--text-dim); font-size: 12px; margin-left: auto; }
 .codec-warning {
   background: #3a2d18;
@@ -1029,7 +1032,6 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   touch-action: none;
 }
 .chapter-bar-handle:hover { filter: brightness(1.2); }
-.chapters-head { color: var(--text-dim); font-size: 13px; margin-bottom: 4px; }
 .chapters {
   list-style: none;
   margin: 0;
@@ -1332,7 +1334,10 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   min-width: 4em;
   color: var(--accent);
 }
-.chapter-edit-list .ch-title-input { flex: 1; }
+.chapter-edit-list .ch-title-input { flex: 1; min-width: 0; }
+/* In the two-pane layout the list is its pane's scroll container, like
+   .subtitle-rows, so a long list scrolls beside the video, not the page. */
+.editor-split-right .chapter-edit-list { flex: 1; min-height: 0; overflow-y: auto; }
 .chapter-edit-list .ch-remove {
   color: var(--text-dim);
   padding: 2px 8px;
@@ -1379,18 +1384,18 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
 }
 
 /* Subtitle editor (enhance-subtitles item, stage 4). Reuses .chapter-editor
-   for the page shell, same as the video cutter — but this is the one full-
-   page editor with a genuine two-pane layout (video/waveform/scrub bar on
-   the left, cues on the right), since a raw-SRT view and a scrollable cue
-   list both need real width the other two editors never asked for. */
+   for the page shell, same as the video cutter, with a two-pane layout
+   (video/waveform/scrub bar on the left, cues on the right). The split
+   (.editor-split*, usePaneWidth) is shared with the chapter editor, which
+   moved to the same layout so its list stops sitting below the video. */
 /* .chapter-editor's own 1500px cap makes sense for a single centered
-   column (chapters, the cutter) but is exactly what was boxing this page
-   in on a wide screen, real-use feedback found — this is the one editor
-   meant to use the full window width, not a fixed reading measure, so it
-   opts out. Same specificity as .chapter-editor's rule (one class each);
+   column (the cutter, the thumbnail picker) but is exactly what boxed the
+   two-pane editors in on a wide screen, real-use feedback found — they
+   are meant to use the full window width, not a fixed reading measure, so
+   they opt out (.editor-wide on the chapter editor). Same specificity as .chapter-editor's rule (one class each);
    winning on source order, since this rule comes later in the file, is
    the deliberate mechanism, not an accident to "fix" later. */
-.subtitle-editor { max-width: none; }
+.subtitle-editor, .editor-wide { max-width: none; }
 .subtitle-track-picker {
   display: flex;
   align-items: center;
@@ -1398,13 +1403,13 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   font-size: 12px;
   color: var(--text-dim);
 }
-.subtitle-body {
+.editor-split {
   display: flex;
   align-items: stretch;
   gap: 14px;
   margin-top: 10px;
   /* A real, bounded height — not just a floor — is load-bearing here,
-     not cosmetic, for .subtitle-right/.subtitle-rows: .content (the
+     not cosmetic, for .editor-split-right/.subtitle-rows: .content (the
      app's own scroll container, styles.css: "flex: 1; overflow-y: auto")
      is what actually scrolls, and without a definite height here the cue
      list never gets one to clip against either — it just grows to fit
@@ -1413,26 +1418,26 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
      then walks straight past a .subtitle-rows that never actually became
      a scroll container and scrolls .content instead — the whole page,
      video and all, chasing the playhead. The left column (video) does
-     NOT stretch to fill this — see .subtitle-video-pane below — so this
+     NOT stretch to fill this — see .editor-video-pane below — so this
      number only really governs how much room the cue list gets; taller
      than the other editors' 70vh video cap on real-use feedback, since
      that's no longer in tension with the video's own sizing here. */
   height: 82vh;
   min-height: 420px;
 }
-.subtitle-left {
+.editor-split-left {
   display: flex;
   flex-direction: column;
-  /* flex:1 here is horizontal only (.subtitle-body is a row) — this
-     column claims whatever width .subtitle-right's fixed 640px doesn't,
-     which is what makes a wider window grow the video. .subtitle-body's
+  /* flex:1 here is horizontal only (.editor-split is a row) — this
+     column claims whatever width .editor-split-right's --pane-w doesn't,
+     which is what makes a wider window grow the video. .editor-split's
      own align-items:stretch (its default) still stretches this column's
      outer box to its 82vh, but nothing inside is told to fill that any
      more — the video pane is sized to the picture's own aspect ratio and
      the wave-pane keeps its natural height, so any leftover space simply
      sits blank below them, inside this column but below its content,
      rather than the earlier bug of a flex:1 video pane padding the gap
-     with black bars *above* the waveform — see .subtitle-video-pane. */
+     with black bars *above* the waveform — see .editor-video-pane. */
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -1443,8 +1448,8 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    object-fit:contain to pad the leftover space with black bars between
    the picture and the waveform. Sized to content instead — see the
    <video> rule below — so the pane tightly wraps the actual picture. */
-.subtitle-video-pane { flex: 0 0 auto; }
-.subtitle-video-pane .chapter-video {
+.editor-video-pane { flex: 0 0 auto; }
+.editor-video-pane .chapter-video {
   /* No object-fit:contain letterboxing needed: width:100% + height:auto
      lets the element compute its own height from its intrinsic aspect
      ratio at the column's width — exactly the "responsive image" sizing
@@ -1467,22 +1472,23 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    scrub bar the cutter mostly drives from buttons. */
 .subtitle-waveform { height: 64px; }
 /* The drag handle between the columns. Its width comes out of
-   .subtitle-body's 14px gap (negative margins), so adding it moved nothing. */
-.subtitle-divider {
+   .editor-split's 14px gap (negative margins), so adding it moved nothing. */
+.editor-split-divider {
   flex: 0 0 8px;
   margin: 0 -11px; /* two 14px gaps + 8px - 22px = the old 14px spacing */
   cursor: col-resize;
   border-radius: 4px;
   touch-action: none;
 }
-.subtitle-divider:hover, .subtitle-divider:active { background: var(--accent); opacity: 0.5; }
-.subtitle-right {
+.editor-split-divider:hover, .editor-split-divider:active { background: var(--accent); opacity: 0.5; }
+.editor-split-right {
   /* Still not flex:1 — the video pane (flex:1 above) takes whatever the
      window adds — but the width is now the viewer's, set by the divider
-     (--subs-pane-w, from subtitles.tsx's tc-subs-pane-w) and defaulting
+     (--pane-w, from usePaneWidth in panewidth.ts: tc-subs-pane-w here,
+     tc-chapters-pane-w in the chapter editor) and defaulting
      wider than the old fixed 640px: speech-to-text cues can hold a
      paragraph, and editing that text is what this page is for. */
-  flex: 0 0 var(--subs-pane-w, 760px);
+  flex: 0 0 var(--pane-w, 760px);
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1668,6 +1674,10 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   text-overflow: ellipsis;
 }
 .detail-titlebar .detail-edit { flex-shrink: 0; }
+/* A full-page editor's one-row header (EditorTitlebar): Back, the file
+   name, the editor's Save at the far right (the h2's flex:1 pushes it). */
+.editor-titlebar { padding-bottom: 4px; }
+.editor-titlebar > button { flex-shrink: 0; }
 .detail-rating { flex-shrink: 0; margin-left: 4px; white-space: nowrap; }
 .detail-menurow { display: flex; align-items: center; gap: 4px; margin: 6px 0 0 -9px; padding-bottom: 12px; }
 .detail-actions { display: flex; align-items: center; gap: 2px; }
