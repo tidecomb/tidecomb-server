@@ -446,9 +446,6 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
    width would otherwise push the tabs off-screen. */
 .detail img.thumb { max-height: 70vh; object-fit: contain; }
 .player-controls { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
-/* Volume rides the far right of an editor's transport row, as it does in
-   the player's HUD, rather than trailing the seek buttons. */
-.player-controls .volume { margin-left: auto; }
 .player-controls .hint { color: var(--text-dim); font-size: 12px; margin-left: auto; }
 .codec-warning {
   background: #3a2d18;

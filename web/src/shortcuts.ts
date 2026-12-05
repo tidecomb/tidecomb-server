@@ -7,10 +7,10 @@
 //   - detail.tsx, InlineRating: 0-5
 //   - player.tsx, Player's key effect: Space, arrows, Shift+arrows, [ ], m, c, f, + / -
 //
-// The chapter and subtitle editors have their own, smaller tables below
-// (CHAPTER_EDITOR_SHORTCUTS, SUBTITLE_EDITOR_SHORTCUTS), describing
-// chapters.tsx's and subtitles.tsx's key effects and the chapter title
-// inputs' onKeyDown.
+// The chapter editor, subtitle editor and thumbnail picker have their own,
+// smaller tables below (CHAPTER_EDITOR_SHORTCUTS, SUBTITLE_EDITOR_SHORTCUTS,
+// THUMBNAIL_PICKER_SHORTCUTS), describing those files' key effects and the
+// chapter title inputs' onKeyDown.
 //
 // A binding added, changed or removed in one of those handlers changes its
 // row here in the same edit, or the dialog will promise a key that does
@@ -147,4 +147,11 @@ export const CHAPTER_EDITOR_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] 
 export const SUBTITLE_EDITOR_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] = [
   { group: "Playback", rows: EDITOR_PLAYBACK_ROWS },
   { group: "Editing", rows: [{ keys: ["?"], label: "Show these shortcuts" }] },
+];
+
+// THUMBNAIL_PICKER_SHORTCUTS is the thumbnail picker's table (its ⓘ and
+// ?). Positioning the crop box is a mouse gesture, described in its hint.
+export const THUMBNAIL_PICKER_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] = [
+  { group: "Playback", rows: EDITOR_PLAYBACK_ROWS },
+  { group: "Thumbnail", rows: [{ keys: ["?"], label: "Show these shortcuts" }] },
 ];
