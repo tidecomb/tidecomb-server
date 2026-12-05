@@ -8,9 +8,11 @@ name: image
 # tags it <version>-source in the same package BEFORE the version is tagged, so
 # no release exists without its source (TC-0207).
 #
-# A publish pushes the images and the source image by digest, untagged, then
-# stops at the `release` environment: its required reviewer approves in the
-# run's page, and only then do the tags that make a release visible get made.
+# A publish pushes the images and the source image by digest, untagged, checks
+# each architecture's pushed image on a runner of that architecture
+# (scripts/image-check), then stops at the `release` environment: its required
+# reviewer approves in the run's page, and only then do the tags that make a
+# release visible get made, so an approval means "already checked".
 # A rejected or abandoned run leaves untagged digests in the package, as a
 # failed `sources` job always did.
 #
@@ -271,11 +273,50 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The image that was pushed, not the one that was built: each architecture's
+  # digest, on a runner of that architecture, before anyone is asked to approve.
+  check-image:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digest
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the pushed image
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(ls "$RUNNER_TEMP/digest" | wc -l)" -eq 1
+          scripts/image-check/check-image.sh "$IMAGE@sha256:$(ls "$RUNNER_TEMP/digest")" "$ARCH" "$VERSION"
+
   # Waits for the reviewer of the `release` environment (Settings >
   # Environments). Everything before this job is untagged; this is the only
   # job that makes a release visible.
   publish:
-    needs: [build, sources]
+    needs: [build, sources, check-image]
     if: github.event_name == 'workflow_dispatch' && inputs.version != ''
     runs-on: ubuntu-24.04
     environment: release
