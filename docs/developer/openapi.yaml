@@ -243,6 +243,31 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /users/me:
+    patch:
+      tags: [auth]
+      summary: Change own preferences
+      description: >
+        Any signed-in user, for their own account: today only the interface
+        language. Not for token or open-mode callers (400: no account). While
+        impersonating, changes the impersonated user's. Returns the updated
+        SessionInfo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                language: { $ref: "#/components/schemas/UserLanguage" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionInfo" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   # ---------------------------------------------------------------- server ---
   /server-info:
     get:
@@ -708,7 +733,7 @@ paths:
                     the Settings schema. Any other value is a 400.
                 language:
                   type: string
-                  enum: [en]
+                  enum: [en, es]
                   description: >
                     The server's language; see the Settings schema. Any other
                     value is a 400.
@@ -4515,9 +4540,10 @@ paths:
       tags: [users]
       summary: Update user (admin)
       description: >
-        Any of password, admin, roles. A password must meet the password
-        policy (see NewPassword; 400 with the reason otherwise), and a reset
-        revokes the user's sessions and device tokens.
+        Any of password, admin, roles, language (see UserLanguage). A
+        password must meet the password policy (see NewPassword; 400 with the
+        reason otherwise), and a reset revokes the user's sessions and device
+        tokens.
       requestBody:
         required: true
         content:
@@ -5573,12 +5599,14 @@ components:
             either way. The web dashboard honours it; a native client may.
         language:
           type: string
-          enum: [en]
+          enum: [en, es]
           description: >
-            The server's language, a BCP 47 tag. "en" (the default, also
-            reported when never set) is the only value today: the setting
-            exists ahead of translated interfaces, and accepts only a
-            language the dashboard is available in. Clients use it as the
+            The server's language, a BCP 47 tag; "en" is the default, also
+            reported when never set. Only a language the interface is
+            available in, or being translated into, is accepted ("es" is in
+            progress and still shows English). It is the interface language
+            for an account set to Auto (SessionInfo.language "") whose
+            client locale has no translation. Clients also use it as the
             default for anything language-bearing, such as a new subtitle
             track's language.
         password_policy_floor:
@@ -5682,6 +5710,15 @@ components:
             enum: [admin, viewer]
         impersonating: { type: boolean }
         real_username: { type: string, description: "The admin's own username while impersonating." }
+        language:
+          allOf: [ { $ref: "#/components/schemas/UserLanguage" } ]
+          description: >
+            The account's own interface language; "" (Auto) for an account
+            that has not chosen one, and for a token or open-mode caller.
+            While impersonating, the impersonated user's. The server does not
+            resolve Auto: the client uses its own locale when translated,
+            then Settings.language, then "en". Absent from servers older than
+            the field.
 
     # The FLAT wire shape returned by /search and /files/{id}
     # (internal/search/search.go Result). Carries a per-file `type`; the other
@@ -7387,6 +7424,14 @@ components:
           type: object
           additionalProperties: { type: string, enum: [admin, viewer] }
         created_at: { type: integer, format: int64 }
+        language: { $ref: "#/components/schemas/UserLanguage" }
+
+    UserLanguage:
+      type: string
+      enum: ["", en, es]
+      description: >
+        An account's interface language: "" for Auto, or one of the
+        languages Settings.language accepts. Any other value is a 400.
 
     UserDirectoryEntry:
       type: object
@@ -7420,3 +7465,4 @@ components:
         roles:
           type: object
           additionalProperties: { type: string, enum: [admin, viewer] }
+        language: { $ref: "#/components/schemas/UserLanguage" }

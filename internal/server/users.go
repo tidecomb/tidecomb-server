@@ -25,6 +25,7 @@ type userView struct {
 	Admin     bool              `json:"admin"`
 	Roles     map[string]string `json:"roles"`
 	CreatedAt int64             `json:"created_at"`
+	Language  string            `json:"language"` // "" = Auto
 }
 
 func toUserView(u *db.User) userView {
@@ -34,8 +35,14 @@ func toUserView(u *db.User) userView {
 	}
 	return userView{
 		ID: u.ID, Username: u.Username, Admin: u.Admin,
-		Roles: roles, CreatedAt: u.CreatedAt,
+		Roles: roles, CreatedAt: u.CreatedAt, Language: u.Language,
 	}
+}
+
+// errBadUserLanguage is the 400 for a language that is neither Auto ("")
+// nor one of db.Languages.
+func errBadUserLanguage() string {
+	return `language must be "" (Auto) or one of: ` + strings.Join(db.Languages, ", ")
 }
 
 func (s *Server) handleUsersList(w http.ResponseWriter, r *http.Request) {
@@ -103,9 +110,14 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 		Password string            `json:"password"`
 		Admin    bool              `json:"admin"`
 		Roles    map[string]string `json:"roles"`
+		Language string            `json:"language"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if !db.ValidUserLanguage(body.Language) {
+		jsonError(w, http.StatusBadRequest, errBadUserLanguage())
 		return
 	}
 	body.Username = strings.ToLower(strings.TrimSpace(body.Username))
@@ -126,6 +138,7 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 	u := db.User{
 		Username: body.Username, PasswordHash: hash,
 		Admin: body.Admin, Roles: roles, CreatedAt: time.Now().Unix(),
+		Language: body.Language,
 	}
 	err = s.store.CreateUser(r.Context(), &u)
 	if db.IsUniqueViolation(err) {
@@ -167,10 +180,18 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
 		Password *string            `json:"password"`
 		Admin    *bool              `json:"admin"`
 		Roles    *map[string]string `json:"roles"`
+		Language *string            `json:"language"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if body.Language != nil {
+		if !db.ValidUserLanguage(*body.Language) {
+			jsonError(w, http.StatusBadRequest, errBadUserLanguage())
+			return
+		}
+		u.Language = *body.Language
 	}
 
 	if body.Admin != nil && *body.Admin != u.Admin {
@@ -249,6 +270,39 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.hasUsers.Store(n > 0)
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleSelfUpdate lets any signed-in user change their own preferences:
+// today only the interface language ({language}, "" = Auto). It changes
+// what the account sees, never what it may do, so it needs no admin. A
+// token or open-mode caller has no account to change. While impersonating,
+// it changes the impersonated user's language, as every other write in
+// "View as" acts as that user.
+func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
+	id := caller(r)
+	if id.userID == "" {
+		jsonError(w, http.StatusBadRequest, "no user account for this session")
+		return
+	}
+	var body struct {
+		Language *string `json:"language"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if body.Language != nil {
+		if !db.ValidUserLanguage(*body.Language) {
+			jsonError(w, http.StatusBadRequest, errBadUserLanguage())
+			return
+		}
+		if err := s.store.SetUserLanguage(r.Context(), id.userID, *body.Language); err != nil {
+			s.internalError(w, err)
+			return
+		}
+		id.language = *body.Language
+	}
+	writeJSON(w, toSessionInfo(id))
 }
 
 // handlePassword lets any signed-in user change their own password

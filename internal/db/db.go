@@ -116,6 +116,9 @@ func (s *Store) ensureSchema(ctx context.Context) error {
 	if err := s.reconcileCollections(ctx); err != nil {
 		return err
 	}
+	if err := s.reconcileUsers(ctx); err != nil {
+		return err
+	}
 	if err := s.reconcileEncodingProfiles(ctx); err != nil {
 		return err
 	}
@@ -388,6 +391,21 @@ func (s *Store) reconcileCollections(ctx context.Context) error {
 		return nil // created with the full shape by controlPlaneSchemaSQL
 	}
 	return s.addMissingColumns(ctx, "collections", have, lateCollectionColumns)
+}
+
+// reconcileUsers adds users columns that reached the schema after the
+// table did. Accounts are control-plane: a schemaVersion bump never
+// reshapes them, so a guarded ALTER is the only way an existing server's
+// accounts gain a column.
+func (s *Store) reconcileUsers(ctx context.Context) error {
+	have, exists, err := s.tableColumns(ctx, "users")
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil // created with the full shape by controlPlaneSchemaSQL
+	}
+	return s.addMissingColumns(ctx, "users", have, lateUserColumns)
 }
 
 // reconcileUploadSessions adds upload_sessions columns that reached the
@@ -675,6 +693,13 @@ var lateCollectionColumns = []struct{ name, def string }{
 	// '' = fall back to the per-type default column set, which is what
 	// every collection written before this existed already behaves as.
 	{"columns", "TEXT NOT NULL DEFAULT ''"},
+}
+
+// lateUserColumns are users columns that reached the schema after the
+// table did. language's empty default is Auto, which is what every account
+// meant before the column existed.
+var lateUserColumns = []struct{ name, def string }{
+	{"language", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // lateUploadColumns are upload_sessions columns that reached the schema

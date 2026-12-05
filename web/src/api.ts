@@ -706,6 +706,10 @@ export interface SessionInfo {
   roles?: Record<string, string>;
   impersonating?: boolean;
   real_username?: string;
+  // language is the account's own interface language, "" for Auto (the
+  // browser's language when translated, else the server's), and for a token
+  // or open-mode session. Absent from a server older than the field.
+  language?: string;
 }
 
 // Credentials is either a username/password pair or the API token.
@@ -720,6 +724,7 @@ export interface User {
   admin: boolean;
   roles: Record<string, string>;
   created_at: number;
+  language: string; // "" = Auto
 }
 
 // Collection is a user-owned group of media files (audio playlist, photo
@@ -1829,11 +1834,20 @@ export const api = {
     password: string;
     admin: boolean;
     roles: Record<string, string>;
+    language: string;
   }) => post<User>("/api/users", u),
   updateUser: (
     id: string,
-    patch: { password?: string; admin?: boolean; roles?: Record<string, string> }
+    patch: {
+      password?: string;
+      admin?: boolean;
+      roles?: Record<string, string>;
+      language?: string;
+    }
   ) => post<User>(`/api/users/${id}`, patch, "PATCH"),
+  // updateMe changes the caller's own preferences (interface language).
+  updateMe: (patch: { language?: string }) =>
+    post<SessionInfo>("/api/users/me", patch, "PATCH"),
   deleteUser: (id: string) =>
     request<{ ok: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
   impersonate: (id: string) =>

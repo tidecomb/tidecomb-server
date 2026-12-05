@@ -360,3 +360,82 @@ func TestUserDirectory(t *testing.T) {
 		t.Errorf("unauth directory: got %d, want 401", w.Code)
 	}
 }
+
+// TestUserLanguage: an account's interface language is set by an admin
+// (create or edit) or by the user themself (PATCH /api/users/me), reported
+// on the session, and limited to Auto ("") or db.Languages. The self route
+// must not open the admin-only PATCH /api/users/{id} to a non-admin.
+func TestUserLanguage(t *testing.T) {
+	h, _, _ := testServer(t)
+
+	if w := adminReq(t, h, "POST", "/api/users",
+		`{"username":"bad","password":"passphrase1","language":"fr"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("create with fr: %d, want 400", w.Code)
+	}
+	id := createUser(t, h, `{"username":"spanish","password":"passphrase1","language":"es"}`)
+	otherID := createUser(t, h, `{"username":"other","password":"passphrase1"}`)
+
+	session := func(c *http.Cookie) string {
+		t.Helper()
+		var s struct {
+			Language *string `json:"language"`
+		}
+		w := jsonReq(t, h, "GET", "/api/session", "", c)
+		if err := json.Unmarshal(w.Body.Bytes(), &s); err != nil || s.Language == nil {
+			t.Fatalf("session: %d %s", w.Code, w.Body)
+		}
+		return *s.Language
+	}
+	userLang := func(id string) string {
+		t.Helper()
+		var users []userView
+		json.Unmarshal(adminReq(t, h, "GET", "/api/users", "").Body.Bytes(), &users)
+		for _, u := range users {
+			if u.ID == id {
+				return u.Language
+			}
+		}
+		t.Fatalf("user %s not listed", id)
+		return ""
+	}
+
+	c := login(t, h, "spanish", "passphrase1")
+	if got := session(c); got != "es" {
+		t.Errorf("session language = %q, want es", got)
+	}
+
+	// Self-service: back to Auto, and a refused value changes nothing.
+	if w := jsonReq(t, h, "PATCH", "/api/users/me", `{"language":""}`, c); w.Code != http.StatusOK {
+		t.Fatalf("self PATCH auto: %d %s", w.Code, w.Body)
+	}
+	if got := session(c); got != "" {
+		t.Errorf("after self PATCH: %q, want Auto", got)
+	}
+	if w := jsonReq(t, h, "PATCH", "/api/users/me", `{"language":"fr"}`, c); w.Code != http.StatusBadRequest {
+		t.Errorf("self PATCH fr: %d, want 400", w.Code)
+	}
+	if got := userLang(id); got != "" {
+		t.Errorf("refused value stored: %q", got)
+	}
+
+	// The "me" route does not let a non-admin edit someone else.
+	if w := jsonReq(t, h, "PATCH", "/api/users/"+otherID, `{"language":"es"}`, c); w.Code != http.StatusForbidden {
+		t.Errorf("non-admin PATCH other user: %d, want 403", w.Code)
+	}
+
+	// Admin edit; an edit that omits language keeps it.
+	if w := adminReq(t, h, "PATCH", "/api/users/"+otherID, `{"language":"es"}`); w.Code != http.StatusOK {
+		t.Fatalf("admin PATCH: %d %s", w.Code, w.Body)
+	}
+	if w := adminReq(t, h, "PATCH", "/api/users/"+otherID, `{"admin":false}`); w.Code != http.StatusOK {
+		t.Fatalf("admin PATCH without language: %d %s", w.Code, w.Body)
+	}
+	if got := userLang(otherID); got != "es" {
+		t.Errorf("admin-set language = %q, want es", got)
+	}
+
+	// The API token has no account to set a language on.
+	if w := adminReq(t, h, "PATCH", "/api/users/me", `{"language":"es"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("token self PATCH: %d, want 400", w.Code)
+	}
+}

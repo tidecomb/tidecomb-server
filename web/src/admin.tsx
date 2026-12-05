@@ -3,6 +3,7 @@
 // on the Settings > Libraries section, not here.
 import { useEffect, useRef, useState } from "react";
 import { api, DeviceTokenRow, Library, SessionInfo, User } from "./api";
+import { nativeLanguageName, SERVER_LANGUAGES } from "./languages";
 import { PasswordField } from "./passwordfield";
 
 const ROLES = ["", "viewer", "admin"] as const;
@@ -13,6 +14,32 @@ interface Draft {
   password: string;
   admin: boolean;
   roles: Record<string, string>;
+  language: string; // "" = Auto
+}
+
+// UserLanguageSelect picks an account's interface language: Auto (the
+// browser's language when the interface is translated into it, else the
+// server's) or one language, each named in itself so it can be found by
+// someone who cannot read the current one (TC-0220).
+export function UserLanguageSelect({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled?: boolean;
+  onChange: (language: string) => void;
+}) {
+  return (
+    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Auto (browser language)</option>
+      {SERVER_LANGUAGES.map((code) => (
+        <option key={code} value={code} lang={code}>
+          {nativeLanguageName(code)}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 // usePasswordMinLength is the server's current password minimum (its
@@ -35,7 +62,7 @@ export function usePasswordMinLength(): number {
 }
 
 function emptyDraft(): Draft {
-  return { username: "", password: "", admin: false, roles: {} };
+  return { username: "", password: "", admin: false, roles: {}, language: "" };
 }
 
 function UserForm({
@@ -68,6 +95,7 @@ function UserForm({
         await api.updateUser(d.id!, {
           admin: d.admin,
           roles: d.roles,
+          language: d.language,
           ...(d.password ? { password: d.password } : {}),
         });
       } else {
@@ -76,6 +104,7 @@ function UserForm({
           password: d.password,
           admin: d.admin,
           roles: d.roles,
+          language: d.language,
         });
         // Creating the first account ends anonymous access, and with it the
         // session this page is running in. If the server no longer accepts
@@ -117,6 +146,13 @@ function UserForm({
             autoComplete="new-password"
             value={d.password}
             onChange={(e) => setD({ ...d, password: e.target.value })}
+          />
+        </label>
+        <label>
+          Language
+          <UserLanguageSelect
+            value={d.language}
+            onChange={(language) => setD({ ...d, language })}
           />
         </label>
         <label className="check">
@@ -271,6 +307,7 @@ export function AdminPage({
                       password: "",
                       admin: u.admin,
                       roles: { ...u.roles },
+                      language: u.language ?? "",
                     })
                   }
                 >

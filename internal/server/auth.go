@@ -38,6 +38,10 @@ type identity struct {
 	userID       string            // "" for token/open-mode identities
 	impersonated bool
 	realUsername string
+	// language is the account's interface language (db.User.Language), ""
+	// for Auto and for token/open-mode identities. While impersonating it is
+	// the target's, so "View as" shows the dashboard in their language.
+	language string
 	// scope narrows a device-token identity to a subset of the API. It is
 	// "" for every human and for the static token, meaning "no narrowing".
 	//
@@ -182,7 +186,7 @@ func (s *Server) sessionIdentity(ctx context.Context, sid string) (identity, boo
 		if err != nil {
 			return identity{}, false
 		}
-		real = identity{username: u.Username, admin: u.Admin, roles: u.Roles, userID: u.ID}
+		real = identity{username: u.Username, admin: u.Admin, roles: u.Roles, userID: u.ID, language: u.Language}
 	}
 	// An admin's session may be flagged to act as another user. A
 	// deleted target (or a demoted real user) falls back to the real
@@ -191,7 +195,7 @@ func (s *Server) sessionIdentity(ctx context.Context, sid string) (identity, boo
 		if t, err := s.store.GetUser(ctx, sess.Impersonate); err == nil {
 			return identity{
 				username: t.Username, admin: t.Admin, roles: t.Roles, userID: t.ID,
-				impersonated: true, realUsername: real.username,
+				language: t.Language, impersonated: true, realUsername: real.username,
 			}, true
 		}
 	}
@@ -251,6 +255,7 @@ func (s *Server) deviceIdentity(ctx context.Context, raw string) (identity, bool
 		admin:    false, // always, even when the owner is a global admin
 		roles:    roles,
 		userID:   u.ID,
+		language: u.Language,
 		scope:    t.Scope,
 		tokenID:  t.ID,
 	}, true
@@ -395,12 +400,17 @@ type sessionInfo struct {
 	Roles         map[string]string `json:"roles,omitempty"`
 	Impersonating bool              `json:"impersonating,omitempty"`
 	RealUsername  string            `json:"real_username,omitempty"`
+	// Language is the account's own interface language, "" for Auto (and
+	// for a token or open-mode caller, who has no account). The server does
+	// not resolve Auto: only the client knows its locale (TC-0220 D2).
+	Language string `json:"language"`
 }
 
 func toSessionInfo(id identity) sessionInfo {
 	return sessionInfo{
 		OK: true, Username: id.username, Admin: id.admin, Roles: id.roles,
 		Impersonating: id.impersonated, RealUsername: id.realUsername,
+		Language: id.language,
 	}
 }
 

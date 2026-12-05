@@ -39,7 +39,12 @@ import {
   TrashEntry,
   TrashListing,
 } from "./api";
-import { AdminPage, API_TOKENS_HINT, ChangePasswordForm } from "./admin";
+import {
+  AdminPage,
+  API_TOKENS_HINT,
+  ChangePasswordForm,
+  UserLanguageSelect,
+} from "./admin";
 import { CollectionsPage } from "./collections";
 import { JobQueuePage } from "./jobs";
 import { SetupPage } from "./setup";
@@ -174,7 +179,9 @@ export function SettingsPage({
       {active === "jobs" && <JobQueuePage />}
       {active === "server" && <ServerPage />}
       {active === "setup" && <SetupPage />}
-      {active === "account" && <AccountSection />}
+      {active === "account" && (
+        <AccountSection session={session} onSession={onSession} />
+      )}
     </SettingsFrame>
   );
 }
@@ -863,8 +870,10 @@ function LanguageSetting() {
     <div className="setting-block">
       <h3>Language</h3>
       <p className="hint">
-        The server's language. Only English is available for now. It is also
-        the default language of a new subtitle track.
+        The server's language: the interface language for an account set to
+        Auto whose browser language is not available. Only English is
+        translated so far. It is also the default language of a new subtitle
+        track.
       </p>
       {error && <div className="error">{error}</div>}
       <select
@@ -4386,13 +4395,63 @@ function GlobalTrashSection({
   );
 }
 
-function AccountSection() {
+function AccountSection({
+  session,
+  onSession,
+}: {
+  session: SessionInfo;
+  onSession: (s: SessionInfo) => void;
+}) {
   return (
     <div className="admin">
       <h2>Account</h2>
+      <AccountLanguage session={session} onSession={onSession} />
       <p className="hint">Change the password for your account.</p>
       <ChangePasswordForm />
       <DeviceTokensPanel />
+    </div>
+  );
+}
+
+// AccountLanguage is the signed-in user's own interface language
+// (users.language, TC-0220): Auto, or one language that overrides both the
+// browser's and the server's.
+function AccountLanguage({
+  session,
+  onSession,
+}: {
+  session: SessionInfo;
+  onSession: (s: SessionInfo) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const change = async (language: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      onSession(await api.updateMe({ language }));
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setting-block">
+      <h3>Language</h3>
+      <p className="hint">
+        The language of the interface for your account. Auto follows your
+        browser's language when the interface is available in it, otherwise
+        the server's language. Only English is translated so far.
+      </p>
+      {error && <div className="error">{error}</div>}
+      <UserLanguageSelect
+        value={session.language ?? ""}
+        disabled={busy || session.language === undefined}
+        onChange={change}
+      />
     </div>
   );
 }

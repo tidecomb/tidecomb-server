@@ -290,7 +290,8 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash BLOB NOT NULL,
   admin         INTEGER NOT NULL DEFAULT 0,
   roles         TEXT NOT NULL DEFAULT '{}',
-  created_at    INTEGER NOT NULL
+  created_at    INTEGER NOT NULL,
+  language      TEXT NOT NULL DEFAULT ''  -- interface language, '' = Auto (TC-0220)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

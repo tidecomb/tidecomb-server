@@ -2,10 +2,26 @@
 // track. Names come from the browser (Intl.DisplayNames) so this file holds
 // codes only, and a translated dashboard later gets translated names free.
 
-// SERVER_LANGUAGES mirrors db.Languages: the languages the dashboard is
-// available in. The server refuses anything else, so this moves only with a
-// translation (TC-0220, multi-language support, not yet designed).
-export const SERVER_LANGUAGES = ["en"];
+// SERVER_LANGUAGES mirrors db.Languages: the languages the interface is
+// available in, or being translated into. The server refuses anything else,
+// for the server language and for an account's own, so this moves only with
+// a translation (TC-0220). Spanish is the development and test language;
+// until its strings exist, choosing it still shows English.
+export const SERVER_LANGUAGES = ["en", "es"];
+
+// nativeLanguageName is a language's name in that language ("Español",
+// "English"), for a language picker: someone who cannot read the current
+// interface can still find their own language in the list. Falls back to
+// the code when the browser cannot name it.
+export function nativeLanguageName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+    if (!name || name === code) return code;
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code;
+  }
+}
 
 // SubtitleLanguage pairs the ISO 639-2 code a subtitle track stores (what
 // the MP4 muxer keeps, and what SubtitleTrack.language reads back) with the

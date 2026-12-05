@@ -90,13 +90,12 @@ const (
 	SettingHomeScreen = "home_screen"
 
 	// SettingLanguage is the server's language: a BCP 47 tag, one of
-	// Languages. Unset means LanguageDefault ("en"). It is groundwork for
-	// translating the dashboard and clients, which has not been designed
-	// yet (TC-0220, multi-language support) — expect a per-user override
-	// to join it then. Today it only
-	// supplies a default where the server needs a language of its own (the
-	// subtitle editor's new-track language), and only English is accepted,
-	// so the setting can never name a language nothing is translated into.
+	// Languages. Unset means LanguageDefault ("en"). It is the default
+	// interface language (TC-0220, multi-language support): a client uses an
+	// account's own language (User.Language) first, then its own locale when
+	// a translation exists, then this, then English. It also supplies a
+	// default where the server needs a language of its own (the subtitle
+	// editor's new-track language).
 	SettingLanguage = "language"
 
 	// SettingServerID is an opaque id this server mints for itself once, on
@@ -328,9 +327,18 @@ func (s *Store) SetHomeScreen(ctx context.Context, v string) error {
 // LanguageDefault is SettingLanguage's built-in value.
 const LanguageDefault = "en"
 
-// Languages are the accepted SettingLanguage values: the languages the
-// dashboard is available in. Extend it only alongside a translation.
-var Languages = []string{LanguageDefault}
+// Languages are the accepted SettingLanguage and User.Language values: the
+// languages the interface is available in, or being translated into. Add one
+// only alongside its translation. Spanish is the first, the development and
+// test language (TC-0220 D5); until its strings exist, choosing it still
+// shows English.
+var Languages = []string{LanguageDefault, "es"}
+
+// ValidUserLanguage reports whether v may be stored as User.Language: Auto
+// ("") or one of Languages.
+func ValidUserLanguage(v string) bool {
+	return v == "" || slices.Contains(Languages, v)
+}
 
 // Language returns the server's language, LanguageDefault when it is
 // unset, unreadable or not one of Languages.

@@ -37,9 +37,14 @@ before anyone searches or picks a library: **Newest media** (the default: every
 file you can read, newest capture date first) or **Blank** (just the search
 prompt). It applies to every user of the server.
 
-**Language.** Settings > Server sets the server's language. Only English is
-available for now; the setting is there for translations to come. Today it
-is the default language of a new subtitle track.
+**Language.** Settings > Server sets the server's language. Each account also
+has its own language: **Auto** (the default) or one language. An admin sets it
+on the user's form under Settings > Users, and each user can change their own
+under Settings > Account. Auto uses the browser's language when the interface
+is available in it, and otherwise the server's language. The interface is only
+in English for now. Spanish can already be chosen while its translation is
+being written, but still shows English. The server's language is also the
+default language of a new subtitle track.
 
 Add / edit / remove from the CLI:
 
