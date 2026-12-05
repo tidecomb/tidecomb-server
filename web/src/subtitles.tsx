@@ -231,6 +231,9 @@ export function SubtitleEditor({
   // viewer does themselves (transport play, a seek, a scrub, a pause)
   // drops the stop, so the main player's play resumes normal playback from
   // where the preview ended.
+  // Asks the timeline to zoom to the cue being previewed (see Timeline's
+  // `fit`), so its two handles are far enough apart to see and drag.
+  const [cueFit, setCueFit] = useState<{ start: number; end: number; seq: number }>();
   const cueStopRef = useRef<number | null>(null);
   const cueRafRef = useRef(0);
   const clearCueStop = () => {
@@ -243,6 +246,7 @@ export function SubtitleEditor({
     const c = cues[i];
     if (!v || !c) return;
     clearCueStop();
+    setCueFit((f) => ({ start: c.start, end: c.end, seq: (f?.seq ?? 0) + 1 }));
     seekTo(c.start);
     setSelectedCueIndex(i);
     cueStopRef.current = c.end;
@@ -669,6 +673,10 @@ export function SubtitleEditor({
                     // Timing a cue by ear is this editor's job, so the
                     // waveform loads on open; zoom works while it renders.
                     autoLoad
+                    // Edge retiming wants more magnification than the
+                    // waveform's own detail can back on a long file.
+                    maxZoom={256}
+                    fit={cueFit}
                     onSeek={seekTo}
                     onScrubStart={handleScrubStart}
                     onScrub={handleScrub}
