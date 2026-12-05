@@ -150,6 +150,12 @@ export function ThumbnailPicker({
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [paused, setPaused] = useState(true);
+  // Bumped on every successful save. A save rewrites the file's bytes under
+  // the same id and URL, so the <video> is given a new key and a versioned
+  // src: a fresh element, and a URL the browser's media cache has no stale
+  // byte ranges of. (A bare .load() on the old element left it unable to
+  // seek, so a second pick needed a tab reload.)
+  const [streamRev, setStreamRev] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const vol = useVolume(videoRef);
   const recovery = useVideoRecovery();
@@ -210,7 +216,7 @@ export function ThumbnailPicker({
     const ro = new ResizeObserver(recomputeRect);
     ro.observe(v);
     return () => ro.disconnect();
-  }, [file?.id]);
+  }, [file?.id, streamRev]);
 
   // Whether the confirm-and-save panel is open, and whether a save is in
   // flight inside it. Kept separate from `dirty`/`paused` so the button
@@ -389,16 +395,12 @@ export function ThumbnailPicker({
         crop: fullFrame || !crop ? undefined : crop,
       });
       setFile(updated);
-      // The save just remuxed the file (new bytes, new size) while
-      // videoRef's <video> keeps its existing connection to the old ones —
-      // src is a pure function of the unchanged file.id, so nothing about
-      // this state update tells the element its resource actually changed
-      // underneath it. .load() forces a real reload; recovery's own
-      // recoverOnLoadedMetadata (already wired to onLoadedMetadata below)
-      // then restores the paused playhead once the new resource is ready,
-      // so playback resumes right where Preview left it instead of the
-      // player going stale after every save.
-      videoRef.current?.load();
+      // The save just remuxed the file (new bytes, new size): remount the
+      // <video> (see streamRev). recovery's recoverOnLoadedMetadata, wired
+      // to onLoadedMetadata below, restores the paused playhead once the
+      // new element's metadata is ready, so the picker resumes where
+      // Preview left it.
+      setStreamRev((n) => n + 1);
       setDuration(updated.duration ?? duration);
       setDirty(false);
       setPreviewOpen(false);
@@ -520,9 +522,10 @@ export function ThumbnailPicker({
 
       <div className="thumb-video-wrap" ref={wrapRef}>
         <video
+          key={streamRev}
           ref={videoRef}
           className="chapter-video"
-          src={api.streamURL(file.id)}
+          src={api.streamURL(file.id) + (streamRev ? `?v=${streamRev}` : "")}
           poster={api.thumbURL(file.id, file.size)}
           preload="metadata"
           // Firefox shows its own Picture-in-Picture toggle on hover over
