@@ -698,6 +698,10 @@ export function VideoCutter({
         duration={duration}
         currentTime={currentTime}
         laneClassName="cutter-waveform-lane"
+        // Blocky past one bucket per column, but still good for finding
+        // where a sound starts and ends. The Apple cutter's
+        // `VideoCutMath.zoomCap` is the same number; change them together.
+        maxZoom={1024}
         onSeek={seekTo}
         onScrubStart={handleScrubStart}
         onScrub={handleScrub}
