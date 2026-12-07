@@ -55,12 +55,6 @@ web/dist/*
 
 # Claude Code per-machine settings (the shared ones live in .claude/settings.json)
 /.claude/settings.local.json
-# Contributor guidance for Claude Code (CLAUDE.md and the path-scoped
-# .claude/rules/). Kept local for now while the repo goes public; reviewed
-# 2026-11-11 and found free of secrets or media names, so it can be committed
-# later by deleting these two lines.
-/CLAUDE.md
-/.claude/rules/
 # Private maintainer rules (workflow, tracker pointers); never committed.
 /CLAUDE.local.md
 # Per-machine compose overrides (docker compose substitutes from this

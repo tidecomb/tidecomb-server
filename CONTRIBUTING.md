@@ -10,6 +10,41 @@ duration and size of the file. **Please don't paste real file names, paths or
 library names**; the file's record id (`#/file/<id>` in the dashboard) plus its
 library type is enough.
 
+## Building from source
+
+You need Go (the version in `go.mod`), Node.js with npm (the container image builds
+with Node 22) and [Task](https://taskfile.dev). The server runs these media tools as
+separate programs, so install them too.
+
+Ubuntu:
+
+```sh
+sudo apt install ffmpeg libimage-exiftool-perl kid3-cli \
+  libheif-examples libheif-plugin-libde265 heif-thumbnailer
+```
+
+macOS (`kid3` is a cask; `brew install kid3` fails):
+
+```sh
+brew install ffmpeg exiftool libheif
+brew install --cask kid3
+```
+
+Optional, each only for its own feature: `czkawka_cli` (similar-media detection),
+`whisper-cli` from whisper.cpp (speech-to-text subtitles), and on Linux `vips`
+(`libvips-tools`) and `dcraw_emu` (`libraw-bin`) for photo and RAW conversion. macOS
+uses its built-in `sips` for conversion.
+
+```sh
+task build       # dashboard and binary
+task libs:seed   # fill the local test libraries with synthesized media
+task run         # serve them on http://127.0.0.1:8081
+task test        # go vet and the test suite
+```
+
+A test that needs a missing tool skips itself, so install the tools before trusting
+a passing run.
+
 ## Pull requests
 
 A pull request is welcome, especially one that fixes a bug you reported and have
