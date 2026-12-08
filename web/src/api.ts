@@ -1870,6 +1870,8 @@ export type ArtworkResultFile = {
   date: string;
   track?: number;
   has_cover: boolean;
+  musicbrainz_releasegroup_id?: string;
+  itunes_collection_id?: string;
 };
 export type ArtworkResult = {
   id: number;
@@ -1888,6 +1890,8 @@ export type ArtworkResult = {
   looked_up_at: number;
   expires_at: number;
   files: ArtworkResultFile[];
+  // What the lookup was asked to fill; null when not recorded.
+  fill?: ArtworkFillField[] | null;
 };
 export type ArtworkResultsPage = { rows: ArtworkResult[]; total: number; limit: number; offset: number };
 

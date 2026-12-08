@@ -6030,6 +6030,10 @@ components:
       required: [id, library, state, tier, artist, single, candidates, applied, looked_up_at, expires_at, files]
       properties:
         id: { type: integer }
+        fill:
+          type: [array, "null"]
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "What the lookup was asked to fill, which narrows an apply of this row; null when not recorded. `[]` is the picture only."
         library: { type: string }
         state: { type: string, enum: [review, applied, nothing, skipped] }
         tier: { type: string, description: "The tier the lookup ran at; empty for a one-file Search again." }
@@ -6076,6 +6080,8 @@ components:
               date: { type: string }
               track: { type: integer }
               has_cover: { type: boolean }
+              musicbrainz_releasegroup_id: { type: string, description: "The id the file carries now; absent when none." }
+              itunes_collection_id: { type: string, description: "The id the file carries now; absent when none." }
 
     ArtworkResultsPage:
       type: object
@@ -6090,6 +6096,8 @@ components:
       type: object
       required: [choices]
       properties:
+        # A row with a recorded `fill` is narrowed to it; a field named in
+        # `replace` is written regardless.
         choices:
           type: array
           maxItems: 500

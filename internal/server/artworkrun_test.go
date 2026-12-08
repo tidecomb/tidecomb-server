@@ -610,3 +610,39 @@ func TestArtworkRunPartlyAppliedGroup(t *testing.T) {
 		t.Fatalf("bad rows = %d", w.Code)
 	}
 }
+
+// Apply chosen keeps to what the lookup was asked to fill; a replace tick
+// still writes its field.
+func TestArtworkResultsApplyKeepsRunFill(t *testing.T) {
+	e := newRunEnv(t)
+	e.enable("")
+	one, _ := e.add("s1.mp3", singleOf("One"))
+	two, _ := e.add("s2.mp3", singleOf("Two"))
+	e.src.answers["One"] = fakeAnswer{cands: []artlookup.Candidate{fakeCand("Found One", 1.0)}}
+	e.src.answers["Two"] = fakeAnswer{cands: []artlookup.Candidate{fakeCand("Found Two", 1.0)}}
+	e.start(`{"selector":` + idsSelector(one, two) + `,"accept":"ask","fill":["genre"]}`)
+
+	row := map[string]artworkResultView{}
+	for _, r := range e.results("?state=review").Rows {
+		if len(r.Fill) != 1 || r.Fill[0] != "genre" {
+			t.Fatalf("row fill = %v", r.Fill)
+		}
+		row[r.Files[0].ID] = r
+	}
+	apply := func(id string, replace string) {
+		body := fmt.Sprintf(`{"choices":[{"row":%d,"candidate":0}],"fill":["album","genre","date","ids"],"replace":%s}`, row[id].ID, replace)
+		if w := jsonRequest(t, e.h, "POST", "/api/artwork/results/apply", body, "secret"); w.Code != http.StatusAccepted {
+			t.Fatalf("apply: %d %s", w.Code, w.Body)
+		}
+		e.wait()
+	}
+	apply(one, `[]`)
+	got := e.record(one)
+	if got["album"] != "Unknown Album" || got["genre"] != "Pop" || got["date"] != "" || got["audio.itunes_collection_id"] != "" || !e.hasCover(one) {
+		t.Fatalf("narrowed apply wrote %v", got)
+	}
+	apply(two, `["album"]`)
+	if got := e.record(two); got["album"] != "Found Two" || got["date"] != "" {
+		t.Fatalf("replace tick wrote %v", got)
+	}
+}

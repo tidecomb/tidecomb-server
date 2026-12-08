@@ -135,7 +135,11 @@ have now on the left and a strip of candidate covers on the right.
 - **Tabs**: To review, Applied, Nothing found, Skipped, each with its count. A
   library filter narrows the list; a link from a run shows only that run's files.
 - **Choose a cover** in a row, then **Apply chosen** applies every chosen row in
-  one go (or Apply on one row). An applied row stays visible until it expires,
+  one go (or Apply on one row). **Deselect** takes a row's choice back.
+- **The track count** ("2 tracks ▸") opens a list of what each track would get:
+  the picture, each tag filled, replaced or kept, and the catalog id. Applying
+  keeps to the fields that were ticked when the lookup ran, plus any ticked
+  under Replace existing. An applied row stays visible until it expires,
   with the applied cover marked, so an automatic choice can be looked over and
   changed; choosing another replaces it.
 - **Replace existing: Album name / Genre / Year** (off by default, remembered

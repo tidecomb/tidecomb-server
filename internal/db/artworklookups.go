@@ -45,9 +45,33 @@ type ArtworkLookup struct {
 	Run        string
 	LookedUpAt int64
 	ExpiresAt  int64
+	// Fill is what the lookup was asked to fill: nil when not recorded (a
+	// one-file Search again, or a row from before it was kept), empty for
+	// the picture only.
+	Fill []string
 	// FileIDs are the files the row covers that are still indexed (on
 	// write: the files it is to cover).
 	FileIDs []string
+}
+
+func encodeRowFill(f []string) string {
+	switch {
+	case f == nil:
+		return ""
+	case len(f) == 0:
+		return "none"
+	}
+	return strings.Join(f, ",")
+}
+
+func decodeRowFill(s string) []string {
+	switch s {
+	case "":
+		return nil
+	case "none":
+		return []string{}
+	}
+	return strings.Split(s, ",")
 }
 
 // PutArtworkLookup stores a new row for l.FileIDs, taking each file out of
@@ -71,10 +95,10 @@ func (s *Store) PutArtworkLookup(ctx context.Context, l ArtworkLookup) (int64, e
 	}
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO artwork_lookups(library, group_key, artist, album, title, state, tier,
-		  candidates, applied, run, looked_up_at, expires_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		  candidates, applied, run, looked_up_at, expires_at, fill)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		l.Library, l.GroupKey, l.Artist, l.Album, l.Title, l.State, l.Tier,
-		l.Candidates, l.Applied, l.Run, l.LookedUpAt, l.ExpiresAt)
+		l.Candidates, l.Applied, l.Run, l.LookedUpAt, l.ExpiresAt, encodeRowFill(l.Fill))
 	if err != nil {
 		return 0, err
 	}
@@ -143,7 +167,7 @@ const liveArtworkRow = `l.expires_at > ? AND EXISTS (SELECT 1 FROM artwork_looku
 	JOIN files f ON f.id = af.file_id WHERE af.lookup_id = l.id)`
 
 const artworkLookupColumns = `l.id, l.library, l.group_key, l.artist, l.album, l.title, l.state, l.tier,
-	l.candidates, l.applied, l.run, l.looked_up_at, l.expires_at`
+	l.candidates, l.applied, l.run, l.looked_up_at, l.expires_at, l.fill`
 
 // ArtworkLookupFilter narrows ListArtworkLookups.
 type ArtworkLookupFilter struct {
@@ -278,11 +302,13 @@ func (s *Store) queryArtworkLookups(ctx context.Context, q string, args ...any) 
 	byID := map[int64]int{}
 	for rows.Next() {
 		var l ArtworkLookup
+		var fill string
 		if err := rows.Scan(&l.ID, &l.Library, &l.GroupKey, &l.Artist, &l.Album, &l.Title, &l.State, &l.Tier,
-			&l.Candidates, &l.Applied, &l.Run, &l.LookedUpAt, &l.ExpiresAt); err != nil {
+			&l.Candidates, &l.Applied, &l.Run, &l.LookedUpAt, &l.ExpiresAt, &fill); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		l.Fill = decodeRowFill(fill)
 		l.FileIDs = []string{}
 		byID[l.ID] = len(out)
 		out = append(out, l)

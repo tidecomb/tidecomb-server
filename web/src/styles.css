@@ -3353,6 +3353,9 @@ table.files td.lib-open { text-align: center; padding-left: 16px; padding-right:
   padding-bottom: 4px;
 }
 .art-nothing { align-self: center; }
+.art-tracks { border-top: 1px solid var(--border); padding: 8px 12px; font-size: 13px; }
+.art-tracks > ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.art-tracks > ul > li + li { margin-top: 8px; }
 .art-cand {
   flex: 0 0 auto;
   width: 112px;

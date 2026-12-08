@@ -75,6 +75,10 @@ type artworkResultFile struct {
 	Date     string `json:"date"`
 	Track    int    `json:"track,omitempty"`
 	HasCover bool   `json:"has_cover"`
+	// The catalog ids the file carries, so a client can say whether an apply
+	// would write one.
+	MusicBrainzReleaseGroupID string `json:"musicbrainz_releasegroup_id,omitempty"`
+	ITunesCollectionID        string `json:"itunes_collection_id,omitempty"`
 }
 
 type artworkResultView struct {
@@ -97,6 +101,9 @@ type artworkResultView struct {
 	LookedUpAt int64               `json:"looked_up_at"`
 	ExpiresAt  int64               `json:"expires_at"`
 	Files      []artworkResultFile `json:"files"`
+	// Fill is what the lookup was asked to fill, which narrows an Apply
+	// chosen; null when not recorded.
+	Fill []string `json:"fill"`
 }
 
 func rowCandidates(l db.ArtworkLookup) []artlookup.Candidate {
@@ -124,6 +131,7 @@ func (s *Server) resultViews(ctx context.Context, rows []db.ArtworkLookup) ([]ar
 			v := artworkResultFile{ID: f.ID, Title: f.Title, Artist: f.Artist, Album: f.Album, Genre: f.Genre, Date: f.Date}
 			if f.Audio != nil {
 				v.Track, v.HasCover = f.Audio.Track, f.Audio.HasCover
+				v.MusicBrainzReleaseGroupID, v.ITunesCollectionID = f.Audio.MusicBrainzReleaseGroupID, f.Audio.ITunesCollectionID
 			}
 			files[f.ID] = v
 		}
@@ -133,7 +141,7 @@ func (s *Server) resultViews(ctx context.Context, rows []db.ArtworkLookup) ([]ar
 		v := artworkResultView{
 			ID: l.ID, Library: l.Library, State: l.State, Tier: l.Tier, Artist: l.Artist, Album: l.Album,
 			Title: l.Title, Single: l.Album == "", Applied: l.Applied, Run: l.Run,
-			LookedUpAt: l.LookedUpAt, ExpiresAt: l.ExpiresAt,
+			LookedUpAt: l.LookedUpAt, ExpiresAt: l.ExpiresAt, Fill: l.Fill,
 			Candidates: []artworkResultCandidate{}, Files: []artworkResultFile{},
 		}
 		for _, c := range rowCandidates(l) {
@@ -467,6 +475,22 @@ func (s *Server) handleArtworkResultsApply(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, job)
 }
 
+// rowWants narrows an Apply chosen to what the row's lookup was asked to
+// fill. A field named in replace is a later, explicit choice and is written
+// even if the lookup left it unticked.
+func rowWants(fill, row, replace []string) []string {
+	if row == nil {
+		return fill
+	}
+	out := []string{}
+	for _, f := range fill {
+		if slices.Contains(row, f) || slices.Contains(replace, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // runArtworkApply applies each choice: the switch re-read per row, the
 // picture downloaded once per row, each file through applyCandidate.
 func (s *Server) runArtworkApply(ctx context.Context, id identity, protect tagwrite.Protection, client *artlookup.Client,
@@ -490,7 +514,7 @@ func (s *Server) runArtworkApply(ctx context.Context, id identity, protect tagwr
 			rest(i, "not reached: the run was cancelled")
 			break
 		}
-		on, rowFill := s.lookupAllowed(ctx, fill)
+		on, rowFill := s.lookupAllowed(ctx, rowWants(fill, c.row.Fill, replace))
 		if ctx.Err() != nil {
 			rest(i, "not reached: the run was cancelled")
 			break

@@ -584,6 +584,55 @@ export function rowChanges(
   return out;
 }
 
+// rowFill is what Apply writes for a row (the server's rowWants): the
+// admin's fields, narrowed to what the lookup was asked to fill, plus any
+// ticked under Replace existing.
+export function rowFill(
+  admin: ArtworkFillField[],
+  row: ArtworkFillField[] | null | undefined,
+  replace: ReplaceField[]
+): ArtworkFillField[] {
+  if (!row) return admin;
+  return admin.filter((f) => row.includes(f) || (replace as ArtworkFillField[]).includes(f));
+}
+
+export type TrackChange = { label: string; text: string; written: boolean };
+
+// trackChanges is everything an apply of cand would do to one track: the
+// picture, each tag that differs (written or kept) and the catalog id.
+export function trackChanges(
+  file: {
+    album: string;
+    genre: string;
+    date: string;
+    has_cover: boolean;
+    musicbrainz_releasegroup_id?: string;
+    itunes_collection_id?: string;
+  },
+  cand: { source: string; id: string; write_album: string; genre?: string; year?: string },
+  fill: ArtworkFillField[],
+  replace: ReplaceField[]
+): TrackChange[] {
+  const labels = { album: "album", genre: "genre", date: "year" };
+  const out: TrackChange[] = [
+    { label: "picture", text: file.has_cover ? "replaces the current one" : "added", written: true },
+  ];
+  for (const c of rowChanges([file], cand, fill, replace)) {
+    const note = !c.written ? " (kept)" : c.current && replace.includes(c.field) ? " (replaces)" : "";
+    out.push({ label: labels[c.field], text: `${c.current || "—"} → ${c.value}${note}`, written: c.written });
+  }
+  const itunes = cand.source === "itunes";
+  const current = (itunes ? file.itunes_collection_id : file.musicbrainz_releasegroup_id) ?? "";
+  if (fill.includes("ids") && cand.id && cand.id !== current) {
+    out.push({
+      label: itunes ? "iTunes ID" : "MusicBrainz ID",
+      text: `${current || "—"} → ${cand.id}`,
+      written: true,
+    });
+  }
+  return out;
+}
+
 // ---- the page's "Replace existing" (Apply chosen) ----
 
 // ReplaceField is a tag Apply chosen may overwrite when the track already

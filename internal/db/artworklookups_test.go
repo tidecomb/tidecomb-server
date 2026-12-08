@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -50,5 +52,34 @@ func TestArtworkLookupsOneRowPerFileAndCap(t *testing.T) {
 	}
 	if seen, _ := s.ArtworkLookedUp(ctx, []string{"f1", "f2", "f3"}, 0); seen["f2"].Row != 0 || seen["f1"].Row == 0 || seen["f3"].Row == 0 {
 		t.Errorf("looked up = %v", seen)
+	}
+}
+
+// A table from before the fill column gains it in place, rows kept.
+func TestArtworkLookupFillColumnAdded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefill.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := s.DB().ExecContext(ctx, `ALTER TABLE artwork_lookups DROP COLUMN fill;
+		INSERT INTO artwork_lookups(library, group_key, state, looked_up_at, expires_at) VALUES('music','k','review',1,2);`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	var fill string
+	if err := s2.DB().QueryRowContext(ctx, "SELECT fill FROM artwork_lookups WHERE group_key = 'k'").Scan(&fill); err != nil || fill != "" {
+		t.Fatalf("fill = %q, %v", fill, err)
+	}
+	for _, f := range [][]string{nil, {}, {"genre", "ids"}} {
+		if got := decodeRowFill(encodeRowFill(f)); !reflect.DeepEqual(got, f) {
+			t.Fatalf("round trip %#v = %#v", f, got)
+		}
 	}
 }

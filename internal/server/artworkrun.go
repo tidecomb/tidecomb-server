@@ -598,6 +598,9 @@ loop:
 		row := db.ArtworkLookup{
 			Library: g.library, GroupKey: g.key, Artist: g.query.Artist, Tier: string(tier), Applied: -1,
 			Run: tally.Run, FileIDs: fileIDs,
+			// The run's choice, for Apply chosen later (an admin's narrower
+			// ceiling is applied then, as now).
+			Fill: append([]string{}, fill...),
 		}
 		if g.query.Single() {
 			row.Title = g.query.Title

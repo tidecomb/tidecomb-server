@@ -45,6 +45,8 @@ import {
   RESULT_TABS,
   ResultState,
   rowChanges,
+  rowFill,
+  trackChanges,
   rowOffersSkip,
   runOutcome,
   tabOffersClear,
@@ -456,8 +458,17 @@ function AlbumArtResults({
           onChoose={(i) =>
             setChosen((prev) => {
               const next = { ...prev };
-              if (next[r.id] === i || (i === r.applied && r.state === "applied")) delete next[r.id];
+              // A second click keeps the choice (Deselect undoes it). The
+              // cover already applied is no change to make.
+              if (i === r.applied && r.state === "applied") delete next[r.id];
               else next[r.id] = i;
+              return next;
+            })
+          }
+          onDeselect={() =>
+            setChosen((prev) => {
+              const next = { ...prev };
+              delete next[r.id];
               return next;
             })
           }
@@ -493,6 +504,7 @@ function ResultRow({
   libName,
   disabled,
   onChoose,
+  onDeselect,
   onApply,
   onSkip,
   onClear,
@@ -505,6 +517,7 @@ function ResultRow({
   libName: string;
   disabled: boolean;
   onChoose: (i: number) => void;
+  onDeselect: () => void;
   onApply: () => void;
   onSkip: () => void;
   onClear: () => void;
@@ -513,7 +526,9 @@ function ResultRow({
   // applied one, else the best.
   const shown = chosen ?? (r.applied >= 0 ? r.applied : 0);
   const cand = r.candidates[shown];
-  const changes = cand ? rowChanges(r.files, cand, fill, replace) : [];
+  const writes = rowFill(fill, r.fill, replace);
+  const changes = cand ? rowChanges(r.files, cand, writes, replace) : [];
+  const [open, setOpen] = useState(false);
   const head = r.single ? `${r.artist} — ${r.title ?? ""}` : `${r.artist} — ${r.album ?? ""}`;
   const thumb = currentFile(r);
   return (
@@ -523,16 +538,30 @@ function ResultRow({
           {head}
         </span>
         <span className="dup-lib">{libName}</span>
-        <span>
-          {r.single ? "single" : `${r.files.length} track${r.files.length === 1 ? "" : "s"}`}
-        </span>
+        <button
+          className="linklike"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          title="What each track would get"
+        >
+          {r.single ? "single" : `${r.files.length} track${r.files.length === 1 ? "" : "s"}`} {open ? "▾" : "▸"}
+        </button>
         <span title={new Date(r.looked_up_at * 1000).toLocaleString()}>
           looked up {formatElapsed(r.looked_up_at)}
         </span>
         <span title={new Date(r.expires_at * 1000).toLocaleString()}>{expiryLabel(r.expires_at, now)}</span>
         <span className="art-row-actions">
           {chosen !== undefined && (
-            <button onClick={onApply} disabled={disabled}>
+            <button className="linklike" onClick={onDeselect} disabled={disabled}>
+              Deselect
+            </button>
+          )}
+          {r.candidates.length > 0 && (
+            <button
+              onClick={onApply}
+              disabled={disabled || chosen === undefined}
+              title={chosen === undefined ? "Select a cover first" : undefined}
+            >
               Apply
             </button>
           )}
@@ -629,6 +658,38 @@ function ResultRow({
           )}
         </div>
       </div>
+      {open && (
+        <div className="art-tracks">
+          {cand && (
+            <div className="path-dim">
+              {chosen !== undefined
+                ? "With the selected cover:"
+                : r.applied >= 0
+                  ? "With the applied cover, if applied again:"
+                  : "With the first cover (select another to compare):"}
+            </div>
+          )}
+          <ul>
+            {r.files.map((f) => (
+              <li key={f.id}>
+                <a href={`#/file/${f.id}`}>
+                  {f.track ? `${f.track}. ` : ""}
+                  {f.title || "(no title)"}
+                </a>
+                {cand && (
+                  <ul className="artwork-changes">
+                    {trackChanges(f, cand, writes, replace).map((c) => (
+                      <li key={c.label} className={c.written ? "" : "unwritten"}>
+                        {c.label}: {c.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

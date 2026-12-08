@@ -47,7 +47,7 @@ Apply chosen) may replace both. Catalog ids go in their own tags (`internal/cata
 NOT EXISTS` and never touched by a `user_version` bump. Rows belong to files, not users or runs: each file is in at most
 one row (a newer lookup replaces it), anyone who can write the library sees and decides it, and each row has its own
 `expires_at` (admin's `artwork_lookup_keep_days`, 7, 1-90; changing it re-times existing rows) under a 20,000-file cap.
-A group only partly written is split: the files missed get their own row, never `applied`. A bulk run leaves out files that have a row unless "Look these up again" (the summary's `looked_up_rows` says where they are); a one-file lookup answers from the row unless
+Each row keeps its run's `fill` (`''` = not recorded) and Apply chosen is narrowed to it, except fields named in `replace` (`rowWants`, mirrored by `rowFill`; `trackChanges` mirrors `changes`). A group only partly written is split: the files missed get their own row, never `applied`. A bulk run leaves out files that have a row unless "Look these up again" (the summary's `looked_up_rows` says where they are); a one-file lookup answers from the row unless
 `?fresh=1`. Clear by tab is `?state=` across every library the caller writes (not the page's library filter).
 
 **Web** (also governed by `frontend.md`). Entries: the file page's Tools › Artwork Lookup… (`artworklookupdialog.tsx`)
