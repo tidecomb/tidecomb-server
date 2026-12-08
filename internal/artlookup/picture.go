@@ -3,6 +3,7 @@ package artlookup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg" // register decoders for DecodeConfig
@@ -27,29 +28,33 @@ type Picture struct {
 	Width, Height int
 }
 
+// ErrBadPicture is matched (errors.Is) by every refusal CheckPicture makes:
+// the picture itself is unusable, as opposed to the download failing.
+var ErrBadPicture = errors.New("picture refused")
+
 // CheckPicture validates bytes already in hand: JPEG or PNG by content (and
 // decoding as that format), at most MaxBytes and MaxEdge, at least MinEdge.
 func CheckPicture(data []byte) (Picture, error) {
 	if len(data) > MaxBytes {
-		return Picture{}, fmt.Errorf("picture is over %d bytes", MaxBytes)
+		return Picture{}, fmt.Errorf("%w: picture is over %d bytes", ErrBadPicture, MaxBytes)
 	}
 	ct := http.DetectContentType(data)
 	if ct != "image/jpeg" && ct != "image/png" {
-		return Picture{}, fmt.Errorf("picture is %s, not JPEG or PNG", ct)
+		return Picture{}, fmt.Errorf("%w: picture is %s, not JPEG or PNG", ErrBadPicture, ct)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return Picture{}, fmt.Errorf("picture cannot be read: %w", err)
+		return Picture{}, fmt.Errorf("%w: picture cannot be read: %w", ErrBadPicture, err)
 	}
 	if "image/"+format != ct {
-		return Picture{}, fmt.Errorf("picture content is %s but decodes as %s", ct, format)
+		return Picture{}, fmt.Errorf("%w: picture content is %s but decodes as %s", ErrBadPicture, ct, format)
 	}
 	edge := max(cfg.Width, cfg.Height)
 	if edge > MaxEdge {
-		return Picture{}, fmt.Errorf("picture is %dx%d, over %d px", cfg.Width, cfg.Height, MaxEdge)
+		return Picture{}, fmt.Errorf("%w: picture is %dx%d, over %d px", ErrBadPicture, cfg.Width, cfg.Height, MaxEdge)
 	}
 	if edge < MinEdge {
-		return Picture{}, fmt.Errorf("picture is only %dx%d", cfg.Width, cfg.Height)
+		return Picture{}, fmt.Errorf("%w: picture is only %dx%d", ErrBadPicture, cfg.Width, cfg.Height)
 	}
 	return Picture{Data: data, ContentType: ct, Width: cfg.Width, Height: cfg.Height}, nil
 }

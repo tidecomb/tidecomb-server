@@ -51,6 +51,12 @@ type tagPatch struct {
 	// file is not a fact about anything, and offering it would put a field
 	// in the UI that means nothing. See unsupportedForAudio.
 	GPS *string `json:"gps"`
+
+	// The catalog ids (TC-0228) are written only by online artwork lookup,
+	// with the id of the release whose cover it embedded; they are never
+	// read from a request body, so PATCH /api/files/{id} cannot set them.
+	MusicBrainzReleaseGroupID *string `json:"-"`
+	ITunesCollectionID        *string `json:"-"`
 }
 
 // normKeywords normalizes an optional keyword list for writing: nil (leave
@@ -77,6 +83,9 @@ func tagFieldsFrom(p tagPatch) tagwrite.Fields {
 		Track:       p.Track,
 		Rating:      p.Rating,
 		Keywords:    normKeywords(p.Keywords),
+
+		MusicBrainzReleaseGroupID: p.MusicBrainzReleaseGroupID,
+		ITunesCollectionID:        p.ITunesCollectionID,
 	}
 }
 
@@ -241,22 +250,20 @@ func writeTagsFor(kind config.MediaType, abs string, p tagPatch, protect tagwrit
 // writer is chosen by the file's own kind — kid3-cli for video/audio
 // (MP4-container ilst tags, edited in place), exiftool for photos
 // (EXIF/XMP) — and photos accept a narrower field set.
+//
+// The gates and the write are writeTagPatch, which online artwork lookup
+// calls too (TC-0228).
 func (s *Server) handleFileUpdate(w http.ResponseWriter, r *http.Request) {
 	f := s.fileByID(w, r)
 	if f == nil {
 		return
 	}
-	if !caller(r).canWrite(f.Library) {
-		jsonError(w, http.StatusForbidden, "write access required")
+	t, e := s.writeAccess(r.Context(), caller(r), f)
+	if e != nil {
+		s.fail(w, e)
 		return
 	}
-	lib, err := s.library(r.Context(), f.Library)
-	if err != nil {
-		s.internalError(w, err)
-		return
-	}
-	kind := fileKind(f, lib)
-	if !editableMediaType(kind) {
+	if !editableMediaType(t.kind) {
 		jsonError(w, http.StatusBadRequest, "metadata editing is not supported for this file type")
 		return
 	}
@@ -265,89 +272,8 @@ func (s *Server) handleFileUpdate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if patch.Rating != nil && (*patch.Rating < 0 || *patch.Rating > 5) {
-		jsonError(w, http.StatusBadRequest, "rating must be between 0 and 5")
-		return
-	}
-	if kind == config.MediaTypePhoto {
-		dropUnchangedPhotoDate(&patch, f.Date)
-		// Reject rather than silently drop: the kind-aware UI never sends
-		// these, so one arriving means the caller is confused about what a
-		// photo can store, and a silent drop would look like a failed edit.
-		if bad := unsupportedForPhoto(patch); len(bad) > 0 {
-			jsonError(w, http.StatusBadRequest,
-				"these fields cannot be stored in a photo: "+strings.Join(bad, ", "))
-			return
-		}
-		// Dates and coordinates are validated up front so a malformed one is
-		// a bad request rather than a write failure.
-		if err := photoFieldsFrom(patch).Validate(); err != nil {
-			jsonError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	} else if kind == config.MediaTypeAudio {
-		if bad := unsupportedForAudio(patch); len(bad) > 0 {
-			jsonError(w, http.StatusBadRequest,
-				"these fields cannot be written to an audio file: "+strings.Join(bad, ", "))
-			return
-		}
-	} else if patch.GPS != nil {
-		// Video: validate the coordinate up front, for the same reason the
-		// photo branch does — a malformed one is a bad request, not a write
-		// that fails halfway through a file.
-		if err := photowrite.ValidateLocation(*patch.GPS); err != nil {
-			jsonError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-
-	// ⚠️ Checked here rather than before the body is read: which tools this
-	// edit needs depends on the patch, since a video location is written with
-	// exiftool while the rest of a video edit is kid3.
-	if ok, msg := writerAvailable(kind, patch.GPS != nil); !ok {
-		jsonError(w, http.StatusServiceUnavailable, msg)
-		return
-	}
-
-	abs, err := s.absPath(r.Context(), f)
-	if err != nil {
-		jsonError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	if !pathWritable(lib.Path) {
-		jsonError(w, http.StatusConflict,
-			"library is not writable by the server: mount it read-write and run the container as a user that owns the media files")
-		return
-	}
-
-	if err := s.timeTagWrite(f.Library, func() (tagwrite.Route, error) {
-		return writeTagsFor(kind, abs, patch, s.protection(r))
-	}); err != nil {
-		// Surface the writer's message (permission, unsupported file,
-		// etc.) — it is operator-actionable, not sensitive.
-		s.report(r.Context(), telemetry.Signal{
-			Event: writeEvent(err), Library: f.Library, FileID: f.ID,
-			Path: f.Path, Detail: "writing metadata tags", Err: err,
-		})
-		jsonError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-
-	// context.WithoutCancel: the tags are already on disk by this point, so
-	// a client that hangs up now (the rating widget firing several PATCHes
-	// and cancelling the losers, a closed tab, a slow reindex on a large
-	// file that outlasts the connection) must not abort the reindex too —
-	// that would leave the write on disk and the DB/search index
-	// permanently out of step, which looks to the user like the edit never
-	// took, forever, until something else re-scans the file. See
-	// TC-0120.
-	refreshCtx := context.WithoutCancel(r.Context())
-	if _, _, err := scan.RefreshFile(refreshCtx, s.store, *lib, f.ID); err != nil {
-		// The file was written; only the re-index failed. Report it so
-		// the mismatch is visible rather than silently generic.
-		slog.ErrorContext(refreshCtx, "reindexing after a metadata edit",
-			"library", f.Library, "path", f.Path, "err", err)
-		jsonError(w, http.StatusInternalServerError, "file written but reindex failed: "+err.Error())
+	if e := s.writeTagPatch(r.Context(), t, patch, s.protection(r), "writing metadata tags"); e != nil {
+		s.fail(w, e)
 		return
 	}
 
@@ -359,6 +285,93 @@ func (s *Server) handleFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, f)
+}
+
+// writeTagPatch validates patch for the file's kind, checks the tools and the
+// mount, writes it, and re-indexes the file. t comes from writeAccess, and
+// the caller has already refused a kind that is not editable. detail names
+// the write in a failure's event ("writing metadata tags").
+//
+// It is the core of handleFileUpdate, and the one way online artwork lookup
+// writes fields (TC-0228): the same validation, tool check, offline, trash
+// and mount gates, the same event on failure, the same re-index.
+func (s *Server) writeTagPatch(ctx context.Context, t *writeTarget, patch tagPatch, protect tagwrite.Protection, detail string) *apiError {
+	f, kind := t.f, t.kind
+	if patch.Rating != nil && (*patch.Rating < 0 || *patch.Rating > 5) {
+		return refuse(http.StatusBadRequest, "rating must be between 0 and 5")
+	}
+	if kind == config.MediaTypePhoto {
+		dropUnchangedPhotoDate(&patch, f.Date)
+		// Reject rather than silently drop: the kind-aware UI never sends
+		// these, so one arriving means the caller is confused about what a
+		// photo can store, and a silent drop would look like a failed edit.
+		if bad := unsupportedForPhoto(patch); len(bad) > 0 {
+			return refuse(http.StatusBadRequest,
+				"these fields cannot be stored in a photo: "+strings.Join(bad, ", "))
+		}
+		// Dates and coordinates are validated up front so a malformed one is
+		// a bad request rather than a write failure.
+		if err := photoFieldsFrom(patch).Validate(); err != nil {
+			return refuse(http.StatusBadRequest, err.Error())
+		}
+	} else if kind == config.MediaTypeAudio {
+		if bad := unsupportedForAudio(patch); len(bad) > 0 {
+			return refuse(http.StatusBadRequest,
+				"these fields cannot be written to an audio file: "+strings.Join(bad, ", "))
+		}
+	} else if patch.GPS != nil {
+		// Video: validate the coordinate up front, for the same reason the
+		// photo branch does — a malformed one is a bad request, not a write
+		// that fails halfway through a file.
+		if err := photowrite.ValidateLocation(*patch.GPS); err != nil {
+			return refuse(http.StatusBadRequest, err.Error())
+		}
+	}
+
+	// ⚠️ Checked here rather than before the body is read: which tools this
+	// edit needs depends on the patch, since a video location is written with
+	// exiftool while the rest of a video edit is kid3.
+	if ok, msg := writerAvailable(kind, patch.GPS != nil); !ok {
+		return refuse(http.StatusServiceUnavailable, msg)
+	}
+	if e := s.mount(t); e != nil {
+		return e
+	}
+
+	if err := s.timeTagWrite(f.Library, func() (tagwrite.Route, error) {
+		return writeTagsFor(kind, t.abs, patch, protect)
+	}); err != nil {
+		// Surface the writer's message (permission, unsupported file,
+		// etc.) — it is operator-actionable, not sensitive.
+		s.report(ctx, telemetry.Signal{
+			Event: writeEvent(err), Library: f.Library, FileID: f.ID,
+			Path: f.Path, Detail: detail, Err: err,
+		})
+		return refuse(http.StatusUnprocessableEntity, err.Error())
+	}
+	return s.reindexAfterWrite(ctx, t, "reindexing after a metadata edit")
+}
+
+// reindexAfterWrite re-reads a file the server has just written.
+//
+// context.WithoutCancel: the bytes are already on disk by this point, so
+// a client that hangs up now (the rating widget firing several PATCHes
+// and cancelling the losers, a closed tab, a slow reindex on a large
+// file that outlasts the connection) must not abort the reindex too —
+// that would leave the write on disk and the DB/search index
+// permanently out of step, which looks to the user like the edit never
+// took, forever, until something else re-scans the file. See
+// TC-0120.
+func (s *Server) reindexAfterWrite(ctx context.Context, t *writeTarget, what string) *apiError {
+	refreshCtx := context.WithoutCancel(ctx)
+	if _, _, err := scan.RefreshFile(refreshCtx, s.store, *t.lib, t.f.ID); err != nil {
+		// The file was written; only the re-index failed. Report it so
+		// the mismatch is visible rather than silently generic.
+		slog.ErrorContext(refreshCtx, what,
+			"library", t.f.Library, "path", t.f.Path, "err", err)
+		return refuse(http.StatusInternalServerError, "file written but reindex failed: "+err.Error())
+	}
+	return nil
 }
 
 // chapterInput is one chapter in a chapter-edit request: a start offset

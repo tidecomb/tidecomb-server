@@ -75,6 +75,23 @@ func IsPlaceholder(s string) bool {
 	return placeholders[strings.TrimSpace(nonWord.ReplaceAllString(strings.ToLower(s), " "))]
 }
 
+// genrePlaceholders stand in for a missing genre: "Other" is ID3v1 genre 12,
+// which taggers wrote when they had to write something.
+var genrePlaceholders = map[string]bool{
+	"":              true,
+	"unknown":       true,
+	"unknown genre": true,
+	"other":         true,
+	"genre":         true,
+}
+
+// IsPlaceholderGenre reports whether a genre tag is empty or a stand-in
+// ("Unknown", "Other", "Genre"): a lookup may fill it without anyone ticking
+// "replace" (TC-0228, Revision §3).
+func IsPlaceholderGenre(s string) bool {
+	return genrePlaceholders[strings.TrimSpace(nonWord.ReplaceAllString(strings.ToLower(s), " "))]
+}
+
 var (
 	releaseSuffix = regexp.MustCompile(`(?i)\s+-\s+(single|ep)$`)
 	noteDash      = regexp.MustCompile(`(?i)\s+-\s+[^-]*\b(remaster(ed)?|deluxe|edition|expanded|anniversary|bonus|version|mono|stereo|reissue|remix(es)?|mix|edit|extended|radio|feat\.?|featuring)\b[^-]*$`)

@@ -2961,9 +2961,11 @@ paths:
         (not multipart), as `image/jpeg` or `image/png`.
 
         This is the one way a picture gets *into* a file, so a separate tool (a
-        tagger, a script) can set artwork through the API. Tidecomb still never
-        fetches, generates, chooses, resizes or re-encodes a picture: **the
-        bytes sent are the bytes embedded**, and the format is sniffed from
+        tagger, a script) can set artwork through the API. Tidecomb never
+        generates, resizes or re-encodes a picture, and fetches one only through
+        online artwork lookup (off by default; `/files/{id}/artwork/candidates`,
+        which embeds through this same write): **the bytes sent are the bytes
+        embedded**, and the format is sniffed from
         the content, never from `Content-Type` or a file name. At most 10 MiB
         and 6000 px on the long edge.
 
@@ -2997,11 +2999,111 @@ paths:
         "400": { description: "Not an audio file, or the picture cannot be read.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "Mount is read-only, or the file already carries two or more pictures.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "The library is offline or its mount is read-only, the record points into the library's trash, or the file already carries two or more pictures.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { description: "The format is not one artwork is written to (not mp3, m4a, m4b or flac), or the body is not a JPEG or PNG.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "The picture is over 6000 px on its long edge, or the write did not take effect (the file is unchanged).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "kid3-cli is not installed on the server. Not retryable; an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /files/{id}/artwork/candidates:
+    get:
+      tags: [edit]
+      summary: Look one audio file up in the online catalogs (artwork lookup)
+      description: |
+        Online artwork lookup for one file (TC-0228). **Synchronous**: the
+        server asks the catalogs while the request waits, paced by its
+        per-host rate limits (iTunes one request every 3 s, shared with any
+        other lookup on the server), so an answer can take several seconds,
+        longer while another lookup is running.
+
+        Gate order: library write access (403), then the lookup switch (409
+        while a global admin has not turned it on; see `GET /integrations`),
+        then the file: audio only (400), mp3, m4a/m4b or flac (415), kid3-cli
+        present (503), and every gate apply would refuse it at (409: offline,
+        trash, read-only, two pictures), so no request is spent on a file that
+        cannot take the result. **`has_cover` is ignored**: one file is always looked
+        up, and applying replaces its picture.
+
+        What is sent: the file's stored catalog ids first, if it has any; then,
+        when its album is real, an album search (album artist, else artist,
+        plus album), and a song search (artist plus title). A placeholder album
+        ("Unknown Album") is searched as a single, by artist and title only.
+        The answers are merged and ranked, best first, at most 8. Each
+        candidate carries **only its own catalog's id**.
+
+        Each candidate has a `ref` to pass to `POST .../artwork/apply`, and
+        `changes`: what applying it would write, within the admin's fill
+        fields, beside the file's current values.
+      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkCandidates" }
+        "400": { description: "Not an audio file.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Online artwork lookup is turned off by the server's admin; or the file could not take the result (library offline or read-only, record in the trash, two or more pictures). Nothing was sent.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "415": { description: "The format is not one artwork is written to (not mp3, m4a, m4b or flac).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "A catalog kept refusing requests (its rate limit) after the server backed off. Nothing was changed; try again later.", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkRateLimited" } } } }
+        "502": { description: "The catalogs could not be asked (network failure).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "kid3-cli is not installed on the server.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /files/{id}/artwork/apply:
+    post:
+      tags: [edit]
+      summary: Apply one artwork lookup candidate to one file
+      description: |
+        Applies a candidate from `GET .../artwork/candidates`, in a fixed order:
+
+        1. **Every gate first**, before anything is fetched or written: write
+           access (403), the lookup switch (409) and the fill ceiling (422 for a
+           field the admin does not allow, or that is never filled), audio
+           mp3/m4a/m4b/flac with kid3-cli (400/415/503), the `ref` (422), the
+           library online, the record not in the trash, the mount writable, and
+           the file carrying at most one picture (all 409).
+        2. **The picture is downloaded and checked**: JPEG or PNG by content, at
+           most 10 MiB and 6000 px, at least 200 px. A refused picture is 422 and
+           nothing is written.
+        3. **The fields** in `fill` (album, genre, date) the candidate has a
+           different value for: each only when the file's value is missing or a
+           placeholder (album: empty or e.g. "Unknown Album"; genre: empty,
+           "Unknown", "Other", "Genre"; date: empty), or when `replace` names it.
+           The date is written as the year. Title, artist, album artist, track,
+           comment, rating and keywords are never written.
+        4. **The picture**, replacing the file's one picture or adding it.
+        5. **The candidate's catalog id** (iTunes collection id or MusicBrainz
+           release-group id), when `ids` is filled and the file holds another
+           value for it or none: the id follows the picture just embedded.
+
+        After each write the server re-reads the file and **guards the record**:
+        only the fields that write meant to change may differ, and they must
+        hold the values written; the comment, title, artist, album artist,
+        track, rating, keywords and catalog number must not change at all. A
+        trip stops the apply (500 with `guard`); what was written before it is
+        listed in `wrote`.
+
+        Responds with the refreshed record, what was written, and the fields
+        kept because the file has a value and `replace` did not name them.
+      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkApply" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkApplyResult" }
+        "400": { description: "Not an audio file, an invalid body, or `replace` names a field that is not filled or not album/genre/date.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Lookup is turned off; or the library is offline, read-only, the record points into the trash, or the file carries two or more pictures. Nothing was fetched or written.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "415": { description: "The format is not one artwork is written to.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "`fill` names a field the admin does not allow; the `ref` is not valid for this file or has expired (look the file up again); the candidate's picture was refused (nothing written); or a write did not take effect (`wrote` says what had been written before it).", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkApplyFailure" } } } }
+        "429": { description: "The picture's host kept refusing requests. Nothing was written.", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkRateLimited" } } } }
+        "500": { description: "The record guard tripped (`guard` holds the step and the difference), or another failure part way (`wrote`).", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkApplyFailure" } } } }
+        "502": { description: "The picture could not be downloaded. Nothing was written.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "kid3-cli is not installed on the server.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /files/{id}/thumbnail/preview:
     get:
       tags: [edit]
@@ -5443,6 +5545,153 @@ components:
           items: { type: string }
           description: "Everything a lookup sends: the artist, album and title text of what is looked up, or a release's catalog id."
           example: ["artist", "album", "title", "catalog_id"]
+
+
+    ArtworkCandidates:
+      type: object
+      required: [file, fill, candidates]
+      properties:
+        file: { $ref: "#/components/schemas/ArtworkFileValues" }
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "What this server lets lookups fill (the admin's ceiling): the fields a dialog offers, ticked by default."
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/ArtworkCandidate" }
+          description: "Best first, at most 8. Empty when nothing was found."
+        skipped:
+          type: boolean
+          description: "Nothing was sent: the file has no artist (or, with a placeholder album, no title) and no stored id."
+        errors:
+          type: array
+          items: { type: string }
+          description: "A catalog that failed (other than by rate limit); the others were still asked."
+
+    ArtworkFileValues:
+      type: object
+      description: "What the file holds now, for the fields a lookup fills."
+      required: [album, genre, date, has_cover]
+      properties:
+        album: { type: string }
+        genre: { type: string }
+        date: { type: string }
+        has_cover: { type: boolean }
+        musicbrainz_releasegroup_id: { type: string }
+        itunes_collection_id: { type: string }
+
+    ArtworkCandidate:
+      type: object
+      required: [ref, source, artist, album, score, tier, thumb_url, image_url, id, kind, write_album, changes]
+      properties:
+        ref:
+          type: string
+          description: >
+            Opaque; pass it to `POST /files/{id}/artwork/apply`. It is bound to this
+            file and holds exactly what this candidate would write, signed by the
+            server, so apply writes what was shown without asking the catalog
+            again. Valid for 24 hours or until the server restarts; after that
+            apply answers 422 and the client looks the file up again.
+        source: { type: string, enum: [itunes, musicbrainz] }
+        artist: { type: string }
+        album: { type: string, description: "The catalog's own name for the release." }
+        title: { type: string, description: "A song search's matching track." }
+        score:
+          type: number
+          description: "1.0 exact (also a stored id); 0.95 exact once edition notes are dropped, or artist + title on the artist's own release; 0.85 an exact title only on a compilation; lower is only similar."
+        tier:
+          type: string
+          enum: [exact, compilation, best, ""]
+          description: "The strictest auto-apply tier that would take this candidate without asking; empty below the Best match floor (0.5)."
+        thumb_url: { type: string, description: "A small cover on the catalog's image host, for the browser to load (about 200 px)." }
+        image_url: { type: string, description: "The cover apply embeds (600 px from iTunes, 500 px from the Cover Art Archive)." }
+        id: { type: string, description: "This release's id in its own catalog: an iTunes collection id (digits) or a MusicBrainz release-group id (UUID)." }
+        by_id: { type: boolean, description: "Found from the file's stored id rather than a text search." }
+        kind: { type: string, enum: [album, ep, single, compilation] }
+        write_album: { type: string, description: "The album name as it would be written (\" - Single\", bracketed and dash notes dropped)." }
+        genre: { type: string, description: "iTunes only." }
+        year: { type: string }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/ArtworkChange" }
+
+    ArtworkChange:
+      type: object
+      description: "One field applying the candidate would write, within the admin's fill fields. A field whose value is already the candidate's, or that the candidate has no value for, is left out."
+      required: [field, current, value, fills]
+      properties:
+        field:
+          type: string
+          enum: [album, genre, date, musicbrainz_releasegroup_id, itunes_collection_id]
+        current: { type: string }
+        value: { type: string }
+        fills:
+          type: boolean
+          description: "True when filling the field is enough (the current value is missing or a placeholder). False: written only when apply's `replace` names the field. Always true for an id, which follows the picture."
+
+    ArtworkApply:
+      type: object
+      required: [ref]
+      properties:
+        ref: { type: string, description: "A candidate's `ref`." }
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "Narrows what is filled. Absent: everything the admin allows. `[]`: the picture only."
+        replace:
+          type: array
+          items: { type: string, enum: [album, genre, date] }
+          description: "Fields whose present value the user chose to overwrite. Each must also be filled."
+
+    ArtworkWrote:
+      type: object
+      required: [fields, picture, ids]
+      properties:
+        fields: { type: array, items: { type: string } }
+        picture: { type: boolean }
+        ids: { type: array, items: { type: string } }
+
+    ArtworkApplyResult:
+      type: object
+      required: [file, wrote, kept]
+      properties:
+        file: { $ref: "#/components/schemas/MediaFile" }
+        wrote: { $ref: "#/components/schemas/ArtworkWrote" }
+        kept:
+          type: array
+          items: { type: string }
+          description: "Fields the candidate had another value for, kept because the file has one and `replace` did not name them."
+
+    ArtworkApplyFailure:
+      type: object
+      description: "A refusal before anything is written carries only `error`; a failure once writing began also carries `wrote`."
+      required: [error]
+      properties:
+        error: { type: string }
+        wrote: { $ref: "#/components/schemas/ArtworkWrote" }
+        guard:
+          type: object
+          description: "Present when the record guard stopped the apply."
+          required: [step, diff]
+          properties:
+            step: { type: string, enum: [fields, picture, ids] }
+            diff:
+              type: array
+              items:
+                type: object
+                required: [field, before, after]
+                properties:
+                  field: { type: string }
+                  before: { type: string }
+                  after: { type: string }
+                  expected: { type: string, description: "Set for a field the write meant to change: what it should now hold." }
+
+    ArtworkRateLimited:
+      type: object
+      required: [error, rate_limited]
+      properties:
+        error: { type: string }
+        rate_limited: { type: string, description: "The host that kept refusing." }
 
     Settings:
       type: object

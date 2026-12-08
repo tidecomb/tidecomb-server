@@ -318,6 +318,13 @@ type Server struct {
 	// reach it only through artworkLookup (artworklookup.go), which refuses
 	// while a global admin has not turned the feature on.
 	artlookup *artlookup.Client
+	// artRefKey signs the candidate references a one-file lookup hands out
+	// (artworkapply.go): random per process, so a restart retires them.
+	artRefKey []byte
+	// artworkWriteHook, when set (tests only), runs after each write an
+	// artwork apply makes and before its guard re-reads the record, so a
+	// test can change the file behind the write's back and see the guard trip.
+	artworkWriteHook func(step string, t *writeTarget)
 
 	// announce is the deployment's ceiling plus the resolved instance/host/
 	// port/TXT to advertise; announceCloser is the live responder handle
@@ -534,6 +541,7 @@ func newServer(o Options) (*Server, http.Handler) {
 		s.sourceURL = DefaultSourceURL
 	}
 	s.artlookup = artlookup.New(artlookup.Config{Version: APIVersion, SourceURL: s.sourceURL})
+	s.artRefKey = newRefKey()
 	s.metrics = metrics.New(APIVersion, runtime.Version())
 	s.renders = newRenderGate(DefaultConvertWorkers(), s.metrics)
 	s.metrics.SetSnapshotSource(newMetricsSource(s).snapshot)
@@ -677,6 +685,10 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("PUT /api/files/{id}/thumbnail", s.auth(s.handleThumbnailPick))
 	mux.Handle("GET /api/files/{id}/thumbnail/preview", s.auth(s.handleThumbnailPreview))
 	mux.Handle("PUT /api/files/{id}/artwork", s.auth(s.handleArtworkSet))
+	// Online artwork lookup for one file (TC-0228): write access, then the
+	// lookup gate (409 while off). See artworkapply.go.
+	mux.Handle("GET /api/files/{id}/artwork/candidates", s.auth(s.handleArtworkCandidates))
+	mux.Handle("POST /api/files/{id}/artwork/apply", s.auth(s.handleArtworkApply))
 	mux.Handle("GET /api/files/{id}/keyframes", s.auth(s.handleKeyframes))
 	mux.Handle("GET /api/files/{id}/waveform", s.auth(s.handleWaveform))
 	mux.Handle("POST /api/files/{id}/cut", s.auth(s.handleCut))
