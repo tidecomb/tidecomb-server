@@ -141,6 +141,15 @@ func (s *Store) DeleteLibrary(ctx context.Context, id string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM device_tokens WHERE library = ?", id); err != nil {
 		return err
 	}
+	// Artwork lookup results, same no-FK reason: a library later created
+	// with the same id must not inherit decisions about files it never had.
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM artwork_lookup_files WHERE lookup_id IN (SELECT id FROM artwork_lookups WHERE library = ?)`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM artwork_lookups WHERE library = ?", id); err != nil {
+		return err
+	}
 	// Finished-job history, same no-FK reason. A batch pass that also
 	// touched another library goes too: it can no longer be shown to anyone
 	// but a global admin (canSeeJob needs read access to every library it

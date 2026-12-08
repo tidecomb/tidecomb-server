@@ -325,6 +325,14 @@ type Server struct {
 	// artwork apply makes and before its guard re-reads the record, so a
 	// test can change the file behind the write's back and see the guard trip.
 	artworkWriteHook func(step string, t *writeTarget)
+	// artworkRuns is the one artwork run at a time, a bulk lookup or an
+	// Apply chosen (artworkjob.go, TC-0228 stage 5).
+	artworkRuns *artworkRuns
+	// artworkSources and artworkPicture, when set (tests only), replace
+	// the catalogs a lookup asks and the picture download, so a test runs
+	// many groups without the network or the process-wide 3 s pacing.
+	artworkSources func() []artlookup.Source
+	artworkPicture func(ctx context.Context, url string) (artlookup.Picture, error)
 
 	// announce is the deployment's ceiling plus the resolved instance/host/
 	// port/TXT to advertise; announceCloser is the live responder handle
@@ -521,6 +529,7 @@ func newServer(o Options) (*Server, http.Handler) {
 		encodeApply:      newEncodeApplyBatch(),
 		qc:               newQualityChecker(),
 		cuts:             newCutter(),
+		artworkRuns:      newArtworkRuns(),
 
 		fallbackFlagMode:   o.Transcode.Mode,
 		transcodeMaxWidth:  o.Transcode.MaxWidth,
@@ -560,6 +569,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	s.cuts.onDone = s.recordJob
 	s.similarRuns.onDone = s.recordJob
 	s.scanAll.onDone = s.recordJob
+	s.artworkRuns.onDone = s.recordJob
 	if host, err := os.Hostname(); err == nil {
 		s.hostName = discovery.InstanceName(host)
 	} else {
@@ -689,6 +699,19 @@ func newServer(o Options) (*Server, http.Handler) {
 	// lookup gate (409 while off). See artworkapply.go.
 	mux.Handle("GET /api/files/{id}/artwork/candidates", s.auth(s.handleArtworkCandidates))
 	mux.Handle("POST /api/files/{id}/artwork/apply", s.auth(s.handleArtworkApply))
+	// Online artwork lookup over a selection, and the Album art page's
+	// results (TC-0228 stage 5). Write access per library is checked in the
+	// handlers; starting and applying also pass the lookup gate (409 while
+	// off). See artworkrun.go and artworkresults.go.
+	mux.Handle("POST /api/artwork/lookups/summary", s.auth(s.handleArtworkLookupSummary))
+	mux.Handle("POST /api/artwork/lookups", s.auth(s.handleArtworkLookupStart))
+	mux.Handle("GET /api/artwork/lookups", s.auth(s.handleArtworkLookupStatus))
+	mux.Handle("DELETE /api/artwork/lookups", s.auth(s.handleArtworkLookupCancel))
+	mux.Handle("GET /api/artwork/results", s.auth(s.handleArtworkResults))
+	mux.Handle("GET /api/artwork/results/count", s.auth(s.handleArtworkResultsCount))
+	mux.Handle("POST /api/artwork/results/apply", s.auth(s.handleArtworkResultsApply))
+	mux.Handle("POST /api/artwork/results/skip", s.auth(s.handleArtworkResultsSkip))
+	mux.Handle("DELETE /api/artwork/results", s.auth(s.handleArtworkResultsClear))
 	mux.Handle("GET /api/files/{id}/keyframes", s.auth(s.handleKeyframes))
 	mux.Handle("GET /api/files/{id}/waveform", s.auth(s.handleWaveform))
 	mux.Handle("POST /api/files/{id}/cut", s.auth(s.handleCut))

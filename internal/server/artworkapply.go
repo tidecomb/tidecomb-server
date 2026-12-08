@@ -275,6 +275,10 @@ type artworkCandidatesView struct {
 	// title) and no stored id, so nothing was sent.
 	Skipped bool     `json:"skipped,omitempty"`
 	Errors  []string `json:"errors,omitempty"`
+	// Result is set when the answer is the file's stored results row
+	// (stage 5): its candidates were found at LookedUpAt and no catalog
+	// was asked now. ?fresh=1 asks the catalogs anyway and replaces it.
+	Result *artworkRowRef `json:"result,omitempty"`
 }
 
 // lookupQuery is what a file's record lets a lookup send: artist, album,
@@ -347,18 +351,41 @@ func (s *Server) handleArtworkCandidates(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	res, err := artlookup.NewLookup(client).File(ctx, lookupQuery(f, cur))
+	// A file with a results row is answered from it (Revision §5: no
+	// re-asking within the retention), unless the user asks again.
+	row, err := s.store.ArtworkLookupForFile(ctx, f.ID, time.Now().Unix())
 	if err != nil {
-		if ctx.Err() != nil {
-			return // the caller left; nothing to answer
-		}
-		lookupFailed(w, err)
+		s.internalError(w, err)
 		return
+	}
+	var res artlookup.Result
+	var from *artworkRowRef
+	if row != nil && r.URL.Query().Get("fresh") != "1" {
+		res = artlookup.Result{Candidates: rowCandidates(*row)}
+		from = &artworkRowRef{ID: row.ID, State: row.State, Applied: row.Applied, LookedUpAt: row.LookedUpAt, ExpiresAt: row.ExpiresAt}
+	} else {
+		q := lookupQuery(f, cur)
+		res, err = s.newArtLookup(client).File(ctx, q)
+		if err != nil {
+			if ctx.Err() != nil {
+				return // the caller left; nothing to answer
+			}
+			lookupFailed(w, err)
+			return
+		}
+		fresh, err := s.replaceFileRow(ctx, row, f, q, res)
+		if err != nil {
+			s.internalError(w, err)
+			return
+		}
+		if fresh != nil {
+			from = &artworkRowRef{ID: fresh.ID, State: fresh.State, Applied: -1, LookedUpAt: fresh.LookedUpAt, ExpiresAt: fresh.ExpiresAt}
+		}
 	}
 	now := time.Now().Unix()
 	idsWritable := catalogid.Supported(f.Path)
 	out := artworkCandidatesView{File: cur, Fill: fill, Candidates: []artworkCandidateView{},
-		Skipped: res.Skipped, Errors: res.Errors}
+		Skipped: res.Skipped, Errors: res.Errors, Result: from}
 	for _, c := range res.Candidates {
 		ref := candidateRef{File: f.ID, Issued: now, Source: c.Source, ID: c.ID, ImageURL: c.ImageURL,
 			Album: c.WriteAlbum, Genre: c.Genre, Year: c.Year}
@@ -469,7 +496,7 @@ func (s *Server) handleArtworkApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pic, err := client.Picture(r.Context(), ref.ImageURL)
+	pic, err := s.fetchPicture(r.Context(), client, ref.ImageURL)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -496,6 +523,7 @@ func (s *Server) handleArtworkApply(w http.ResponseWriter, r *http.Request) {
 		s.applyFailed(w, fe.err, wrote)
 		return
 	}
+	s.recordOneFileApply(ctx, f.ID, ref)
 	writeJSON(w, res)
 }
 

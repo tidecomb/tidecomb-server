@@ -5,8 +5,9 @@
 // (scanjob.go), converter (convertjob.go), installer (setupjob.go),
 // transcriber (transcribejob.go), transcribeBatch (transcribebatchjob.go),
 // encodeApplyBatch (encodeapplyjob.go), cutter (cutjob.go, stage 7),
-// similarRuns (similarjob.go, the similar-media item's stage 2) and
-// scanAll (scanalljob.go).
+// similarRuns (similarjob.go, the similar-media item's stage 2),
+// scanAll (scanalljob.go) and artworkRuns (artworkjob.go, TC-0228 stage 5:
+// a tenth, so "nine" below is now ten).
 //
 // This file only aggregates, sorts and applies the access rules. It does
 // not change what any registry stores or how it is written — each keeps
@@ -140,6 +141,7 @@ func (s *Server) snapshotJobs() []jobView {
 	raw = append(raw, s.cuts.snapshot()...)
 	raw = append(raw, s.similarRuns.snapshot()...)
 	raw = append(raw, s.scanAll.snapshot()...)
+	raw = append(raw, s.artworkRuns.snapshot()...)
 	return raw
 }
 
@@ -355,6 +357,8 @@ func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 		cancelled = s.similarRuns.cancel()
 	case "scanall":
 		cancelled = s.scanAll.cancel()
+	case "artwork":
+		cancelled = s.artworkRuns.cancel()
 	}
 	if !cancelled {
 		// found.Cancellable was true a moment ago, so this is the worker

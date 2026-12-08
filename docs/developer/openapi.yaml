@@ -3033,7 +3033,15 @@ paths:
         Each candidate has a `ref` to pass to `POST .../artwork/apply`, and
         `changes`: what applying it would write, within the admin's fill
         fields, beside the file's current values.
-      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+
+        **A file with a results row** (see `GET /artwork/results`) is answered
+        from that row without asking any catalog, and `result` says so, with
+        when the candidates were found. `fresh=1` asks the catalogs anyway and
+        replaces the file's row (a file in an album group's row is taken out
+        of it into its own). A file with no row gets none from this route.
+      parameters:
+        - { $ref: "#/components/parameters/FileId" }
+        - { name: fresh, in: query, schema: { type: string, enum: ["1"] }, description: "Ask the catalogs even when the file has a results row (Search again), replacing the row." }
       responses:
         "200":
           content:
@@ -3083,6 +3091,9 @@ paths:
 
         Responds with the refreshed record, what was written, and the fields
         kept because the file has a value and `replace` did not name them.
+        When the file has a results row, it is marked `applied` with this
+        candidate (a file sharing an album group's row is taken out into its
+        own row).
       parameters: [ { $ref: "#/components/parameters/FileId" } ]
       requestBody:
         required: true
@@ -3104,6 +3115,198 @@ paths:
         "500": { description: "The record guard tripped (`guard` holds the step and the difference), or another failure part way (`wrote`).", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkApplyFailure" } } } }
         "502": { description: "The picture could not be downloaded. Nothing was written.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "kid3-cli is not installed on the server.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/lookups/summary:
+    post:
+      tags: [edit]
+      summary: Preview an artwork lookup run over a selection
+      description: |
+        What `POST /artwork/lookups` would do with the same body, without
+        asking any catalog (so it answers while lookups are off): how many
+        files it would take, how many groups they form, how many were left out
+        and why, and an estimate of how long the run would take (about one
+        group per 3 s, the catalogs' pace).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkLookupStart" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkLookupSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { description: "The selection is over 2,000 files.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/lookups:
+    post:
+      tags: [edit]
+      summary: Look many audio files up and apply artwork at a tier (a background run)
+      description: |
+        Online artwork lookup over a selection (TC-0228). One run at a time
+        server-wide (`artwork:global` in the Job Queue), shared with
+        `POST /artwork/results/apply`: the catalogs' rate limits are per server.
+
+        **Which files**: the art-less audio files in the selector (at most
+        2,000; larger is 422) in libraries the caller can write. Files that are
+        not audio, already have a picture, or sit in a library the caller
+        cannot write are counted, not failed. Files that already have a
+        results row (any state, until it expires) are left out and counted
+        unless `again` is true.
+
+        **What it does**: groups the files (an album by album artist, else
+        artist, plus album; a placeholder album such as "Unknown Album" is a
+        single, by artist and title), looks each group up (stored catalog ids
+        first, then text), and applies the best candidate when it reaches
+        `accept`'s tier, file by file, with the one-file apply's write sequence
+        and record guard. The picture is downloaded once per group. Present
+        album, genre and date values are never replaced by a run. Every
+        group becomes a results row.
+
+        **Stops**: the switch is re-read before every group, so turning
+        lookups off stops the run before its next request; a catalog still
+        refusing after the backoff stops the run. Both are stops, not
+        failures (`result.stopped`, `result.message`): everything applied
+        stays applied, and the rest is what the "needs thumbnail" filter still
+        shows. A record guard trip **fails** the run with `result.guard`.
+
+        Answers 202 with the run; poll `GET`. The finished run is in job
+        history (kind `artwork`) with this result as its summary, and its saved
+        output (`GET /jobs/history/{id}/log`) lists every file not applied, by
+        id, with the reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkLookupStart" }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "Lookups are turned off by the server's admin; a library the run would write is being scanned or converted; or another artwork run is in progress.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "The selection is over 2,000 files; `fill` names a field the admin does not allow; or nothing is left to look up (the message says why).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    get:
+      tags: [edit]
+      summary: The current or last artwork run
+      description: "For polling. A run the caller cannot see (a library it cannot read) reads as idle."
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+    delete:
+      tags: [edit]
+      summary: Cancel the artwork run
+      description: "Needs write access on every library the run touches (403). Files already written stay written; a file is never stopped between two of its writes."
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /artwork/results:
+    get:
+      tags: [edit]
+      summary: List artwork lookup results (the Album art page)
+      description: |
+        One row per lookup group, from every run and every user, in libraries
+        the caller can write. Each row expires on its own (`expires_at`,
+        set from the admin's "keep for N days"); expired rows and rows whose
+        files are all gone are never listed. `review` rows come oldest first,
+        every other state newest first. Answered while lookups are off.
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [review, applied, nothing, skipped] } }
+        - { name: library, in: query, schema: { type: string }, description: "Only this library (nothing when the caller cannot write it)." }
+        - { name: run, in: query, schema: { type: string }, description: "Only the rows a lookup run made (its `run`)." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkResultsPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    delete:
+      tags: [edit]
+      summary: Clear artwork lookup results
+      description: "Deletes rows by id, or every row in one state, among those the caller can write. A cleared file can be looked up by the next run without `again`. Give exactly one of `ids` and `state`."
+      parameters:
+        - { name: ids, in: query, schema: { type: string }, description: "Comma list of row ids." }
+        - { name: state, in: query, schema: { type: string, enum: [review, applied, nothing, skipped] } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed]
+                properties: { removed: { type: integer } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /artwork/results/count:
+    get:
+      tags: [edit]
+      summary: How many artwork lookup results wait for a decision
+      description: "Rows in `review` in libraries the caller can write: groups, not files. For the sidebar's count; one indexed query. Re-read it on load, after a run and after a decision; do not poll."
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [review]
+                properties: { review: { type: integer } }
+  /artwork/results/apply:
+    post:
+      tags: [edit]
+      summary: Apply chosen artwork lookup candidates (a small background run)
+      description: |
+        Applies, for each chosen row, the candidate at that index in the row's
+        `candidates` to every file of the row, with the one-file apply's gates,
+        write sequence and record guard, the picture downloaded once per row.
+        **An explicit choice may replace a picture** (a row already applied
+        can take another candidate); present album, genre and date values are
+        replaced only for the fields `replace` names. Runs in the same slot
+        as `POST /artwork/lookups` and reports through the same `GET`
+        (`mode: apply`); the same stops apply. Applied rows become `applied`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkResultsApply" }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+        "400": { description: "No choices, a candidate index the row does not have, a row chosen twice, or `replace` names a field not filled.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "A chosen row does not exist, has expired, or is in a library the caller cannot write.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "Lookups are turned off; a library is being scanned or converted; or another artwork run is in progress.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "More than 500 choices, or `fill` names a field the admin does not allow.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/results/skip:
+    post:
+      tags: [edit]
+      summary: Skip artwork lookup results
+      description: "Marks rows waiting for review as `skipped`. Rows in another state, expired, or in a library the caller cannot write are left alone; the answer counts those skipped."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties: { ids: { type: array, items: { type: integer } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skipped]
+                properties: { skipped: { type: integer } }
+        "400": { $ref: "#/components/responses/BadRequest" }
   /files/{id}/thumbnail/preview:
     get:
       tags: [edit]
@@ -5371,7 +5574,7 @@ components:
       required: [id, kind, title, state, started_at, cancellable]
       properties:
         id: { type: string, description: "\"<kind>:<scope>\" — e.g. \"encode:global\", \"scan:<library id>\", \"cut:<file id>\". Stable for the job's lifetime; mint no id yourself, read it from here." }
-        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall] }
+        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork] }
         title: { type: string, description: "Short, kind-level (\"Library scan\", \"Photo conversion\"), except encode which folds in the profile name (\"Batch encode: Archive\")." }
         state: { type: string, enum: [running, cancelled], description: "GET /jobs only ever lists running jobs, so \"running\" is the only state seen there; \"cancelled\" appears only in DELETE's response, for the two kinds whose registry forgets a cancelled job immediately." }
         library: { type: string, description: "Set for a job scoped to exactly one library (scan, and cut/transcribe once resolved to their file's library)." }
@@ -5399,7 +5602,7 @@ components:
       properties:
         id: { type: integer, format: int64, description: "History row id. Not a live job id." }
         job_id: { type: string, description: "The \"<kind>:<scope>\" id it ran under. Not unique across history — the same library is scanned many times." }
-        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall] }
+        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork] }
         title: { type: string }
         state:
           type: string
@@ -5560,6 +5763,16 @@ components:
           type: array
           items: { $ref: "#/components/schemas/ArtworkCandidate" }
           description: "Best first, at most 8. Empty when nothing was found."
+        result:
+          type: object
+          description: "Present when the answer is the file's results row (no catalog asked now), or a fresh lookup that replaced it."
+          required: [id, state, applied, looked_up_at, expires_at]
+          properties:
+            id: { type: integer }
+            state: { type: string, enum: [review, applied, nothing, skipped] }
+            applied: { type: integer, description: "Index of the candidate applied, -1 when none." }
+            looked_up_at: { type: integer, description: "Unix seconds." }
+            expires_at: { type: integer, description: "Unix seconds." }
         skipped:
           type: boolean
           description: "Nothing was sent: the file has no artist (or, with a placeholder album, no title) and no stored id."
@@ -5685,6 +5898,173 @@ components:
                   before: { type: string }
                   after: { type: string }
                   expected: { type: string, description: "Set for a field the write meant to change: what it should now hold." }
+
+    ArtworkLookupStart:
+      type: object
+      required: [selector]
+      properties:
+        selector: { $ref: "#/components/schemas/Selector" }
+        accept:
+          type: string
+          enum: [exact, compilation, best, ask]
+          default: exact
+          description: "The auto-apply tier: exact (0.95+), compilation (0.85+), best (the best candidate at 0.5 or more), ask (apply nothing; only fill the results)."
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "Narrows what is filled. Absent: everything the admin allows. `[]`: the picture only."
+        again: { type: boolean, default: false, description: "Also look up files that already have a results row, replacing it." }
+
+    ArtworkRunResult:
+      type: object
+      description: "A run's tally, live while it runs and the job history summary once it stops. Groups are lookup groups (an album, or a single); for an apply run, rows."
+      required: [run, mode]
+      properties:
+        run: { type: string, description: "The run's id, for `GET /artwork/results?run=`." }
+        mode: { type: string, enum: [lookup, apply] }
+        accept: { type: string, enum: [exact, compilation, best, ask] }
+        selected: { type: integer, description: "Files in the selection." }
+        not_audio: { type: integer }
+        has_artwork: { type: integer }
+        other_libraries: { type: integer, description: "Files in libraries the caller cannot write: counted, not failed." }
+        already_looked_up: { type: integer, description: "Files left out because they have a results row." }
+        files: { type: integer, description: "Files the run took on." }
+        groups: { type: integer }
+        applied: { type: integer, description: "Groups a candidate was applied to." }
+        review: { type: integer, description: "Groups left to review: found below the tier, tier ask, or every file refused." }
+        nothing: { type: integer, description: "Groups the catalogs had nothing for." }
+        failed: { type: integer, description: "Groups whose lookup failed (no row is written; the next run asks again)." }
+        looked_up: { type: integer, description: "Files looked up so far." }
+        applied_files: { type: integer }
+        refused: { type: integer, description: "Files a gate or a write refused (offline, read-only, two pictures, a refused picture, ...)." }
+        not_reached: { type: integer, description: "Files the run never reached because it stopped." }
+        stopped: { type: string, enum: [rate_limit, turned_off], description: "Set when the run stopped early without failing." }
+        rate_limited: { type: string, description: "With stopped rate_limit: the host that kept refusing." }
+        message: { type: string, description: "The stop as a sentence, e.g. \"Stopped: iTunes is refusing requests (rate limit). 340 of 2000 looked up; run again later on the rest.\"" }
+        guard:
+          type: object
+          description: "A record guard trip, which failed the run."
+          required: [file, step, diff]
+          properties:
+            file: { type: string, description: "The file id." }
+            step: { type: string, enum: [fields, picture, ids] }
+            diff:
+              type: array
+              items:
+                type: object
+                required: [field, before, after]
+                properties:
+                  field: { type: string }
+                  before: { type: string }
+                  after: { type: string }
+                  expected: { type: string }
+
+    ArtworkLookupSummary:
+      allOf:
+        - { $ref: "#/components/schemas/ArtworkRunResult" }
+        - type: object
+          required: [singles, estimate_seconds]
+          properties:
+            singles: { type: integer, description: "Groups looked up as singles (artist + title)." }
+            estimate_seconds: { type: integer, description: "About how long the run would take at the catalogs' pace." }
+
+    ArtworkRun:
+      type: object
+      required: [state, run, mode, done, total, started_at, estimate_seconds]
+      properties:
+        state: { type: string, enum: [running, idle] }
+        run: { type: string }
+        mode: { type: string, enum: [lookup, apply] }
+        done: { type: integer, description: "Groups (rows, for an apply run) finished." }
+        total: { type: integer }
+        started_at: { type: integer }
+        finished_at: { type: integer }
+        estimate_seconds: { type: integer, description: "How long the rest should take: the run's own pace once it has one, else about 3 s a group. 0 once finished." }
+        current_file: { type: string, description: "The file id being worked on." }
+        libraries: { type: array, items: { type: string } }
+        result: { $ref: "#/components/schemas/ArtworkRunResult" }
+        error: { type: string, description: "What failed the run (a guard trip)." }
+
+    ArtworkResult:
+      type: object
+      required: [id, library, state, tier, artist, single, candidates, applied, looked_up_at, expires_at, files]
+      properties:
+        id: { type: integer }
+        library: { type: string }
+        state: { type: string, enum: [review, applied, nothing, skipped] }
+        tier: { type: string, description: "The tier the lookup ran at; empty for a one-file Search again." }
+        artist: { type: string, description: "What was looked up." }
+        album: { type: string, description: "An album group's album." }
+        title: { type: string, description: "A single's title." }
+        single: { type: boolean }
+        candidates:
+          type: array
+          description: "Best first. Choose one by its index (`POST /artwork/results/apply`). Same fields as a one-file candidate, without ref and changes."
+          items:
+            type: object
+            properties:
+              source: { type: string, enum: [itunes, musicbrainz] }
+              artist: { type: string }
+              album: { type: string }
+              title: { type: string }
+              score: { type: number }
+              tier: { type: string, enum: [exact, compilation, best, ""] }
+              thumb_url: { type: string }
+              image_url: { type: string }
+              id: { type: string }
+              by_id: { type: boolean }
+              kind: { type: string, enum: [album, ep, single, compilation] }
+              write_album: { type: string }
+              genre: { type: string }
+              year: { type: string }
+        applied: { type: integer, description: "Index of the candidate applied, -1 when none." }
+        run: { type: string }
+        looked_up_at: { type: integer }
+        expires_at: { type: integer }
+        files:
+          type: array
+          description: "What each file has now."
+          items:
+            type: object
+            required: [id, title, artist, album, genre, date, has_cover]
+            properties:
+              id: { type: string }
+              title: { type: string }
+              artist: { type: string }
+              album: { type: string }
+              genre: { type: string }
+              date: { type: string }
+              track: { type: integer }
+              has_cover: { type: boolean }
+
+    ArtworkResultsPage:
+      type: object
+      required: [rows, total, limit, offset]
+      properties:
+        rows: { type: array, items: { $ref: "#/components/schemas/ArtworkResult" } }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+
+    ArtworkResultsApply:
+      type: object
+      required: [choices]
+      properties:
+        choices:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [row, candidate]
+            properties:
+              row: { type: integer, description: "A result's id." }
+              candidate: { type: integer, description: "An index into that result's candidates." }
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+        replace:
+          type: array
+          items: { type: string, enum: [album, genre, date] }
 
     ArtworkRateLimited:
       type: object

@@ -105,7 +105,7 @@ var (
 	knownJobs = map[string]bool{
 		"scan": true, "log_prune": true, "temp_sweep": true,
 		"session_sweep": true, "thumb_evict": true, "upload_sweep": true,
-		"history_prune": true,
+		"history_prune": true, "artwork_prune": true,
 	}
 	// skipped is recorded even though the scheduler deliberately does not
 	// record a *run* for it — the counter is what explains why last_success is

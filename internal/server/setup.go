@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/artlookup"
 	"github.com/tidecomb/tidecomb-server/internal/setup"
@@ -166,6 +167,16 @@ func (s *Server) handleSetupUpdate(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			slog.Info("artwork lookup result retention changed", "days", *al.KeepDays)
+			// The new retention applies to the rows already there, at once,
+			// as a shortened job-history retention does.
+			if err := s.store.RetimeArtworkLookups(ctx, *al.KeepDays); err != nil {
+				s.internalError(w, err)
+				return
+			}
+			if _, err := s.pruneArtworkLookups(ctx, time.Now()); err != nil {
+				s.internalError(w, err)
+				return
+			}
 		}
 	}
 	writeJSON(w, s.setupState(r))

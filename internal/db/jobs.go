@@ -15,6 +15,7 @@ const (
 	JobThumbEvict   = "thumb_evict"   // global: evict stale/orphan thumbnails
 	JobUploadSweep  = "upload_sweep"  // global: reclaim abandoned upload sessions
 	JobHistoryPrune = "history_prune" // global: trim finished-job history to its retention
+	JobArtworkPrune = "artwork_prune" // global: drop expired, over-cap and orphaned artwork lookup results
 )
 
 // GlobalScope is the job_runs.scope of a job that belongs to no library.

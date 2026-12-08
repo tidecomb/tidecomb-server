@@ -2,6 +2,8 @@
 paths:
   - "internal/server/artwork.go"
   - "internal/server/artworkapply.go"
+  - "internal/server/artworkrun.go"
+  - "internal/server/artworkresults.go"
   - "internal/server/writegate.go"
   - "internal/server/artwork_test.go"
   - "internal/server/audioartwork_test.go"
@@ -18,7 +20,7 @@ paths:
 
 ⚠️ **kid3's `set picture` is not type-aware**: it removes the **first** picture frame, whatever its type, and appends the new one **last**, typed front (measured 2026-11-14, kid3-cli 3.10.1, mp3/m4a/flac). On `[back, front]` it replaced the back cover and left two fronts. So the handler **refuses a file with two or more pictures (409, unchanged)** and `WriteCover` documents that it must only be called on zero or one. Do not "fix" this by trying to be clever with the order; the options on the table are an own ID3/MP4/FLAC picture writer (risk) or leaving exactly one picture (loses data).
 
-**One core, two callers.** The gates are `writeAccess`/`coverKind`/`coverWritable` (write role; audio, format, kid3; offline, trash, writable mount, two-picture refusal; `writegate.go`) and the write is `embedCover`. Online artwork lookup's apply (`artworkapply.go`, TC-0228) calls the same functions, never the HTTP route, so a gate added here applies to both.
+**One core, two callers.** The gates are `writeAccess`/`coverKind`/`coverWritable` (write role; audio, format, kid3; offline, trash, writable mount, two-picture refusal; `writegate.go`) and the write is `embedCover`. Online artwork lookup's apply (`artworkapply.go`, TC-0228) calls the same functions, never the HTTP route, so a gate added here applies to both. So do its bulk run and the Album art page's "Apply chosen" (`artworkrun.go`, `artworkresults.go`), per file through `applyCandidate`; a bulk run skips a file that has a picture, an explicit choice replaces it (the one-file rule).
 
 The write **always takes the protected route** (`writeViaCopyStep`: copy, tag the copy, verify the copy, atomic rename), never an in-place overwrite: a picture outgrows any tag padding, so the file is rewritten whole. `verify` runs on the copy **before** it replaces the original, because kid3 exits 0 and prints nothing even when it wrote nothing. The image path goes inside kid3's command string, so it is server-generated and refused if it holds a quote, backslash or newline. Tags, rating, the ID3 version (2.3 stays 2.3) and the decoded audio (md5) are unchanged.
 

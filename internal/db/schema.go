@@ -439,7 +439,7 @@ CREATE INDEX IF NOT EXISTS idx_libevents_lib ON library_events(library, ts DESC,
 -- library id, or '' for a server-wide job with no library.
 CREATE TABLE IF NOT EXISTS job_runs (
   scope      TEXT NOT NULL,              -- library id, or '' for a server-wide job
-  job        TEXT NOT NULL,              -- 'scan'|'log_prune'|'temp_sweep'|'session_sweep'|'thumb_evict'|'upload_sweep'|'history_prune'
+  job        TEXT NOT NULL,              -- 'scan'|'log_prune'|'temp_sweep'|'session_sweep'|'thumb_evict'|'upload_sweep'|'history_prune'|'artwork_prune'
   last_run   INTEGER NOT NULL DEFAULT 0, -- unix seconds, when the attempt started
   last_ok    INTEGER NOT NULL DEFAULT 0, -- unix seconds of the last success
   last_error TEXT NOT NULL DEFAULT '',   -- '' when the last run succeeded
@@ -503,6 +503,54 @@ CREATE TABLE IF NOT EXISTS job_history_log (
   history_id INTEGER PRIMARY KEY,         -- job_history.id, by value
   log        TEXT NOT NULL                -- '' is a saved, empty output
 );
+
+-- artwork_lookups: online artwork lookup's results (TC-0228 Revision §5),
+-- one row per lookup group (an album group, or a single looked up by artist
+-- and title), aggregated across every run and every user into the one
+-- "Album art" page. A row holds the group's candidates as JSON (each an
+-- artlookup.Candidate: source, catalog id, cover URLs, score, kind, and the
+-- album, genre and year it would fill) and the decision state:
+-- 'review' (found, nothing applied yet), 'applied' (applied = the index of
+-- the candidate written), 'nothing' (the catalogs had nothing) or 'skipped'
+-- (a user said no). run is the lookup run that made it, for ?run=.
+--
+-- Control-plane, because it is authoritative and unreproducible: the
+-- candidates cost rate-limited catalog requests, an unanswered decision is
+-- the user's, and the server restarts routinely. Each row expires on its
+-- own (expires_at = looked_up_at + artwork_lookup_keep_days), and
+-- artwork_prune deletes expired rows, rows past the 20,000-file cap (oldest
+-- first) and rows whose files are all gone. Rows belong to files, not to a
+-- user: anyone who can write the library sees and decides them. A group
+-- never spans libraries, so library is the access scope.
+CREATE TABLE IF NOT EXISTS artwork_lookups (
+  id           INTEGER PRIMARY KEY,
+  library      TEXT NOT NULL,
+  group_key    TEXT NOT NULL,              -- normalized artist + album (or + title for a single)
+  artist       TEXT NOT NULL DEFAULT '',   -- what was looked up, for display
+  album        TEXT NOT NULL DEFAULT '',
+  title        TEXT NOT NULL DEFAULT '',   -- a single's title
+  state        TEXT NOT NULL,              -- 'review' | 'applied' | 'nothing' | 'skipped'
+  tier         TEXT NOT NULL DEFAULT '',   -- the auto-apply tier the run used
+  candidates   TEXT NOT NULL DEFAULT '[]', -- JSON array of artlookup.Candidate, best first
+  applied      INTEGER NOT NULL DEFAULT -1, -- index into candidates; -1 when none
+  run          TEXT NOT NULL DEFAULT '',
+  looked_up_at INTEGER NOT NULL,           -- unix seconds
+  expires_at   INTEGER NOT NULL            -- unix seconds
+);
+CREATE INDEX IF NOT EXISTS idx_artlookups_state ON artwork_lookups(state, library, expires_at);
+CREATE INDEX IF NOT EXISTS idx_artlookups_exp   ON artwork_lookups(expires_at);
+CREATE INDEX IF NOT EXISTS idx_artlookups_run   ON artwork_lookups(run) WHERE run <> '';
+
+-- artwork_lookup_files: which files a lookup row covers. file_id is the
+-- primary key, so a file is in at most one row: a newer lookup of a file
+-- takes it out of its old row (and an old row left with no files goes).
+-- file_id is files.id by value, the collection_items convention; a row
+-- whose files are all gone from the index is hidden at once and pruned.
+CREATE TABLE IF NOT EXISTS artwork_lookup_files (
+  file_id   TEXT PRIMARY KEY,
+  lookup_id INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_artlookupfiles_lookup ON artwork_lookup_files(lookup_id);
 
 -- upload_sessions: one in-flight upload.
 --
