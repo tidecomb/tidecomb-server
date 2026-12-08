@@ -26,4 +26,4 @@ The write **always takes the protected route** (`writeViaCopyStep`: copy, tag th
 
 ⚠️ **The thumbnail cache key is mtime (whole seconds) + file size, and an artwork replacement usually leaves the FILE the same size** (kid3 absorbs the picture into the tag padding). Two changes inside one second can serve the earlier cached thumbnail. Existing property of every write path; tests wait a second between writes. Do not widen the key without teaching `thumbcache.ParseName` (see `hover-preview.md`).
 
-Out of scope on purpose: fetching or generating art, removing it (no DELETE), ogg/opus/wav/wma/aac writers, a picker in a client, bulk set for an album.
+Out of scope on purpose: generating art (fetching it is online artwork lookup, off unless an admin turns it on: `artwork-lookup.md`), removing it (no DELETE), ogg/opus/wav/wma/aac writers, a picker in a client, bulk set for an album.

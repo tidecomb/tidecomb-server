@@ -248,8 +248,9 @@ func (s *Store) SetAlwaysCopyTagWrites(ctx context.Context, on bool) error {
 // server to download optional components.
 //
 // Defaults to false, and stays false if the setting cannot be read: this is
-// the switch that decides whether this server ever opens an outbound
-// connection, so a database hiccup must fail towards silence. The opposite
+// one of the two switches (with ArtworkLookupEnabled) that decide whether
+// this server ever opens an outbound connection, so a database hiccup must
+// fail towards silence. The opposite
 // default is what AnnounceEnabled uses, and for the opposite reason —
 // losing discoverability is an inconvenience, fetching unbidden is a broken
 // promise.

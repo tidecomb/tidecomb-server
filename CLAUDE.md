@@ -135,6 +135,7 @@ topic's file from this table first.
 | Delete, trash | `delete-and-trash.md` |
 | Move, organize | `file-move.md` |
 | Audio artwork: showing it, and the set-artwork API | `audio-artwork.md` |
+| Online artwork lookup: catalogs, what is sent, the switch, Album art results | `artwork-lookup.md` |
 | Photo convert | `photo-convert.md` |
 | Refresh, validate, restore metadata | `file-refresh.md` |
 | Ingest, uploads, device tokens | `ingest.md` |
