@@ -610,6 +610,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("DELETE /api/libraries/{id}", s.adminOnly(s.handleLibraryDelete))
 	mux.Handle("POST /api/libraries/scan", s.auth(s.handleScanAll))
 	mux.Handle("GET /api/libraries/scan", s.auth(s.handleScanAllStatus))
+	mux.Handle("GET /api/libraries/damaged", s.auth(s.handleDamagedFiles))
 	mux.Handle("POST /api/libraries/{id}/scan", s.auth(s.handleLibraryScan))
 	mux.Handle("GET /api/libraries/{id}/scan", s.auth(s.handleLibraryScanStatus))
 	mux.Handle("GET /api/libraries/{id}/activity", s.auth(s.handleLibraryActivity))

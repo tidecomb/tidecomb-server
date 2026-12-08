@@ -71,6 +71,45 @@ const (
 	EventTempSwept = "temp_swept" // orphaned remux temps removed
 )
 
+// ConditionEvents are the events that describe a file's present condition
+// rather than something that happened: each is written by a check of the
+// file and retracted only by a later check of that same file coming back
+// clean (see the recorder in internal/server/diagnostics.go), by the file
+// leaving the index, or by the history being cleared.
+//
+// Retention leaves them alone (TC-0231). The age and count caps were set
+// for incidents, whose value decays; a condition row instead stays true for
+// as long as the file is untouched, and an ordinary scan never re-checks an
+// untouched file, so a capped finding would vanish while the damage stayed.
+// They need no cap of their own: at most one row per file per event.
+var ConditionEvents = []string{
+	EventMediaIncomplete, EventTrailingData, EventEditListReplays, EventBackfillFailed,
+}
+
+// DamagedEvents are the conditions that mean the file itself is damaged,
+// each with Repair file as its remedy: the set the cross-library "Damaged
+// files" overview lists (ListDamaged). Kept apart from ConditionEvents so a
+// future condition does not join the overview by accident.
+var DamagedEvents = []string{
+	EventMediaIncomplete, EventTrailingData, EventEditListReplays,
+}
+
+// inList renders " IN (?,?,…)" for n values.
+func inList(n int) string {
+	return " IN (?" + strings.Repeat(",?", n-1) + ")"
+}
+
+// conditionClause excludes the condition events, for the retention deletes.
+var conditionClause = " AND event NOT" + inList(len(ConditionEvents))
+
+func conditionArgs() []any {
+	out := make([]any, len(ConditionEvents))
+	for i, e := range ConditionEvents {
+		out[i] = e
+	}
+	return out
+}
+
 // DefaultEventRetention is how many events a library keeps when it has not
 // configured its own cap. A scan of a badly broken library can produce one
 // per file, and the value of an old event decays fast — the current state
@@ -208,24 +247,40 @@ func (s *Store) ClearEvents(ctx context.Context, library string) error {
 	return err
 }
 
-// PruneEvents keeps only a library's newest keep events. Called at the end
-// of a scan, which is the only thing that grows the table.
+// PruneEvents keeps only a library's newest keep events, condition events
+// (ConditionEvents) aside: they are neither removed nor counted against keep.
+// keep <= 0 clears the whole history, conditions included. Retention proper
+// is ApplyEventRetention; nothing outside tests calls this today.
 func (s *Store) PruneEvents(ctx context.Context, library string, keep int) error {
 	if keep <= 0 {
 		return s.ClearEvents(ctx, library)
 	}
 	_, err := s.db.ExecContext(ctx, `
 		DELETE FROM library_events
-		 WHERE library = ?
+		 WHERE library = ?`+conditionClause+`
 		   AND id NOT IN (
-		       SELECT id FROM library_events WHERE library = ? ORDER BY id DESC LIMIT ?
-		   )`, library, library, keep)
+		       SELECT id FROM library_events WHERE library = ?`+conditionClause+`
+		        ORDER BY id DESC LIMIT ?
+		   )`, retentionArgs(library, keep)...)
 	return err
+}
+
+// retentionArgs is the argument list for a count-cap delete: the library and
+// the excluded events, twice (outer delete and inner keep-set), then the cap.
+func retentionArgs(library string, keep int) []any {
+	args := append([]any{library}, conditionArgs()...)
+	args = append(args, library)
+	args = append(args, conditionArgs()...)
+	return append(args, keep)
 }
 
 // ApplyEventRetention enforces a library's retention policy: at most
 // maxEntries rows, none older than the olderThan unix timestamp. It
 // returns how many rows it removed.
+//
+// Condition events (ConditionEvents) are exempt from both caps and do not
+// count toward maxEntries: they are kept until the file is found clean,
+// leaves the index, or the history is cleared.
 //
 // Each cap is independent and each is switched off by a non-positive
 // value, which is why this is a separate method rather than a wider
@@ -234,8 +289,9 @@ func (s *Store) PruneEvents(ctx context.Context, library string, keep int) error
 func (s *Store) ApplyEventRetention(ctx context.Context, library string, maxEntries int, olderThan int64) (int64, error) {
 	var removed int64
 	if olderThan > 0 {
+		args := append([]any{library, olderThan}, conditionArgs()...)
 		res, err := s.db.ExecContext(ctx,
-			"DELETE FROM library_events WHERE library = ? AND ts < ?", library, olderThan)
+			"DELETE FROM library_events WHERE library = ? AND ts < ?"+conditionClause, args...)
 		if err != nil {
 			return removed, err
 		}
@@ -248,10 +304,11 @@ func (s *Store) ApplyEventRetention(ctx context.Context, library string, maxEntr
 	if maxEntries > 0 {
 		res, err := s.db.ExecContext(ctx, `
 			DELETE FROM library_events
-			 WHERE library = ?
+			 WHERE library = ?`+conditionClause+`
 			   AND id NOT IN (
-			       SELECT id FROM library_events WHERE library = ? ORDER BY id DESC LIMIT ?
-			   )`, library, library, maxEntries)
+			       SELECT id FROM library_events WHERE library = ?`+conditionClause+`
+			        ORDER BY id DESC LIMIT ?
+			   )`, retentionArgs(library, maxEntries)...)
 		if err != nil {
 			return removed, err
 		}
@@ -308,8 +365,7 @@ func (s *Store) DeleteEventsForFiles(ctx context.Context, library, event string,
 	if len(ids) == 0 {
 		return nil
 	}
-	q := "DELETE FROM library_events WHERE library = ? AND event = ? AND file_id IN (?" +
-		strings.Repeat(",?", len(ids)-1) + ")"
+	q := "DELETE FROM library_events WHERE library = ? AND event = ? AND file_id" + inList(len(ids))
 	args := make([]any, 0, len(ids)+2)
 	args = append(args, library, event)
 	for _, id := range ids {
@@ -323,4 +379,101 @@ func (s *Store) DeleteEventsForFiles(ctx context.Context, library, event string,
 // bounded. Exported because the server builds detail strings too.
 func TrimDetail(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// DamagedFile is one file carrying at least one DamagedEvents finding.
+type DamagedFile struct {
+	Library string
+	FileID  string
+	Path    string // library-relative, from the file's newest finding
+	// Findings holds one event per kind, the newest of each, oldest kind
+	// first.
+	Findings []LibraryEvent
+}
+
+// ListDamaged returns the files in the given libraries that carry a
+// DamagedEvents finding, at most limit of them, ordered by whether any
+// finding is an error (errors first), then library, then path. total is the
+// number of such files with no limit applied. An empty libraries list
+// returns nothing without querying.
+//
+// It counts files, not rows: one file can carry more than one finding.
+// The rows are bounded by the number of damaged files (see ConditionEvents),
+// so grouping the capped file set in Go is cheap.
+func (s *Store) ListDamaged(ctx context.Context, libraries []string, limit int) ([]DamagedFile, int, error) {
+	if len(libraries) == 0 {
+		return nil, 0, nil
+	}
+	where := "file_id <> '' AND event" + inList(len(DamagedEvents)) +
+		" AND library" + inList(len(libraries))
+	args := make([]any, 0, len(DamagedEvents)+len(libraries)+1)
+	for _, e := range DamagedEvents {
+		args = append(args, e)
+	}
+	for _, l := range libraries {
+		args = append(args, l)
+	}
+
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM (SELECT 1 FROM library_events WHERE "+where+
+			" GROUP BY library, file_id)", args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 || limit <= 0 {
+		return nil, total, nil
+	}
+
+	// The file set first, capped and ordered; then every finding of those
+	// files. In SQLite a bare column beside a lone MAX() comes from the row
+	// holding the maximum, so path is the newest finding's path: a file moved
+	// since an older finding shows where it is now. err must therefore not be
+	// a MIN/MAX too (with two, the bare column's row is unspecified).
+	rows, err := s.db.QueryContext(ctx, `
+		WITH f AS (
+			SELECT library, file_id, path, MAX(id) AS newest,
+			       SUM(level = 'error') > 0 AS err
+			  FROM library_events WHERE `+where+`
+			 GROUP BY library, file_id
+			 ORDER BY err DESC, library, path, file_id
+			 LIMIT ?
+		)
+		SELECT f.library, f.file_id, f.path, e.id, e.ts, e.level, e.event, e.detail
+		  FROM f JOIN library_events e
+		    ON e.library = f.library AND e.file_id = f.file_id
+		 WHERE e.event`+inList(len(DamagedEvents))+`
+		 ORDER BY f.err DESC, f.library, f.path, f.file_id, e.id`,
+		append(append(args, limit), args[:len(DamagedEvents)]...)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []DamagedFile
+	for rows.Next() {
+		var lib, fileID, path string
+		var e LibraryEvent
+		if err := rows.Scan(&lib, &fileID, &path, &e.ID, &e.TS, &e.Level, &e.Event, &e.Detail); err != nil {
+			return nil, 0, err
+		}
+		e.Library, e.FileID, e.Path = lib, fileID, path
+		if n := len(out); n == 0 || out[n-1].Library != lib || out[n-1].FileID != fileID {
+			out = append(out, DamagedFile{Library: lib, FileID: fileID, Path: path})
+		}
+		d := &out[len(out)-1]
+		// A repeat of a kind already held replaces it: rows come oldest
+		// first, so the newest of each kind wins. The recorder retracts
+		// before it re-records, so a repeat should not occur, but the
+		// overview must not show one finding twice if it ever does.
+		replaced := false
+		for i := range d.Findings {
+			if d.Findings[i].Event == e.Event {
+				d.Findings[i], replaced = e, true
+				break
+			}
+		}
+		if !replaced {
+			d.Findings = append(d.Findings, e)
+		}
+	}
+	return out, total, rows.Err()
 }

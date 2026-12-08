@@ -1206,6 +1206,35 @@ paths:
               schema: { $ref: "#/components/schemas/ScanStatus" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /libraries/damaged:
+    get:
+      tags: [libraries]
+      summary: Damaged files across every library the caller administers
+      description: |
+        The files a scan found damaged, merged across libraries: the
+        findings `POST /files/{id}/repair` fixes, which are `media_incomplete`
+        (level `error`), `trailing_data` and `edit_list_replays` (`warn`).
+        It is the per-library `GET /libraries/{id}/events` narrowed to damage,
+        one item per file with each of its findings, so `files` counts files,
+        not findings. Other events (`extract_failed`, `backfill_failed`,
+        scan history) are not included.
+
+        Each library is gated as `/libraries/{id}/events` is: only libraries
+        the caller has admin rights on contribute. A caller who administers
+        none gets `200` with nothing in it. A library with
+        `diagnostics: "off"` records nothing and so cannot be called clean:
+        it is listed in `not_recorded` instead. An offline library (base path
+        missing) is included and marked `offline`; repair refuses there until
+        it is back.
+
+        Items are ordered files-with-an-error first, then by library id, then
+        path, and capped at 500 (`truncated`); `files` is always the full
+        count.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DamagedFiles" }
   /libraries/{id}/events:
     get:
       tags: [libraries]
@@ -6837,10 +6866,10 @@ components:
           description: "How often log_max_age and log_max_entries are applied to this library's recorded diagnostics; empty means the default, \"weekly\". Retention also runs at the end of every scan, so this bounds a library that is never scanned."
         log_max_age:
           type: integer
-          description: "Days of scan diagnostics to keep; 0 means the default (90). Maximum 3650."
+          description: "Days of scan diagnostics to keep; 0 means the default (90). Maximum 3650. Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared."
         log_max_entries:
           type: integer
-          description: "Maximum diagnostics rows kept for this library, newest first; 0 means the default (1000). Maximum 100000."
+          description: "Maximum diagnostics rows kept for this library, newest first; 0 means the default (1000). Maximum 100000. Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared."
         thumb_time:
           type: number
           description: "Seconds into a video its thumbnail is grabbed from by default, skipping past fade-ins/title cards; 0 means the built-in default (5). Maximum 3600."
@@ -6880,8 +6909,8 @@ components:
         backfill_date: { type: string, enum: [always, never, ""], description: "Overrides the server-wide backfill_date_from_mtime default for this library; empty follows it. Applies per file kind, not by this library's type — an audio-kind file stays unbackfilled by an empty/global-default value even in a mixed library, unless this is explicitly \"always\"." }
         scan_schedule: { type: string, enum: [off, daily, weekly], description: "Unattended scan frequency; empty means \"weekly\"." }
         log_schedule: { type: string, enum: [off, daily, weekly, monthly], description: "Diagnostics retention frequency; empty means \"weekly\"." }
-        log_max_age: { type: integer, description: "Days of diagnostics to keep; 0 means the default (90)." }
-        log_max_entries: { type: integer, description: "Maximum diagnostics rows to keep; 0 means the default (1000)." }
+        log_max_age: { type: integer, description: "Days of diagnostics to keep; 0 means the default (90). Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared." }
+        log_max_entries: { type: integer, description: "Maximum diagnostics rows to keep; 0 means the default (1000). Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared." }
         thumb_time: { type: number, description: "Default video-thumbnail seek offset, seconds; 0 means the built-in default (5)." }
         embed_default_thumbnail: { type: boolean, description: "Opt into writing a default thumbnail into videos that have no embedded cover at all, at scan time. Off by default." }
         hover_preview: { type: boolean, description: "Turn the grid hover-preview slideshow on or off. Defaults true; forced off server-side for a library that cannot hold video (photo, audio)." }
@@ -7175,6 +7204,44 @@ components:
           additionalProperties: { type: integer }
           description: "Total events by level over the whole history, not just this page (e.g. {\"error\": 16})."
         has_more: { type: boolean, description: "Another page exists; pass the last event's id as ?before=." }
+
+    DamagedFiles:
+      type: object
+      required: [files, truncated, items, not_recorded]
+      properties:
+        files: { type: integer, description: "Damaged files in total, uncapped." }
+        truncated: { type: boolean, description: "items holds fewer than files (the cap is 500)." }
+        items:
+          type: array
+          items:
+            type: object
+            required: [library, library_name, offline, file_id, path, findings]
+            properties:
+              library: { type: string }
+              library_name: { type: string }
+              offline: { type: boolean, description: "The library's base path is missing." }
+              file_id: { type: string, description: "Opaque 24-hex file id." }
+              path: { type: string, description: "Library-relative, from the newest finding." }
+              findings:
+                type: array
+                description: "One per kind, the newest of each."
+                items:
+                  type: object
+                  required: [event, level, ts]
+                  properties:
+                    event: { type: string, enum: [media_incomplete, trailing_data, edit_list_replays] }
+                    level: { type: string, enum: [warn, error] }
+                    ts: { type: integer, format: int64, description: "Unix seconds the finding was recorded." }
+                    detail: { type: string, description: "What is wrong and the remedy, for a reader." }
+        not_recorded:
+          type: array
+          description: "Administered libraries with diagnostics off, which record no findings."
+          items:
+            type: object
+            required: [library, library_name]
+            properties:
+              library: { type: string }
+              library_name: { type: string }
 
     LibraryEvent:
       type: object

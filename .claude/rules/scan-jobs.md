@@ -33,6 +33,10 @@ Per-library opt-out is `libraries.diagnostics` (`errors`|`off`, empty = `errors`
 
 Per-file `extract_failed` rows are replaced each scan (they describe the library now); `scan_done`/`scan_error` accumulate, capped by the library's configured retention (`Store.ApplyEventRetention`, applied both at the end of a scan and by the scheduler's `log_prune`).
 
+**Conditions are not incidents** (`TC-0231`): `media_incomplete`, `trailing_data`, `edit_list_replays` and `backfill_failed` (`db.ConditionEvents`) describe a file as it is, are retracted only by a clean re-check of that file (or the file leaving the index, or a Clear), and are **exempt from retention** — neither cap removes them nor counts them. An ordinary scan never re-checks an untouched file, so a capped finding would vanish while the damage stayed. They need no cap: one row per file per kind. A new condition event joins `ConditionEvents`; it joins `db.DamagedEvents` (the Repair-file set) only if Repair file is its remedy.
+
+**The damaged-files overview** (`GET /api/libraries/damaged`, `handleDamagedFiles`, `Store.ListDamaged`) merges `DamagedEvents` across every library the caller `canWrite`, one item per file (`files` counts files, not rows), errors first, capped at 500 with the true total. A library with diagnostics off goes in `not_recorded` (it cannot be called clean); an offline library is included and marked. Don't build it on `CountEvents`, which counts every event by level.
+
 **Media integrity** (`internal/scan/integrity.go`, `TC-0027`): a truncated file is invisible to every other layer — ffprobe reads the intact headers and reports a duration the file cannot deliver, so extraction *succeeds* and the file sits indexed, searchable and half-playable.
 
 The scan now compares each MP4's declared box chain against its actual size (`mp4tags.MissingBytes`, box headers only) and reports `media_incomplete` — **not** an `extract_failed`, and counted separately as `meta_incomplete`, precisely because the file reads fine.

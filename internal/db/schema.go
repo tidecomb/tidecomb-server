@@ -406,7 +406,8 @@ CREATE INDEX IF NOT EXISTS idx_collitems_coll ON collection_items(collection_id,
 -- Derived-ish but deliberately control-plane: a rescan regenerates the
 -- extract_failed rows, but the history of *past* scans is not reproducible
 -- from the files on disk, and losing it on a schema bump would defeat the
--- point. Retention is bounded (PruneEvents), and writing is per-library
+-- point. Retention is bounded (ApplyEventRetention; condition events such as
+-- media_incomplete are exempt, one row per file at most), and writing is per-library
 -- opt-out via libraries.diagnostics.
 --
 -- file_id references files.id by value with no FK, for the same reason as

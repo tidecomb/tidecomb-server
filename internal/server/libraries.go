@@ -464,6 +464,98 @@ func (s *Server) handleLibraryEventsClear(w http.ResponseWriter, r *http.Request
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+// damagedLimit caps how many files the damaged-files overview returns. The
+// total is always reported, so a larger set still says how large it is.
+const damagedLimit = 500
+
+// damagedFinding is one finding on a damaged file.
+type damagedFinding struct {
+	Event  string `json:"event"`
+	Level  string `json:"level"`
+	TS     int64  `json:"ts"` // unix seconds, when the finding was recorded
+	Detail string `json:"detail,omitempty"`
+}
+
+// damagedItem is one damaged file and what was found wrong with it.
+type damagedItem struct {
+	Library     string           `json:"library"`
+	LibraryName string           `json:"library_name"`
+	Offline     bool             `json:"offline"`
+	FileID      string           `json:"file_id"`
+	Path        string           `json:"path"`
+	Findings    []damagedFinding `json:"findings"`
+}
+
+// libraryRef names a library in the overview's not_recorded list.
+type libraryRef struct {
+	Library     string `json:"library"`
+	LibraryName string `json:"library_name"`
+}
+
+// damagedResponse is the cross-library damaged-files overview.
+type damagedResponse struct {
+	Files       int           `json:"files"`
+	Truncated   bool          `json:"truncated"`
+	Items       []damagedItem `json:"items"`
+	NotRecorded []libraryRef  `json:"not_recorded"`
+}
+
+// handleDamagedFiles lists, across every library the caller administers, the
+// files a scan found damaged: the findings Repair file fixes
+// (db.DamagedEvents), one item per file (TC-0231). It is the per-library
+// diagnostics list narrowed to damage and merged, so it takes the same gate,
+// canWrite, applied per library; a caller who administers none gets an empty
+// overview, not a 403, since there is nothing of theirs to refuse.
+//
+// A library with diagnostics off records nothing and so cannot be said to be
+// clean: it is named in not_recorded instead. An offline library is
+// included, since its findings are rows and its records still open; Repair
+// refuses there on its own terms.
+func (s *Server) handleDamagedFiles(w http.ResponseWriter, r *http.Request) {
+	libs, err := s.store.ListLibraries(r.Context())
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	id := caller(r)
+	resp := damagedResponse{Items: []damagedItem{}, NotRecorded: []libraryRef{}}
+	var ids []string
+	names := map[string]string{}
+	offline := map[string]bool{}
+	for _, lib := range libs {
+		if !id.canWrite(lib.ID) {
+			continue
+		}
+		if !lib.RecordsDiagnostics() {
+			resp.NotRecorded = append(resp.NotRecorded, libraryRef{Library: lib.ID, LibraryName: lib.Name})
+			continue
+		}
+		ids = append(ids, lib.ID)
+		names[lib.ID] = lib.Name
+		offline[lib.ID] = !mounted(lib.Path)
+	}
+	files, total, err := s.store.ListDamaged(r.Context(), ids, damagedLimit)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	resp.Files = total
+	resp.Truncated = total > len(files)
+	for _, f := range files {
+		item := damagedItem{
+			Library: f.Library, LibraryName: names[f.Library], Offline: offline[f.Library],
+			FileID: f.FileID, Path: f.Path, Findings: make([]damagedFinding, 0, len(f.Findings)),
+		}
+		for _, e := range f.Findings {
+			item.Findings = append(item.Findings, damagedFinding{
+				Event: e.Event, Level: e.Level, TS: e.TS, Detail: e.Detail,
+			})
+		}
+		resp.Items = append(resp.Items, item)
+	}
+	writeJSON(w, resp)
+}
+
 // handleLibraryDelete removes a library and its indexed files.
 func (s *Server) handleLibraryDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
