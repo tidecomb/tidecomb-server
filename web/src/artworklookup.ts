@@ -403,6 +403,16 @@ export function leftOut(c: SelectionCounts, keepDays: number, rows: LookedUpRow[
   return out;
 }
 
+// resultsTab is the tab a lookup run's results open on: what waits for a
+// choice, else what was applied, else what found nothing. Undefined when the
+// run has saved no result to show. With no tally to read, To review.
+export function resultsTab(t: { review?: number; applied?: number; nothing?: number } | undefined): ResultState | undefined {
+  if (!t) return "review";
+  if (t.review) return "review";
+  if (t.applied) return "applied";
+  return t.nothing ? "nothing" : undefined;
+}
+
 // RunOutcome is the one line a finished run leads with: a stop or a guard
 // trip must never read as a plain success (stage 5: a stop finishes
 // "completed" with only `stopped`/`message` to say otherwise).

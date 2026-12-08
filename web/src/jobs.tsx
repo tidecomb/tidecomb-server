@@ -22,7 +22,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, chapterTime, formatElapsed, formatSize, formatSpan, Job, JobHistoryEntry } from "./api";
 import { dupHash, DupNoun, DUP_KIND } from "./routes";
-import { albumArtHash, runOutcome, RunTally, runTallyParts } from "./artworklookup";
+import { albumArtHash, resultsTab, runOutcome, RunTally, runTallyParts } from "./artworklookup";
 import { notifyArtworkResults } from "./artworklookupdialog";
 import { Progress } from "./setup";
 
@@ -117,6 +117,13 @@ function artworkStopped(h: JobHistoryEntry): boolean {
 function artworkRunOf(h: JobHistoryEntry | undefined): string | undefined {
   const r = h?.summary?.run;
   return typeof r === "string" && r ? r : undefined;
+}
+
+// artworkResultsOf is where a finished artwork row's results are. An Apply
+// chosen's rows keep their lookup's run id, so it links to Applied unfiltered.
+function artworkResultsOf(h: JobHistoryEntry) {
+  if (h.summary?.mode === "apply") return { state: "applied" as const };
+  return { run: artworkRunOf(h), state: resultsTab(h.summary as Parameters<typeof resultsTab>[0]) };
 }
 
 function historyStateClass(h: JobHistoryEntry): string | undefined {
@@ -383,7 +390,7 @@ function HistoryDetail({ h, outputButton = true }: { h: JobHistoryEntry; outputB
       {list(`Failed (${failed.length})`, failed)}
       {list(`Skipped (${skipped.length})`, skipped)}
       {list(`Dropped tracks (${dropped.length})`, dropped)}
-      {h.kind === "artwork" && <AlbumArtLink run={artworkRunOf(h)} />}
+      {h.kind === "artwork" && <AlbumArtLink {...artworkResultsOf(h)} />}
       {output}
     </div>
   );
@@ -392,10 +399,10 @@ function HistoryDetail({ h, outputButton = true }: { h: JobHistoryEntry; outputB
 // AlbumArtLink: an artwork run's results are rows on Tools › Album art,
 // filtered to the run when its id is known. The Job Queue shows progress
 // and outcome; decisions are made there.
-function AlbumArtLink({ run }: { run?: string }) {
+function AlbumArtLink({ run, state }: { run?: string; state?: ReturnType<typeof resultsTab> }) {
   return (
     <div className="hint">
-      Results: <a href={albumArtHash({ run })}>Tools › Album art</a>
+      Results: <a href={albumArtHash({ run, state })}>Tools › Album art</a>
     </div>
   );
 }

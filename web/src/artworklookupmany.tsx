@@ -8,7 +8,7 @@
 // watched here while the dialog stays open. The last screen says how it
 // ended (a stop reads as a stop, never as a plain success). Review, there
 // and while running, closes the dialog and opens Tools › Album art filtered
-// to the run, with a way back to the view it was started from.
+// to the run, on the tab that has its results (resultsTab), with a way back to the view it was started from.
 //
 // Only tracks with no artwork are looked up: replacing art in bulk is not
 // offered in v1 (Revision §2, open question Q3).
@@ -33,6 +33,7 @@ import {
   leftOut,
   loadChoices,
   lookedUpRoute,
+  resultsTab,
   runOutcome,
   saveChoices,
   tickedFill,
@@ -190,6 +191,7 @@ export function ArtworkLookupManyDialog({
   const lookedUp = summary?.looked_up_rows ?? [];
   const omitted = summary ? leftOut(summary, state.keep_days, lookedUp) : [];
   const runId = finished?.run ?? run?.run;
+  const tab = resultsTab(finished ? finished.result : run?.result);
 
   return (
     <div className="modal-overlay" onClick={dismiss}>
@@ -203,7 +205,9 @@ export function ArtworkLookupManyDialog({
               </button>
             )}
             {running && <button onClick={() => void cancel()}>Stop</button>}
-            {runId && (finished || running) && <button onClick={() => review({ run: runId })}>Review</button>}
+            {runId && tab && (finished || running) && (
+              <button onClick={() => review({ run: runId, state: tab })}>Review</button>
+            )}
             {!run && lookedUp.length > 0 && (
               <button onClick={() => review(lookedUpRoute(lookedUp))}>Review</button>
             )}
@@ -315,7 +319,7 @@ export function ArtworkLookupManyDialog({
           )}
 
           {finished && <RunDone run={finished} cancelled={stopAsked} />}
-          {runId && (finished || running) && (
+          {runId && tab && (finished || running) && (
             <p className="hint">
               <b>Review</b> shows what was applied, what waits for a choice, and what found nothing. It is
               also under Tools › Album art.
