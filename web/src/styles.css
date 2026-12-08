@@ -2812,7 +2812,7 @@ table.files td.row-actions { overflow: visible; text-overflow: clip; }
 }
 
 /* ---- duplicate finder (Tools) ---- */
-.duplicates { padding: 4px 0; }
+.duplicates { padding: 12px 22px; } /* also Album art; sides match .admin and .settings */
 .dup-title { margin: 6px 0 2px; font-size: 18px; }
 .dup-subtitle { color: var(--text-dim); font-size: 13px; margin-bottom: 10px; }
 .dup-kind { margin-bottom: 12px; }
