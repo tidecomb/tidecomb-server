@@ -288,3 +288,252 @@ export function wroteSentence(w: ArtworkWrote | undefined): string {
   ];
   return parts.length ? `Written: ${parts.join(", ")}.` : "Nothing was written.";
 }
+
+// ---- many files (TC-0228 stage 7) ----
+
+// Many files default to Exact matches: a bulk run applies as it goes, so
+// the strictest tier is the safe one (Revision §2's tier table). Remembered
+// under choicesKey("many", …), apart from the one-file choices.
+export const DEFAULT_MANY: Choices = { auto: "exact", unticked: [] };
+
+// LookupRoute is which dialog the selection bar opens.
+export type LookupRoute<F> = { kind: "one"; file: F } | { kind: "many" } | { kind: "none" };
+
+// routeLookup decides what "Artwork Lookup…" opens for a selection. A
+// selection of exactly one audio file is the one-file dialog (it looks up
+// even when the file has artwork, and replaces it: Revision §2); anything
+// larger is the many-file run (art-less only). "All matching" of exactly one
+// is one file too, when that file is loaded. No audio file at all: nothing
+// to offer. `loaded` is the rows the page holds.
+export function routeLookup<F extends { id: string; type: string }>(
+  sel: { mode: "ids"; ids: string[] } | { mode: "all"; count: number },
+  loaded: F[]
+): LookupRoute<F> {
+  const chosen = sel.mode === "ids" ? loaded.filter((f) => sel.ids.includes(f.id)) : loaded;
+  const count = sel.mode === "ids" ? sel.ids.length : sel.count;
+  if (count === 0) return { kind: "none" };
+  if (count === 1) {
+    const f = chosen.length === 1 ? chosen[0] : undefined;
+    if (f && f.type === "audio") return { kind: "one", file: f };
+    if (f) return { kind: "none" };
+    return { kind: "many" }; // not loaded: the server decides per file
+  }
+  // In "all matching" only the loaded rows are known; the server counts
+  // what is not audio, so an all-matching selection is offered as long as
+  // the page shows any audio (as transcribeCandidate does).
+  return chosen.some((f) => f.type === "audio") ? { kind: "many" } : { kind: "none" };
+}
+
+// formatCount is the sidebar badge: nothing at 0, "99+" above 99.
+export function formatCount(n: number | undefined): string {
+  if (!n || n <= 0) return "";
+  return n > 99 ? "99+" : String(n);
+}
+
+// formatEstimate renders the run's estimate as the dialog says it: "about
+// 1 h 40 min", "about 5 min", "under a minute".
+export function formatEstimate(seconds: number): string {
+  if (seconds < 60) return "under a minute";
+  const min = Math.round(seconds / 60);
+  if (min < 60) return `about ${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `about ${h} h${m ? ` ${m} min` : ""}`;
+}
+
+// The counts a summary or a run reports about the selection.
+export type SelectionCounts = {
+  selected: number;
+  not_audio: number;
+  has_artwork: number;
+  other_libraries: number;
+  already_looked_up: number;
+  files: number;
+  groups: number;
+};
+
+// leftOut lists what of the selection a run leaves out, and why, in the
+// dialog's words (zero counts are not listed).
+export function leftOut(c: SelectionCounts, keepDays: number): string[] {
+  const out: string[] = [];
+  const n = (k: number, one: string, many: string) => (k === 1 ? one : many);
+  if (c.has_artwork)
+    out.push(`${c.has_artwork} already ${n(c.has_artwork, "has", "have")} artwork (a run fills only tracks without)`);
+  if (c.not_audio) out.push(`${c.not_audio} ${n(c.not_audio, "is", "are")} not audio`);
+  if (c.other_libraries)
+    out.push(`${c.other_libraries} ${n(c.other_libraries, "is", "are")} in libraries you cannot change`);
+  if (c.already_looked_up)
+    out.push(
+      `${c.already_looked_up} already looked up in the last ${keepDays} day${keepDays === 1 ? "" : "s"}` +
+        ` (see Album art, or tick "Look these up again")`
+    );
+  return out;
+}
+
+// RunOutcome is the one line a finished run leads with: a stop or a guard
+// trip must never read as a plain success (stage 5: a stop finishes
+// "completed" with only `stopped`/`message` to say otherwise).
+export type RunOutcome = { headline: string; warn: boolean };
+
+export type RunTally = {
+  mode?: string;
+  groups?: number;
+  applied?: number;
+  review?: number;
+  nothing?: number;
+  failed?: number;
+  applied_files?: number;
+  refused?: number;
+  not_reached?: number;
+  stopped?: string;
+  message?: string;
+  guard?: unknown;
+};
+
+export function runOutcome(r: RunTally, state: string, error?: string): RunOutcome {
+  if (r.stopped) {
+    return {
+      headline:
+        r.message ||
+        (r.stopped === "turned_off"
+          ? "Stopped: online artwork lookup was turned off."
+          : "Stopped before the end; run again later on the rest."),
+      warn: true,
+    };
+  }
+  if (state === "failed" || r.guard) {
+    return { headline: `Stopped by an error${error ? `: ${error}` : ""}. Nothing after it was written.`, warn: true };
+  }
+  if (state === "cancelled") return { headline: "Cancelled. What was applied stays applied.", warn: true };
+  const parts = runTallyParts(r);
+  return { headline: parts.length ? parts.join(" · ") : "Finished: nothing to do.", warn: !!r.refused || !!r.failed };
+}
+
+// runTallyParts is the tally as short phrases, for the outcome and the Job
+// Queue's summary lines.
+export function runTallyParts(r: RunTally): string[] {
+  const out: string[] = [];
+  const g = (n: number | undefined) => `${n ?? 0} ${(n ?? 0) === 1 ? "group" : "groups"}`;
+  const files = (n: number | undefined) => `${n ?? 0} ${(n ?? 0) === 1 ? "file" : "files"}`;
+  out.push(`${g(r.applied)} applied (${files(r.applied_files)})`);
+  // An Apply chosen run has no lookups, so nothing to review or not found.
+  if (r.mode !== "apply") {
+    if (r.review) out.push(`${r.review} to review`);
+    if (r.nothing) out.push(`${r.nothing} nothing found`);
+    if (r.failed) out.push(`${r.failed} failed to look up`);
+  }
+  if (r.refused) out.push(`${files(r.refused)} refused`);
+  if (r.not_reached) out.push(`${files(r.not_reached)} not reached`);
+  return out;
+}
+
+// ---- Tools › Album art ----
+
+export type ResultState = "review" | "applied" | "nothing" | "skipped";
+
+export const RESULT_TABS: { state: ResultState; label: string }[] = [
+  { state: "review", label: "To review" },
+  { state: "applied", label: "Applied" },
+  { state: "nothing", label: "Nothing found" },
+  { state: "skipped", label: "Skipped" },
+];
+
+// tabOffersClear: "Clear all" is offered on every tab but To review.
+// Clearing review rows wholesale would throw away the decisions the page
+// exists for (and the next run would ask the catalogs again); a single
+// review row can still be cleared, and Skip is the way to dismiss one.
+export function tabOffersClear(state: ResultState): boolean {
+  return state !== "review";
+}
+
+// rowOffersSkip: only a row waiting for a decision can be skipped (the
+// server's rule).
+export function rowOffersSkip(state: ResultState): boolean {
+  return state === "review";
+}
+
+// expiryLabel says when a row goes: "expires in 3 days", "in 5 hours",
+// "within the hour".
+export function expiryLabel(expiresAt: number, nowSeconds: number): string {
+  const s = expiresAt - nowSeconds;
+  if (s <= 3600) return "expires within the hour";
+  const h = Math.floor(s / 3600);
+  if (h < 24) return `expires in ${h} hour${h === 1 ? "" : "s"}`;
+  const d = Math.floor(h / 24);
+  return `expires in ${d} day${d === 1 ? "" : "s"}`;
+}
+
+// The page's route: #/tools/artwork[?run=&state=&library=]. `run` is a
+// filter only (rows from one run), set by the dialog's last screen and the
+// Job Queue.
+export const ALBUM_ART_HASH = "#/tools/artwork";
+
+export type AlbumArtRoute = { run?: string; state: ResultState; library?: string; page: number };
+
+export function parseAlbumArtRoute(hash: string): AlbumArtRoute | undefined {
+  const m = hash.match(/^#\/tools\/artwork\/?(?:\?(.*))?$/);
+  if (!m) return undefined;
+  const q = new URLSearchParams(m[1] ?? "");
+  const st = q.get("state");
+  const page = Number(q.get("page"));
+  return {
+    run: q.get("run") || undefined,
+    state: RESULT_TABS.some((t) => t.state === st) ? (st as ResultState) : "review",
+    library: q.get("library") || undefined,
+    page: Number.isInteger(page) && page > 0 ? page : 0,
+  };
+}
+
+export function albumArtHash(r: Partial<AlbumArtRoute> = {}): string {
+  const q = new URLSearchParams();
+  if (r.run) q.set("run", r.run);
+  if (r.state && r.state !== "review") q.set("state", r.state);
+  if (r.library) q.set("library", r.library);
+  if (r.page) q.set("page", String(r.page));
+  const s = q.toString();
+  return s ? `${ALBUM_ART_HASH}?${s}` : ALBUM_ART_HASH;
+}
+
+// The stand-ins a lookup may fill without "replace", mirrored from the
+// server (internal/artlookup/match.go placeholders/genrePlaceholders;
+// fillsWithoutReplace in internal/server/artworkapply.go). Only used to
+// preview a row; the server decides what is written.
+const ALBUM_PLACEHOLDERS = new Set(["", "unknown", "unknown album", "unknown artist", "no album", "no artist"]);
+const GENRE_PLACEHOLDERS = new Set(["", "unknown", "unknown genre", "other", "genre"]);
+
+function normTag(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+export function isPlaceholderAlbum(s: string): boolean {
+  return ALBUM_PLACEHOLDERS.has(normTag(s));
+}
+
+export function isPlaceholderGenre(s: string): boolean {
+  return GENRE_PLACEHOLDERS.has(normTag(s));
+}
+
+// RowChange is one line of a results row's "what it would write": the
+// field, the files' current value(s), the candidate's, and whether Apply
+// chosen writes it (the page sends no `replace`: a present value is kept,
+// as in a bulk run; the one-file dialog is where a value is replaced).
+export type RowChange = { field: "album" | "genre" | "date"; current: string; value: string; written: boolean };
+
+export function rowChanges(
+  files: { album: string; genre: string; date: string }[],
+  cand: { write_album: string; genre?: string; year?: string },
+  fill: ArtworkFillField[]
+): RowChange[] {
+  const out: RowChange[] = [];
+  const add = (field: RowChange["field"], value: string | undefined, fills: (cur: string) => boolean) => {
+    if (!value || !fill.includes(field)) return;
+    const values = [...new Set(files.map((f) => f[field] ?? ""))];
+    const current = values.length === 1 ? values[0] : values.filter(Boolean).length ? "(varies)" : "";
+    if (current === value) return;
+    out.push({ field, current, value, written: files.some((f) => fills(f[field] ?? "")) });
+  };
+  add("album", cand.write_album, isPlaceholderAlbum);
+  add("genre", cand.genre, isPlaceholderGenre);
+  add("date", cand.year, (c) => c.trim() === "");
+  return out;
+}

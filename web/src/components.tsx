@@ -15,6 +15,8 @@ import {
   TreeNode,
 } from "./api";
 import { dupHash, DupMode, DupNoun, hasActiveQuery } from "./routes";
+import { ALBUM_ART_HASH, formatCount } from "./artworklookup";
+import { useArtworkFeature, useArtworkReviewCount } from "./artworklookupdialog";
 import { probeBusy, useBusyRetry, withRetry } from "./busyretry";
 import { MapSearch } from "./map";
 import { PasswordField } from "./passwordfield";
@@ -673,6 +675,7 @@ export function Sidebar({
   onOpenCollection,
   canManageLibraries,
   activeTool,
+  albumArt,
 }: {
   libs: Library[];
   params: SearchParams;
@@ -687,8 +690,16 @@ export function Sidebar({
   // The duplicate finder on screen, if any — highlights its entry, and
   // keeps the chosen kind when switching between Identical and Similar.
   activeTool?: { mode: DupMode; noun: DupNoun };
+  // Tools › Album art (TC-0228): `show` when the caller can write at least
+  // one library (the entry then appears whenever the server has the
+  // feature, on or off: it is how anyone finds it); `active` on its page.
+  albumArt?: { show: boolean; active?: boolean };
 }) {
   const [libsOpen, setLibsOpen] = useState(true);
+  const artFeature = useArtworkFeature(!!albumArt?.show);
+  // The to-review count: hidden at 0 and while off, re-read on mount and
+  // when a run or a decision changes the results; never polled.
+  const artCount = formatCount(useArtworkReviewCount(!!artFeature?.enabled));
   const [collsOpen, setCollsOpen] = useState(true);
   const [toolsOpen, setToolsOpen] = useState(true);
   const toolNoun = activeTool?.noun ?? "images";
@@ -854,6 +865,26 @@ export function Sidebar({
               ))}
             </ul>
           </li>
+          {artFeature && (
+            <li>
+              <a
+                className={albumArt?.active ? "dir active" : "dir"}
+                href={ALBUM_ART_HASH}
+                title={
+                  artFeature.enabled
+                    ? "Artwork found online, waiting for a decision"
+                    : "Online artwork lookup (off)"
+                }
+              >
+                Album art
+                {artCount && (
+                  <span className="count path-dim" aria-label={`${artCount} to review`}>
+                    {artCount}
+                  </span>
+                )}
+              </a>
+            </li>
+          )}
         </ul>
       </SidebarSection>
     </div>
@@ -2574,6 +2605,11 @@ export function SelectionActions(
     // as onTranscribe, plus a video file in the selection — an encoding
     // profile has no meaning for audio or photos. See App.encodeApplyCandidate.
     onEncodeApply?: () => void;
+    // onArtworkLookup opens "Artwork Lookup…" (TC-0228): offered when the
+    // selection holds audio, lookups are on and the caller can write a
+    // library; one file opens the one-file dialog, more the bulk run (see
+    // routeLookup).
+    onArtworkLookup?: () => void;
     // onDelete is offered only when the caller can write the active
     // library AND it is mounted — deleting touches bytes (see App).
     onDelete?: () => void;
@@ -2597,6 +2633,7 @@ export function SelectionActions(
     convertFormats = [],
     onTranscribe,
     onEncodeApply,
+    onArtworkLookup,
     onDelete,
     onClear,
   } = props;
@@ -2622,6 +2659,7 @@ export function SelectionActions(
           else if (e.target.value === "convert-jpeg") onConvert?.("jpeg");
           else if (e.target.value === "transcribe") onTranscribe?.();
           else if (e.target.value === "encode") onEncodeApply?.();
+          else if (e.target.value === "artwork") onArtworkLookup?.();
           else if (e.target.value === "delete") onDelete?.();
         }}
       >
@@ -2645,6 +2683,7 @@ export function SelectionActions(
           ))}
         {onTranscribe && <option value="transcribe">Transcribe speech to text…</option>}
         {onEncodeApply && <option value="encode">Encode…</option>}
+        {onArtworkLookup && <option value="artwork">Artwork Lookup…</option>}
         {/* Last, behind a separator: a destructive entry should not sit
             flush against the others in a list people scan quickly. */}
         {onDelete && <option disabled>──────────</option>}

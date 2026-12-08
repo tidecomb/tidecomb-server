@@ -1773,14 +1773,87 @@ export type ArtworkCandidates = {
 };
 export type ArtworkWrote = { fields: string[]; picture: boolean; ids: string[] };
 export type ArtworkApplyResult = { file: MediaFile; wrote: ArtworkWrote; kept: string[] };
-// GET /api/artwork/lookups, trimmed to what the one-file dialog reads.
+// A run's tally (artworkRunResult): the job's result while it runs and its
+// job-history summary once it stops. Groups are lookup groups (an album, or
+// a single). A stop is `stopped` + `message` on a run that still finishes
+// "completed": never read that state alone as success.
+export type ArtworkRunResult = {
+  run: string;
+  mode: "lookup" | "apply";
+  accept?: string;
+  selected: number;
+  not_audio: number;
+  has_artwork: number;
+  other_libraries: number;
+  already_looked_up: number;
+  files: number;
+  groups: number;
+  applied: number;
+  review: number;
+  nothing: number;
+  failed: number;
+  looked_up: number;
+  applied_files: number;
+  refused: number;
+  not_reached: number;
+  stopped?: "rate_limit" | "turned_off";
+  rate_limited?: string;
+  message?: string;
+  guard?: { file: string; step: string; diff: unknown[] };
+};
+// POST /api/artwork/lookups/summary: the run previewed, no catalog asked.
+export type ArtworkLookupSummary = ArtworkRunResult & { singles: number; estimate_seconds: number };
+export type ArtworkLookupStart = {
+  selector: Selector;
+  accept: "exact" | "compilation" | "best" | "ask";
+  fill: ArtworkFillField[];
+  again: boolean;
+};
+// GET /api/artwork/lookups: the current or last run the caller can see.
+// A finished run reads "idle" with finished_at, its result and any error
+// (a guard trip); a run never seen reads "idle" with nothing else.
 export type ArtworkRun = {
   state: "running" | "idle";
+  run?: string;
   mode?: "lookup" | "apply";
   done?: number;
   total?: number;
+  started_at?: number;
+  finished_at?: number;
   estimate_seconds?: number;
+  result?: ArtworkRunResult;
+  error?: string;
 };
+// Tools › Album art: one results row (an album group or a single).
+export type ArtworkResultFile = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  date: string;
+  track?: number;
+  has_cover: boolean;
+};
+export type ArtworkResult = {
+  id: number;
+  library: string;
+  state: "review" | "applied" | "nothing" | "skipped";
+  tier: string;
+  artist: string;
+  album?: string;
+  title?: string;
+  single: boolean;
+  // Stored candidates: no ref and no changes (the row is server state, so
+  // apply names a candidate by index).
+  candidates: Omit<ArtworkCandidate, "ref" | "changes">[];
+  applied: number; // index written, -1 when none
+  run?: string;
+  looked_up_at: number;
+  expires_at: number;
+  files: ArtworkResultFile[];
+};
+export type ArtworkResultsPage = { rows: ArtworkResult[]; total: number; limit: number; offset: number };
 
 // Job is one entry in GET /api/jobs — a currently running job aggregated
 // from one of the six independent registries
@@ -2023,6 +2096,32 @@ export const api = {
     body: { ref: string; fill: ArtworkFillField[]; replace: string[] }
   ) => post<ArtworkApplyResult>(`/api/files/${encodeURIComponent(id)}/artwork/apply`, body),
   artworkLookupStatus: () => request<ArtworkRun>("/api/artwork/lookups"),
+  // Many files (stage 5): the preview (no catalog asked, answered while
+  // off too), the start (202 with the run), and cancel.
+  artworkLookupSummary: (body: ArtworkLookupStart) =>
+    post<ArtworkLookupSummary>("/api/artwork/lookups/summary", body),
+  artworkLookupStart: (body: ArtworkLookupStart) => post<ArtworkRun>("/api/artwork/lookups", body),
+  artworkLookupCancel: () => request<ArtworkRun>("/api/artwork/lookups", { method: "DELETE" }),
+  // Tools › Album art. Rows the caller can write; all answer while off.
+  artworkResults: (p: { state?: string; library?: string; run?: string; limit?: number; offset?: number }) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return request<ArtworkResultsPage>(`/api/artwork/results?${q}`);
+  },
+  artworkResultsCount: () => request<{ review: number }>("/api/artwork/results/count"),
+  // A small job in the one artwork slot (202 with the run).
+  artworkResultsApply: (body: {
+    choices: { row: number; candidate: number }[];
+    fill: ArtworkFillField[];
+    replace: string[];
+  }) => post<ArtworkRun>("/api/artwork/results/apply", body),
+  artworkResultsSkip: (ids: number[]) => post<{ skipped: number }>("/api/artwork/results/skip", { ids }),
+  artworkResultsClear: (by: { ids: number[] } | { state: string }) =>
+    request<{ removed: number }>(
+      "/api/artwork/results?" +
+        ("ids" in by ? `ids=${by.ids.join(",")}` : `state=${encodeURIComponent(by.state)}`),
+      { method: "DELETE" }
+    ),
   // Starts a detached download and returns immediately (202). Progress
   // arrives on the component's own row from setup(), not from here.
   installComponent: (name: string) =>

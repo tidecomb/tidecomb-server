@@ -22,6 +22,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, chapterTime, formatElapsed, formatSize, formatSpan, Job, JobHistoryEntry } from "./api";
 import { dupHash, DupNoun, DUP_KIND } from "./routes";
+import { albumArtHash, runOutcome, RunTally, runTallyParts } from "./artworklookup";
+import { notifyArtworkResults } from "./artworklookupdialog";
 import { Progress } from "./setup";
 
 // POLL_MS matches setup.tsx's SetupPage and settings.tsx's useScanStatus —
@@ -97,12 +99,28 @@ function cancelConfirmText(j: Job): string {
 // completed with per-item failures still says so, rather than reading as a
 // clean success.
 function historyStateLabel(h: JobHistoryEntry): string {
+  // An artwork run that stopped (rate limit, switched off) finishes
+  // "completed"; only its summary says otherwise (TC-0228 stage 5).
+  if (artworkStopped(h)) return "Stopped";
   if (h.state === "completed" && h.failed) return `Completed, ${h.failed} failed`;
   return h.state.charAt(0).toUpperCase() + h.state.slice(1);
 }
 
+// artworkStopped: an artwork run that stopped early without failing. Its
+// summary is only there for a caller who can write its libraries; the
+// others see "Completed", as for every kind whose summary they cannot read.
+function artworkStopped(h: JobHistoryEntry): boolean {
+  return h.kind === "artwork" && typeof h.summary?.stopped === "string" && !!h.summary.stopped;
+}
+
+// artworkRunOf is the run id a finished artwork row links Album art with.
+function artworkRunOf(h: JobHistoryEntry | undefined): string | undefined {
+  const r = h?.summary?.run;
+  return typeof r === "string" && r ? r : undefined;
+}
+
 function historyStateClass(h: JobHistoryEntry): string | undefined {
-  if (h.state === "failed" || (h.state === "completed" && h.failed)) return "lib-offline";
+  if (h.state === "failed" || (h.state === "completed" && h.failed) || artworkStopped(h)) return "lib-offline";
   return undefined;
 }
 
@@ -260,6 +278,25 @@ function summaryLines(h: JobHistoryEntry): {
       }
       return { lines, failed: [], skipped: [] };
     }
+    case "artwork": {
+      // The run's tally (artworkRunResult). A stop leads with the server's
+      // own sentence, which names the catalog and says to run again later.
+      const r = sum as RunTally;
+      const lines: string[] = [];
+      const o = runOutcome(r, h.state, h.error);
+      if (o.warn && (r.stopped || h.state !== "completed")) lines.push(o.headline);
+      lines.push(runTallyParts(r).join(" · "));
+      if (sum.mode !== "apply") {
+        const left = [
+          [num(sum, "has_artwork"), "already had artwork"],
+          [num(sum, "not_audio"), "not audio"],
+          [num(sum, "other_libraries"), "in libraries not writable"],
+          [num(sum, "already_looked_up"), "already looked up"],
+        ].filter(([n]) => n) as [number, string][];
+        if (left.length) lines.push(`Left out: ${left.map(([n, w]) => `${n} ${w}`).join(", ")}`);
+      }
+      return { lines, failed: [], skipped: [] };
+    }
     default:
       return { lines: [JSON.stringify(sum)], failed: [], skipped: [] };
   }
@@ -346,7 +383,19 @@ function HistoryDetail({ h, outputButton = true }: { h: JobHistoryEntry; outputB
       {list(`Failed (${failed.length})`, failed)}
       {list(`Skipped (${skipped.length})`, skipped)}
       {list(`Dropped tracks (${dropped.length})`, dropped)}
+      {h.kind === "artwork" && <AlbumArtLink run={artworkRunOf(h)} />}
       {output}
+    </div>
+  );
+}
+
+// AlbumArtLink: an artwork run's results are rows on Tools › Album art,
+// filtered to the run when its id is known. The Job Queue shows progress
+// and outcome; decisions are made there.
+function AlbumArtLink({ run }: { run?: string }) {
+  return (
+    <div className="hint">
+      Results: <a href={albumArtHash({ run })}>Tools › Album art</a>
     </div>
   );
 }
@@ -445,6 +494,7 @@ export function JobQueuePage() {
   const [error, setError] = useState("");
   const [cancelling, setCancelling] = useState("");
   const live = useRef(true);
+  const hadArtwork = useRef(false);
 
   useEffect(() => {
     live.current = true;
@@ -457,6 +507,10 @@ export function JobQueuePage() {
     try {
       const r = await api.jobs();
       if (live.current) {
+        // An artwork run that was listed and is gone has finished: the
+        // sidebar's to-review count re-reads (never polled on its own).
+        if (hadArtwork.current && !r.jobs.some((j) => j.kind === "artwork")) notifyArtworkResults();
+        hadArtwork.current = r.jobs.some((j) => j.kind === "artwork");
         setJobs(r.jobs);
         setHistory(r.history ?? []);
         setHistoryDays(r.history_days ?? 0);
@@ -572,6 +626,12 @@ export function JobQueuePage() {
                 <tr key={j.id}>
                   <td>
                     <a href={`#/settings/jobs/${encodeURIComponent(j.id)}`}>{j.title}</a>
+                    {j.kind === "artwork" && (
+                      <>
+                        {" · "}
+                        <a href={albumArtHash()}>Album art</a>
+                      </>
+                    )}
                   </td>
                   <td className="path-dim cell-wrap">{jobLibraries(j)}</td>
                   <td>
@@ -673,6 +733,7 @@ export function JobDetailPage({ id }: { id: string }) {
         setOutcome(
           (r.history ?? []).find((h) => h.job_id === id && h.started_at === startedAt.current),
         );
+        if (everFound.current && kind === "artwork") notifyArtworkResults();
         setStatus(everFound.current ? "finished" : "gone");
         if (timer.current) {
           window.clearInterval(timer.current);
@@ -695,7 +756,7 @@ export function JobDetailPage({ id }: { id: string }) {
     } catch (e) {
       if (live.current) setError(String((e as Error).message ?? e));
     }
-  }, [id]);
+  }, [id, kind]);
 
   useEffect(() => {
     live.current = true;
@@ -830,6 +891,7 @@ export function JobDetailPage({ id }: { id: string }) {
         // jobs.go), and a kind list here would drift from that switch.
         <pre className="log-tail">{log || "No output returned at this time."}</pre>
       )}
+      {kind === "artwork" && !outcome && <AlbumArtLink />}
       {kind === "similar" && (
         // A similar run's output is its report, not a log.
         <p className="hint">

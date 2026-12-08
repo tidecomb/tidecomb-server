@@ -49,17 +49,17 @@ import {
 // whether to offer the entry without a reload.
 export const INTEGRATIONS_EVENT = "tc-integrations";
 
-// One read per page load, shared by every file page: the capability (from
+// One read per page load, shared by every page: the capability (from
 // /api/version, so a server without the feature is never asked) and then
-// GET /api/integrations. null is "not offered": no capability, off, or the
-// read failed.
+// GET /api/integrations, which answers every signed-in user on or off.
+// null is "no such feature here": no capability, or the read failed.
 let cached: Promise<ArtworkLookupState | null> | undefined;
 
-function readLookupState(): Promise<ArtworkLookupState | null> {
+function readArtworkFeature(): Promise<ArtworkLookupState | null> {
   cached ??= api
     .version()
     .then((v) => ((v.capabilities ?? []).includes("artwork.lookup") ? api.integrations() : null))
-    .then((i) => (i?.artwork_lookup.enabled ? i.artwork_lookup : null))
+    .then((i) => i?.artwork_lookup ?? null)
     .catch(() => {
       cached = undefined; // a failed read is retried on the next page
       return null;
@@ -67,11 +67,75 @@ function readLookupState(): Promise<ArtworkLookupState | null> {
   return cached;
 }
 
+// readLookupState is the state when lookups are on, else null: what the
+// menu entries need, since they stay hidden while off.
+function readLookupState(): Promise<ArtworkLookupState | null> {
+  return readArtworkFeature().then((s) => (s?.enabled ? s : null));
+}
+
 // invalidateArtworkLookupState drops the cached read and tells mounted
 // pages to read again; Setup calls it after a save.
 export function invalidateArtworkLookupState() {
   cached = undefined;
   window.dispatchEvent(new Event(INTEGRATIONS_EVENT));
+}
+
+// useArtworkFeature is the lookup state whether on or off (Tools › Album
+// art shows and explains the feature while off), or null where the server
+// has no such feature; undefined while the first read is in flight.
+export function useArtworkFeature(wanted: boolean): ArtworkLookupState | null | undefined {
+  const [state, setState] = useState<ArtworkLookupState | null | undefined>(undefined);
+  useEffect(() => {
+    if (!wanted) {
+      setState(null);
+      return;
+    }
+    let live = true;
+    const read = () => readArtworkFeature().then((s) => live && setState(s));
+    read();
+    window.addEventListener(INTEGRATIONS_EVENT, read);
+    return () => {
+      live = false;
+      window.removeEventListener(INTEGRATIONS_EVENT, read);
+    };
+  }, [wanted]);
+  return state;
+}
+
+// ARTWORK_RESULTS_EVENT is dispatched when the results may have changed: a
+// run or an Apply chosen finished, or a decision was made on the page. The
+// sidebar's to-review count re-reads on it, and on mount; it is never
+// polled (Revision §5).
+export const ARTWORK_RESULTS_EVENT = "tc-artwork-results";
+
+export function notifyArtworkResults() {
+  window.dispatchEvent(new Event(ARTWORK_RESULTS_EVENT));
+}
+
+// useArtworkReviewCount is the number of rows waiting for a decision, read
+// on mount and on ARTWORK_RESULTS_EVENT; 0 while `enabled` is false (the
+// count is hidden while lookups are off) or the read fails.
+export function useArtworkReviewCount(enabled: boolean): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!enabled) {
+      setN(0);
+      return;
+    }
+    let live = true;
+    const read = () =>
+      api
+        .artworkResultsCount()
+        .then((r) => live && setN(r.review))
+        .catch(() => live && setN(0));
+    read();
+    window.addEventListener(ARTWORK_RESULTS_EVENT, read);
+    return () => {
+      live = false;
+      window.removeEventListener(ARTWORK_RESULTS_EVENT, read);
+    };
+  }, [enabled]);
+  return n;
 }
 
 // useArtworkLookup is the lookup state when the file page should offer
@@ -190,6 +254,7 @@ export function ArtworkLookupDialog({
       setApplied({ result, index, auto: isAuto });
       setStep("done");
       onApplied(result.file);
+      if (a.result) notifyArtworkResults(); // its row became applied
     } catch (e) {
       if (!live.current) return;
       setFailure(failureOf(e));

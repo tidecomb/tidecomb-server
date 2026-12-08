@@ -1,0 +1,579 @@
+// Tools › Album art (#/tools/artwork, TC-0228 stage 7, Revision §5): every
+// lookup's result in one persisted list, each row expiring on its own. Find
+// Duplicates' layout (the dup-group cards and the always-there
+// selection-bar), not a contact sheet: one wide row per lookup (an album
+// group or a single), what the files have now on the left, the candidates
+// as a horizontal strip of covers on the right. Clicking a cover chooses it
+// for that row; Apply chosen applies every chosen row as one small job in
+// the artwork slot. Rows belong to files, not to a user or a run: anyone who
+// can write the library sees and decides them.
+//
+// While lookups are off the page still shows (it is how anyone discovers
+// the feature) and explains it, making no request for results. The sidebar
+// count re-reads on ARTWORK_RESULTS_EVENT after each decision here; nothing
+// on this page polls except a running Apply chosen, until it ends.
+//
+// Candidate covers are the catalogs' own thumb_urls, loaded by the browser
+// (as the feature page states). The files' current covers go through
+// GridThumb, the gated audio caller, so a track without art asks nothing.
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  api,
+  ArtworkLookupState,
+  ArtworkResult,
+  ArtworkResultsPage,
+  ArtworkRun,
+  formatElapsed,
+  Library,
+  MediaFile,
+  SessionInfo,
+} from "./api";
+import {
+  AlbumArtRoute,
+  albumArtHash,
+  CHANGE_LABELS,
+  expiryLabel,
+  FILL_ORDER,
+  RESULT_TABS,
+  ResultState,
+  rowChanges,
+  rowOffersSkip,
+  runOutcome,
+  tabOffersClear,
+} from "./artworklookup";
+import { notifyArtworkResults } from "./artworklookupdialog";
+import { GridThumb } from "./components";
+import { paramsToHash } from "./routes";
+
+const PAGE = 50;
+const POLL_MS = 1000;
+
+const KIND_LABELS: Record<string, string> = {
+  album: "Album",
+  ep: "EP",
+  single: "Single",
+  compilation: "Compilation",
+};
+
+export function AlbumArtPage({
+  route,
+  feature,
+  libs,
+  session,
+  onNavigate,
+}: {
+  route: AlbumArtRoute;
+  // undefined while the first read is in flight; null: no such feature.
+  feature: ArtworkLookupState | null | undefined;
+  libs: Library[];
+  session: SessionInfo;
+  onNavigate: (hash: string) => void;
+}) {
+  return (
+    <div className="duplicates album-art">
+      <h2 className="dup-title">Album art</h2>
+      <div className="dup-subtitle">
+        Artwork found online for audio files, waiting for a decision or kept to look over. Each result
+        expires on its own.
+      </div>
+      {feature === undefined ? (
+        <div className="empty">Loading…</div>
+      ) : feature === null ? (
+        <div className="empty">This server has no online artwork lookup.</div>
+      ) : !feature.enabled ? (
+        <AlbumArtOff state={feature} admin={!!session.admin} />
+      ) : (
+        <AlbumArtResults route={route} state={feature} libs={libs} session={session} onNavigate={onNavigate} />
+      )}
+    </div>
+  );
+}
+
+// AlbumArtOff explains the feature while it is off: what it does, what it
+// sends and to whom, and who can turn it on. No request is made.
+function AlbumArtOff({ state, admin }: { state: ArtworkLookupState; admin: boolean }) {
+  return (
+    <div className="setting-block album-art-off">
+      <p>
+        Online artwork lookup finds album artwork for audio files in public music catalogs and writes it into
+        the files, filling a missing album name, genre and year as it goes. Select tracks (the "needs
+        thumbnail" filter finds the ones without art), choose <b>Artwork Lookup…</b>, and what it finds is
+        applied or waits here for you to choose.
+      </p>
+      <p className="hint">
+        It is <b>off</b>, and off by default: while off, nothing is sent anywhere.
+      </p>
+      {state.sent.length > 0 && (
+        <>
+          <div className="setup-sub-label">What a lookup sends</div>
+          <ul className="hint">
+            {state.sent.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {state.hosts.length > 0 && (
+        <>
+          <div className="setup-sub-label">To whom</div>
+          <ul className="hint">
+            {state.hosts.map((h) => (
+              <li key={h}>
+                <code>{h}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p>
+        {admin ? (
+          <>
+            Turn it on in{" "}
+            <a href="#/settings/setup?section=online-integrations">Settings › Setup › Online integrations</a>.
+          </>
+        ) : (
+          "Only the server's admin can turn this on (Settings › Setup)."
+        )}
+      </p>
+    </div>
+  );
+}
+
+// currentFile is a results file as GridThumb takes it. `size` only versions
+// the thumbnail URL (thumbURL's ?v=); a row's own state and applied index
+// change when its picture does, so they stand in for it.
+function currentFile(r: ArtworkResult): MediaFile | undefined {
+  const f = r.files[0];
+  if (!f) return undefined;
+  return {
+    id: f.id,
+    type: "audio",
+    has_cover: f.has_cover,
+    size: r.looked_up_at * 10 + (r.applied + 1),
+  } as unknown as MediaFile;
+}
+
+function AlbumArtResults({
+  route,
+  state,
+  libs,
+  session,
+  onNavigate,
+}: {
+  route: AlbumArtRoute;
+  state: ArtworkLookupState;
+  libs: Library[];
+  session: SessionInfo;
+  onNavigate: (hash: string) => void;
+}) {
+  const [page, setPage] = useState<ArtworkResultsPage>();
+  const [counts, setCounts] = useState<Partial<Record<ResultState, number>>>({});
+  const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
+  // row id -> chosen candidate index
+  const [chosen, setChosen] = useState<Record<number, number>>({});
+  const [applying, setApplying] = useState<ArtworkRun>();
+  const [busy, setBusy] = useState(false);
+  const polling = useRef<number>();
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      window.clearInterval(polling.current);
+    };
+  }, []);
+
+  const { state: tab, library, run } = route;
+  const offset = route.page * PAGE;
+  const go = (r: Partial<AlbumArtRoute>) => onNavigate(albumArtHash({ ...route, page: 0, ...r }));
+
+  const load = useCallback(async () => {
+    try {
+      const [p, ...tabs] = await Promise.all([
+        api.artworkResults({ state: tab, library, run, limit: PAGE, offset }),
+        ...RESULT_TABS.map((t) => api.artworkResults({ state: t.state, library, run, limit: 1 })),
+      ]);
+      if (!live.current) return;
+      setPage(p);
+      setCounts(Object.fromEntries(RESULT_TABS.map((t, i) => [t.state, tabs[i].total])));
+      setError("");
+    } catch (e) {
+      if (live.current) setError(String((e as Error).message ?? e));
+    }
+  }, [tab, library, run, offset]);
+
+  useEffect(() => {
+    setChosen({});
+    load();
+  }, [load]);
+
+  // A decision changes the rows and the sidebar's count.
+  const afterDecision = async () => {
+    setChosen({});
+    await load();
+    notifyArtworkResults();
+  };
+
+  // A run already in the slot (a bulk lookup, or another Apply chosen):
+  // read once so Apply chosen says why it would wait, never polled.
+  const [slotBusy, setSlotBusy] = useState(false);
+  useEffect(() => {
+    api
+      .artworkLookupStatus()
+      .then((r) => live.current && setSlotBusy(r.state === "running"))
+      .catch(() => {});
+  }, []);
+
+  const watch = (runId?: string) => {
+    polling.current = window.setInterval(async () => {
+      try {
+        const j = await api.artworkLookupStatus();
+        if (!live.current) return;
+        if (j.state !== "running" || (runId && j.run !== runId)) {
+          window.clearInterval(polling.current);
+          setApplying(undefined);
+          if (j.run === runId && j.result) {
+            const o = runOutcome(j.result, j.error ? "failed" : "completed", j.error);
+            if (o.warn) setError(o.headline);
+            else setMsg(o.headline);
+          }
+          await afterDecision();
+          return;
+        }
+        setApplying(j);
+      } catch (e) {
+        window.clearInterval(polling.current);
+        if (live.current) {
+          setApplying(undefined);
+          setError(String((e as Error).message ?? e));
+        }
+      }
+    }, POLL_MS);
+  };
+
+  const apply = async (choices: { row: number; candidate: number }[]) => {
+    if (choices.length === 0) return;
+    setError("");
+    setMsg("");
+    try {
+      const j = await api.artworkResultsApply({
+        choices,
+        fill: FILL_ORDER.filter((f) => state.fill.includes(f)),
+        replace: [],
+      });
+      if (!live.current) return;
+      setApplying(j);
+      watch(j.run);
+    } catch (e) {
+      if (live.current) setError(String((e as Error).message ?? e));
+    }
+  };
+
+  const act = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      const m = await f();
+      if (live.current) setMsg(m);
+      await afterDecision();
+    } catch (e) {
+      if (live.current) setError(String((e as Error).message ?? e));
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  };
+  const skip = (ids: number[]) =>
+    act(async () => {
+      const r = await api.artworkResultsSkip(ids);
+      return `Skipped ${r.skipped}.`;
+    });
+  const clearRows = (ids: number[]) =>
+    act(async () => {
+      const r = await api.artworkResultsClear({ ids });
+      return `Cleared ${r.removed}. Those tracks can be looked up again.`;
+    });
+  const clearTab = () => {
+    const label = RESULT_TABS.find((t) => t.state === tab)?.label ?? tab;
+    if (
+      !confirm(
+        `Clear every "${label}" result, in every library you can change? Their tracks can then be looked up again.`
+      )
+    )
+      return;
+    act(async () => {
+      const r = await api.artworkResultsClear({ state: tab });
+      return `Cleared ${r.removed}.`;
+    });
+  };
+
+  const writable = libs.filter((l) => session.admin || session.roles?.[l.id] === "admin");
+  const libName = (id: string) => libs.find((l) => l.id === id)?.name ?? id;
+  const rows = page?.rows ?? [];
+  const choices = Object.entries(chosen).map(([row, candidate]) => ({ row: Number(row), candidate }));
+  const now = Math.floor(Date.now() / 1000);
+  const total = page?.total ?? 0;
+  const disabled = busy || !!applying;
+
+  return (
+    <>
+      <div className="selection-bar album-art-bar">
+        <div className="seg-toggle" role="group" aria-label="Results">
+          {RESULT_TABS.map((t) => (
+            <button
+              key={t.state}
+              className={t.state === tab ? "active" : ""}
+              aria-pressed={t.state === tab}
+              onClick={() => go({ state: t.state })}
+            >
+              {t.label}
+              {counts[t.state] ? <span className="count path-dim"> {counts[t.state]}</span> : null}
+            </button>
+          ))}
+        </div>
+        <select
+          className="sel-action"
+          value={library ?? ""}
+          onChange={(e) => go({ library: e.target.value || undefined })}
+          aria-label="Library"
+        >
+          <option value="">All libraries</option>
+          {writable.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+        {run && (
+          <span className="chip on" title="Only the results of one run">
+            One run{" "}
+            <button className="linklike" onClick={() => go({ run: undefined })} aria-label="Show every run">
+              ✕
+            </button>
+          </span>
+        )}
+        <span className="album-art-bar-end">
+          <button onClick={() => apply(choices)} disabled={disabled || choices.length === 0}>
+            Apply chosen{choices.length ? ` (${choices.length})` : ""}
+          </button>
+          {tabOffersClear(tab) && (counts[tab] ?? 0) > 0 && (
+            <button onClick={clearTab} disabled={disabled}>
+              Clear all…
+            </button>
+          )}
+        </span>
+      </div>
+
+      {error && <div className="bulk-note warn">{error}</div>}
+      {msg && <div className="bulk-note">{msg}</div>}
+      {applying && (
+        <div className="bulk-note">
+          Applying {applying.done ?? 0} of {applying.total ?? choices.length}…
+        </div>
+      )}
+      {slotBusy && !applying && (
+        <div className="bulk-note muted">
+          A lookup run is in progress: Apply chosen will be refused until it finishes (see the{" "}
+          <a href="#/settings/jobs">Job Queue</a>).
+        </div>
+      )}
+
+      {page && rows.length === 0 && (
+        <div className="empty placeholder">
+          {tab === "review" ? (
+            <>
+              No artwork waiting for a decision. Run Artwork Lookup… on audio files (the{" "}
+              <a href={paramsToHash({ missing: "cover" })}>"needs thumbnail" filter</a> finds the ones without
+              art) to fill this page.
+            </>
+          ) : (
+            "Nothing here."
+          )}
+        </div>
+      )}
+      {!page && !error && <div className="empty">Loading…</div>}
+
+      {rows.map((r) => (
+        <ResultRow
+          key={r.id}
+          r={r}
+          chosen={chosen[r.id]}
+          fill={state.fill}
+          now={now}
+          libName={libName(r.library)}
+          disabled={disabled}
+          onChoose={(i) =>
+            setChosen((prev) => {
+              const next = { ...prev };
+              if (next[r.id] === i || (i === r.applied && r.state === "applied")) delete next[r.id];
+              else next[r.id] = i;
+              return next;
+            })
+          }
+          onApply={() => chosen[r.id] !== undefined && apply([{ row: r.id, candidate: chosen[r.id] }])}
+          onSkip={() => skip([r.id])}
+          onClear={() => clearRows([r.id])}
+        />
+      ))}
+
+      {total > PAGE && (
+        <div className="album-art-pager">
+          <button disabled={route.page === 0} onClick={() => go({ page: route.page - 1 })}>
+            ← Previous
+          </button>
+          <span className="path-dim">
+            {offset + 1}–{Math.min(offset + PAGE, total)} of {total}
+          </span>
+          <button disabled={offset + PAGE >= total} onClick={() => go({ page: route.page + 1 })}>
+            Next →
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ResultRow({
+  r,
+  chosen,
+  fill,
+  now,
+  libName,
+  disabled,
+  onChoose,
+  onApply,
+  onSkip,
+  onClear,
+}: {
+  r: ArtworkResult;
+  chosen?: number;
+  fill: ArtworkLookupState["fill"];
+  now: number;
+  libName: string;
+  disabled: boolean;
+  onChoose: (i: number) => void;
+  onApply: () => void;
+  onSkip: () => void;
+  onClear: () => void;
+}) {
+  // The candidate the left side previews: the user's choice, else the
+  // applied one, else the best.
+  const shown = chosen ?? (r.applied >= 0 ? r.applied : 0);
+  const cand = r.candidates[shown];
+  const changes = cand ? rowChanges(r.files, cand, fill) : [];
+  const head = r.single ? `${r.artist} — ${r.title ?? ""}` : `${r.artist} — ${r.album ?? ""}`;
+  const thumb = currentFile(r);
+  return (
+    <div className={"dup-group art-row" + (chosen !== undefined ? " chosen" : "")}>
+      <div className="dup-group-head art-row-head">
+        <span className="art-row-title" title={head}>
+          {head}
+        </span>
+        <span className="dup-lib">{libName}</span>
+        <span>
+          {r.single ? "single" : `${r.files.length} track${r.files.length === 1 ? "" : "s"}`}
+        </span>
+        <span title={new Date(r.looked_up_at * 1000).toLocaleString()}>
+          looked up {formatElapsed(r.looked_up_at)}
+        </span>
+        <span title={new Date(r.expires_at * 1000).toLocaleString()}>{expiryLabel(r.expires_at, now)}</span>
+        <span className="art-row-actions">
+          {chosen !== undefined && (
+            <button onClick={onApply} disabled={disabled}>
+              Apply
+            </button>
+          )}
+          {rowOffersSkip(r.state) && (
+            <button onClick={onSkip} disabled={disabled}>
+              Skip
+            </button>
+          )}
+          <button
+            className="linklike"
+            onClick={onClear}
+            disabled={disabled}
+            title="Forget this result; its tracks can be looked up again"
+          >
+            Clear
+          </button>
+        </span>
+      </div>
+      <div className="art-row-body">
+        <div className="art-current">
+          <a className="dup-thumb art-thumb" href={thumb ? `#/file/${thumb.id}` : undefined} title="Open file">
+            {thumb ? <GridThumb file={thumb} width={160} /> : <span className="noimg">gone</span>}
+          </a>
+          <div className="art-current-main">
+            {r.files.length === 1 ? (
+              <a className="dup-file-path" href={`#/file/${r.files[0].id}`}>
+                {r.files[0].artist} — {r.files[0].title}
+              </a>
+            ) : (
+              <div className="path-dim">
+                {r.files.filter((f) => f.has_cover).length} of {r.files.length} have artwork now
+              </div>
+            )}
+            {changes.length > 0 ? (
+              <ul className="artwork-changes">
+                {changes.map((c) => (
+                  <li key={c.field} className={c.written ? "" : "unwritten"}>
+                    {CHANGE_LABELS[c.field]}: {c.current || "—"} → {c.value}
+                    {!c.written && <span className="muted"> (kept)</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              cand && <div className="path-dim">album: {r.files[0]?.album || "—"}</div>
+            )}
+            {r.state === "applied" && chosen !== undefined && (
+              <div className="hint">
+                Applying another replaces the picture; a value the tracks have is kept (open a file's
+                Artwork Lookup… to replace one).
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="art-strip" role="list">
+          {r.candidates.length === 0 ? (
+            <div className="path-dim art-nothing">Nothing found.</div>
+          ) : (
+            r.candidates.map((c, i) => {
+              // The auto-chosen (or since chosen) candidate: the one written.
+              // A review row has none, which is why it waits here.
+              const applied = r.state === "applied" && r.applied === i;
+              return (
+                  <button
+                    key={i}
+                    role="listitem"
+                    className={
+                      "art-cand" + (chosen === i ? " chosen" : "") + (applied ? " applied" : "")
+                    }
+                    onClick={() => onChoose(i)}
+                    disabled={disabled}
+                    title={`${c.album} — ${c.artist}${c.title ? ` — ${c.title}` : ""}`}
+                    aria-pressed={chosen === i}
+                  >
+                    <span className="art-cand-cover">
+                      {c.thumb_url ? (
+                        <img src={c.thumb_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                      ) : (
+                        <span className="noimg">no preview</span>
+                      )}
+                    </span>
+                    <span className="art-cand-caption">
+                      {[KIND_LABELS[c.kind] ?? c.kind, c.year].filter(Boolean).join(" · ")}
+                    </span>
+                    <span className="art-cand-caption">
+                      {c.score.toFixed(2)}
+                      {applied ? " ✓ applied" : ""}
+                    </span>
+                  </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

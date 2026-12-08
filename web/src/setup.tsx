@@ -448,6 +448,15 @@ function OnlineIntegrations({
   // Follow the server's value when it changes under the field (a save
   // here, or a revert after a failed one).
   useEffect(() => setDays(String(al.keep_days)), [al.keep_days]);
+  // Tools › Album art links here as #/settings/setup?section=online-integrations
+  // (shown to a global admin while lookups are off): scroll to this block
+  // once it has rendered.
+  const block = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (/[?&]section=online-integrations\b/.test(window.location.hash)) {
+      block.current?.scrollIntoView({ block: "start" });
+    }
+  }, []);
   const n = Number(days);
   const daysValid = Number.isInteger(n) && n >= 1 && n <= 90;
   const saveDays = () => {
@@ -458,7 +467,7 @@ function OnlineIntegrations({
   const fields = FILL_ORDER.filter((f) => al.fields.includes(f));
 
   return (
-    <div className="setting-block" id="online-integrations">
+    <div className="setting-block" id="online-integrations" ref={block}>
       <h3>Online integrations</h3>
       <p className="hint">
         Online artwork lookup finds album artwork for audio files in public
@@ -466,7 +475,8 @@ function OnlineIntegrations({
         name, genre and year as it goes. It is off unless you turn it on
         here. While off, no request is made. While on, a lookup happens only
         when someone with write access to a library asks for one (Artwork
-        Lookup… in a file's Tools menu), and nothing runs on its own.
+        Lookup… in a file's Tools menu, or on a selection of audio files), and
+        nothing runs on its own.
       </p>
       <label className="ack">
         <input
