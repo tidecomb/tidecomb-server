@@ -466,6 +466,40 @@ func TestArtworkResultsApplySkipClear(t *testing.T) {
 	}
 }
 
+// TestArtworkResultsApplyReplace: Apply chosen keeps a value the track has
+// unless `replace` names the field (the Album art page's "Replace existing"
+// ticks); a missing value is filled either way, and an unnamed field is kept.
+func TestArtworkResultsApplyReplace(t *testing.T) {
+	e := newRunEnv(t)
+	e.enable("")
+	id, _ := e.add("wrong.mp3", map[string]string{"title": "Song", "artist": "Band", "album": "Wrong Album", "genre": "Rock"})
+	e.src.answers["Wrong Album"] = fakeAnswer{cands: []artlookup.Candidate{fakeCand("Right Album", 0.6)}}
+	e.start(`{"selector":` + idsSelector(id) + `,"accept":"ask"}`)
+	rows := e.results("?state=review").Rows
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	apply := func(replace string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"choices":[{"row":%d,"candidate":0}],"replace":%s}`, rows[0].ID, replace)
+		if w := jsonRequest(t, e.h, "POST", "/api/artwork/results/apply", body, "secret"); w.Code != http.StatusAccepted {
+			t.Fatalf("apply chosen %s: %d %s", replace, w.Code, w.Body)
+		}
+		if j := e.wait(); j.Error != "" || j.Result.AppliedFiles != 1 {
+			t.Fatalf("apply run %s = %+v / %+v", replace, j, j.Result)
+		}
+	}
+
+	apply(`[]`)
+	if r := e.record(id); r["album"] != "Wrong Album" || r["genre"] != "Rock" || r["date"] != "2014" || !e.hasCover(id) {
+		t.Fatalf("without replace: %v (want album and genre kept, year filled, a picture)", r)
+	}
+	apply(`["album"]`)
+	if r := e.record(id); r["album"] != "Right Album" || r["genre"] != "Rock" {
+		t.Fatalf("replace album: %v (want the album replaced, the genre kept)", r)
+	}
+}
+
 func TestArtworkRunGates(t *testing.T) {
 	e := newRunEnv(t)
 	s1, _ := e.add("s1.mp3", singleOf("First"))

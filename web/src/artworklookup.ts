@@ -515,14 +515,15 @@ export function isPlaceholderGenre(s: string): boolean {
 
 // RowChange is one line of a results row's "what it would write": the
 // field, the files' current value(s), the candidate's, and whether Apply
-// chosen writes it (the page sends no `replace`: a present value is kept,
-// as in a bulk run; the one-file dialog is where a value is replaced).
-export type RowChange = { field: "album" | "genre" | "date"; current: string; value: string; written: boolean };
+// chosen writes it: a missing or placeholder value always, a present one
+// only when the page's "Replace existing" ticks name the field.
+export type RowChange = { field: ReplaceField; current: string; value: string; written: boolean };
 
 export function rowChanges(
   files: { album: string; genre: string; date: string }[],
   cand: { write_album: string; genre?: string; year?: string },
-  fill: ArtworkFillField[]
+  fill: ArtworkFillField[],
+  replace: ReplaceField[] = []
 ): RowChange[] {
   const out: RowChange[] = [];
   const add = (field: RowChange["field"], value: string | undefined, fills: (cur: string) => boolean) => {
@@ -530,10 +531,49 @@ export function rowChanges(
     const values = [...new Set(files.map((f) => f[field] ?? ""))];
     const current = values.length === 1 ? values[0] : values.filter(Boolean).length ? "(varies)" : "";
     if (current === value) return;
-    out.push({ field, current, value, written: files.some((f) => fills(f[field] ?? "")) });
+    const written = replace.includes(field) || files.some((f) => fills(f[field] ?? ""));
+    out.push({ field, current, value, written });
   };
   add("album", cand.write_album, isPlaceholderAlbum);
   add("genre", cand.genre, isPlaceholderGenre);
   add("date", cand.year, (c) => c.trim() === "");
   return out;
+}
+
+// ---- the page's "Replace existing" (Apply chosen) ----
+
+// ReplaceField is a tag Apply chosen may overwrite when the track already
+// has a value (the server's artworkTagFields). Catalog ids always follow
+// the picture, so they are not a choice here.
+export type ReplaceField = "album" | "genre" | "date";
+export const REPLACE_FIELDS: ReplaceField[] = ["album", "genre", "date"];
+
+// Off by default: overwriting a tag the track has is a deliberate choice
+// (many libraries carry wrong tags, so it is offered, and remembered per
+// user like the dialog's choices).
+export function replaceKey(username?: string): string {
+  return `tc-artwork-lookup:replace:${username ?? ""}`;
+}
+
+export function loadReplace(store: Pick<Storage, "getItem"> | undefined, key: string): ReplaceField[] {
+  try {
+    const raw = JSON.parse(store?.getItem(key) ?? "null");
+    return Array.isArray(raw) ? REPLACE_FIELDS.filter((f) => raw.includes(f)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveReplace(store: Pick<Storage, "setItem"> | undefined, key: string, r: ReplaceField[]): void {
+  try {
+    store?.setItem(key, JSON.stringify(REPLACE_FIELDS.filter((f) => r.includes(f))));
+  } catch {
+    // blocked storage: off again next time
+  }
+}
+
+// replaceFor is what Apply chosen sends: the ticked fields the admin lets
+// lookups fill (the server refuses a replace outside fill).
+export function replaceFor(ticked: ReplaceField[], fill: ArtworkFillField[]): ReplaceField[] {
+  return REPLACE_FIELDS.filter((f) => ticked.includes(f) && fill.includes(f));
 }

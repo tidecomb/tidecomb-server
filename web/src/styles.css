@@ -3392,3 +3392,5 @@ table.files td.lib-open { text-align: center; padding-left: 16px; padding-right:
   .art-strip { width: 100%; }
   .album-art-bar-end { margin-left: 0; }
 }
+.album-art-replace { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: -4px 0 12px; font-size: 13px; }
+.album-art-replace .ack { margin: 0; }

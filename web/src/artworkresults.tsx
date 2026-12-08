@@ -33,7 +33,14 @@ import {
   albumArtHash,
   CHANGE_LABELS,
   expiryLabel,
+  FILL_LABELS,
   FILL_ORDER,
+  loadReplace,
+  replaceFor,
+  REPLACE_FIELDS,
+  replaceKey,
+  ReplaceField,
+  saveReplace,
   RESULT_TABS,
   ResultState,
   rowChanges,
@@ -174,6 +181,17 @@ function AlbumArtResults({
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [applying, setApplying] = useState<ArtworkRun>();
   const [busy, setBusy] = useState(false);
+  // "Replace existing": the present tags Apply chosen may overwrite, per
+  // user, off by default. Missing and placeholder values are always filled.
+  const rKey = replaceKey(session.username);
+  const [replaceTicks, setReplaceTicks] = useState<ReplaceField[]>(() => loadReplace(safeStorage(), rKey));
+  const replace = replaceFor(replaceTicks, state.fill);
+  const toggleReplace = (f: ReplaceField, on: boolean) =>
+    setReplaceTicks((prev) => {
+      const next = on ? [...prev, f] : prev.filter((x) => x !== f);
+      saveReplace(safeStorage(), rKey, next);
+      return next;
+    });
   const polling = useRef<number>();
   const live = useRef(true);
   useEffect(() => {
@@ -260,7 +278,7 @@ function AlbumArtResults({
       const j = await api.artworkResultsApply({
         choices,
         fill: FILL_ORDER.filter((f) => state.fill.includes(f)),
-        replace: [],
+        replace,
       });
       if (!live.current) return;
       setApplying(j);
@@ -365,6 +383,27 @@ function AlbumArtResults({
         </span>
       </div>
 
+      {replaceFor(REPLACE_FIELDS, state.fill).length > 0 && (
+        <div className="album-art-replace">
+          <span className="path-dim">Replace existing:</span>
+          {replaceFor(REPLACE_FIELDS, state.fill).map((f) => (
+            <label key={f} className="ack">
+              <input
+                type="checkbox"
+                checked={replaceTicks.includes(f)}
+                onChange={(e) => toggleReplace(f, e.target.checked)}
+              />{" "}
+              {FILL_LABELS[f]}
+            </label>
+          ))}
+          <span className="hint">
+            {replace.length
+              ? "Apply overwrites these when a track already has a value."
+              : "Apply fills only missing or placeholder values; tick a field to overwrite what tracks have."}
+          </span>
+        </div>
+      )}
+
       {error && <div className="bulk-note warn">{error}</div>}
       {msg && <div className="bulk-note">{msg}</div>}
       {applying && (
@@ -400,6 +439,7 @@ function AlbumArtResults({
           r={r}
           chosen={chosen[r.id]}
           fill={state.fill}
+          replace={replace}
           now={now}
           libName={libName(r.library)}
           disabled={disabled}
@@ -438,6 +478,7 @@ function ResultRow({
   r,
   chosen,
   fill,
+  replace,
   now,
   libName,
   disabled,
@@ -449,6 +490,7 @@ function ResultRow({
   r: ArtworkResult;
   chosen?: number;
   fill: ArtworkLookupState["fill"];
+  replace: ReplaceField[];
   now: number;
   libName: string;
   disabled: boolean;
@@ -461,7 +503,7 @@ function ResultRow({
   // applied one, else the best.
   const shown = chosen ?? (r.applied >= 0 ? r.applied : 0);
   const cand = r.candidates[shown];
-  const changes = cand ? rowChanges(r.files, cand, fill) : [];
+  const changes = cand ? rowChanges(r.files, cand, fill, replace) : [];
   const head = r.single ? `${r.artist} — ${r.title ?? ""}` : `${r.artist} — ${r.album ?? ""}`;
   const thumb = currentFile(r);
   return (
@@ -520,6 +562,9 @@ function ResultRow({
                   <li key={c.field} className={c.written ? "" : "unwritten"}>
                     {CHANGE_LABELS[c.field]}: {c.current || "—"} → {c.value}
                     {!c.written && <span className="muted"> (kept)</span>}
+                    {c.written && c.current && replace.includes(c.field) && (
+                      <span className="muted"> (replaces)</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -528,8 +573,8 @@ function ResultRow({
             )}
             {r.state === "applied" && chosen !== undefined && (
               <div className="hint">
-                Applying another replaces the picture; a value the tracks have is kept (open a file's
-                Artwork Lookup… to replace one).
+                Applying another replaces the picture
+                {replace.length ? "" : "; values the tracks have are kept unless you tick Replace existing"}.
               </div>
             )}
           </div>
@@ -576,4 +621,12 @@ function ResultRow({
       </div>
     </div>
   );
+}
+
+function safeStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
 }
