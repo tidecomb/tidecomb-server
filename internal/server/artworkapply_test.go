@@ -296,6 +296,44 @@ func TestArtworkLookupCandidatesAndApply(t *testing.T) {
 
 func ptr(s string) *string { return &s }
 
+// TestArtworkLookupApplyID3v1Only: an MP3 tagged only in ID3v1, with Latin-1
+// text ffprobe cannot decode, applies without tripping the record guard and
+// keeps its title and track.
+func TestArtworkLookupApplyID3v1Only(t *testing.T) {
+	requireKid3(t)
+	e := newLookupEnv(t)
+	e.enable("")
+	id, abs := e.add("a.mp3", nil)
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1",
+		"-id3v2_version", "0", "-y", abs).CombinedOutput(); err != nil {
+		t.Skipf("synthesizing: %v: %s", err, out)
+	}
+	tag := make([]byte, 128)
+	copy(tag, "TAG")
+	copy(tag[3:], "Caf\xe9 Song")
+	copy(tag[33:], "Test Artist")
+	tag[126], tag[127] = 3, 255
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, append(data, tag...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := e.apply(id, applyBody(e.ref(id, candidateRef{Album: "Real Album", Genre: "Pop", Year: "2014"}), ""), "secret")
+	if w.Code != http.StatusOK {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	got := e.record(id)
+	for k, v := range map[string]string{"title": "Café Song", "artist": "Test Artist", "audio.track": "3",
+		"genre": "Pop", "audio.has_cover": "true", "audio.itunes_collection_id": fakeCollection} {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
 // TestArtworkLookupApplyKeepsPresentValues: a present album or genre is kept
 // unless replace names it; a replaced one is written; and applying again
 // replaces the picture (one file always replaces) without adding one.

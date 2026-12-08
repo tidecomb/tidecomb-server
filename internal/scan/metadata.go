@@ -1320,7 +1320,9 @@ func fillTagsFromProbe(t *mp4tags.Tags, tech *mediainfo.Tech) {
 	pick(&t.Album, "album")
 	pick(&t.AlbumArtist, "album_artist", "albumartist")
 	pick(&t.Genre, "genre")
-	pick(&t.Comment, "comment")
+	// Some ffmpeg builds suffix an ID3 comment with its language; kid3 writes
+	// "eng". Without these an mp3's comment goes missing after a tag write.
+	pick(&t.Comment, "comment", "comment-eng", "comment-xxx")
 	pick(&t.Date, "date", "year")
 	// Star ratings for the non-MP4 containers: Vorbis comments (flac/ogg)
 	// and Matroska tags both spell it RATING, and ffprobe surfaces both.

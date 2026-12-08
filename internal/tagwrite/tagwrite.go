@@ -562,6 +562,15 @@ func runKid3(path string, cmds []string) error {
 		path = alias
 	}
 
+	// Before the edit, in the same invocation: see id3.go.
+	carry, err := NeedsID3v1Carry(path)
+	if err != nil {
+		return err
+	}
+	if carry {
+		cmds = append([]string{carryID3v1}, cmds...)
+	}
+
 	args := make([]string, 0, len(cmds)*2+1)
 	for _, c := range cmds {
 		args = append(args, "-c", c)

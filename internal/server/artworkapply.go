@@ -540,6 +540,24 @@ func (s *Server) applyCandidate(ctx context.Context, t *writeTarget, ref candida
 	wrote := artworkWrote{Fields: []string{}, IDs: []string{}}
 	f := t.f
 
+	// An MP3 tagged only in ID3v1 gets its ID3v2 tag before the baseline is
+	// read (tagwrite/id3.go), so the guard does not see the carry as a change.
+	carry, err := tagwrite.NeedsID3v1Carry(t.abs)
+	if err != nil {
+		return artworkApplyResult{}, wrote, &applyError{err: internalErr(err)}
+	}
+	if carry {
+		if err := s.timeTagWrite(f.Library, func() (tagwrite.Route, error) {
+			return tagwrite.CarryID3v1(t.abs)
+		}); err != nil {
+			s.report(ctx, telemetry.Signal{
+				Event: writeEvent(err), Library: f.Library, FileID: f.ID,
+				Path: f.Path, Detail: "artwork lookup: copying the ID3v1 tag", Err: err,
+			})
+			return artworkApplyResult{}, wrote, &applyError{err: refuse(http.StatusUnprocessableEntity, err.Error())}
+		}
+	}
+
 	// Re-read the file first, so the guard compares the file with itself and
 	// not with a record a change on disk has left behind.
 	if _, _, err := scan.RefreshFile(ctx, s.store, *t.lib, f.ID); err != nil {
