@@ -6,8 +6,9 @@
 // out and why, the time estimate), then Start. The run applies at the
 // chosen tier as it goes; its progress is the Job Queue's `artwork` row,
 // watched here while the dialog stays open. The last screen says how it
-// ended (a stop reads as a stop, never as a plain success) and links to
-// Tools › Album art filtered to the run.
+// ended (a stop reads as a stop, never as a plain success). Review, there
+// and while running, closes the dialog and opens Tools › Album art filtered
+// to the run, with a way back to the view it was started from.
 //
 // Only tracks with no artwork are looked up: replacing art in bulk is not
 // offered in v1 (Revision §2, open question Q3).
@@ -169,6 +170,14 @@ export function ArtworkLookupManyDialog({
     }
   };
 
+  // The dialog closes first: the browse view's copy outlives a route
+  // change, and would sit on top of the page it just opened.
+  const review = (id: string) => {
+    const from = window.location.hash || "#/";
+    dismiss();
+    window.location.hash = albumArtHash({ run: id, from });
+  };
+
   const toggleFill = (f: ArtworkFillField, on: boolean) =>
     setFill((prev) => FILL_ORDER.filter((x) => (x === f ? on : prev.includes(x))));
 
@@ -188,6 +197,7 @@ export function ArtworkLookupManyDialog({
               </button>
             )}
             {running && <button onClick={() => void cancel()}>Stop</button>}
+            {runId && (finished || running) && <button onClick={() => review(runId)}>Review</button>}
             <button className="modal-close" onClick={dismiss} aria-label="Close">
               ✕
             </button>
@@ -298,8 +308,8 @@ export function ArtworkLookupManyDialog({
           {finished && <RunDone run={finished} cancelled={stopAsked} />}
           {runId && (finished || running) && (
             <p className="hint">
-              Results: <a href={albumArtHash({ run: runId })}>Tools › Album art</a> (what was applied, what
-              waits for a choice, and what found nothing).
+              <b>Review</b> shows what was applied, what waits for a choice, and what found nothing. It is
+              also under Tools › Album art.
             </p>
           )}
         </div>

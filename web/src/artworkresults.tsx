@@ -30,6 +30,7 @@ import {
 } from "./api";
 import {
   AlbumArtRoute,
+  albumArtBackLabel,
   albumArtHash,
   CHANGE_LABELS,
   expiryLabel,
@@ -78,6 +79,7 @@ export function AlbumArtPage({
 }) {
   return (
     <div className="duplicates album-art">
+      {route.from && <a href={route.from}>← {albumArtBackLabel(route.from)}</a>}
       <h2 className="dup-title">Album art</h2>
       <div className="dup-subtitle">
         Artwork found online for audio files, waiting for a decision or kept to look over. Each result

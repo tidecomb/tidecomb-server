@@ -98,7 +98,9 @@ about 1 h 40 min; an album-tagged selection is much faster, at one lookup per
 album.
 
 Progress shows in the dialog and in the **Job Queue**, which keeps showing it if
-you close the dialog; its finished entry links to the run's results. **Stop** ends the run early; anything applied stays applied. Only
+you close the dialog; its finished entry links to the run's results. **Review**, in the dialog, closes
+it and opens the run's results on the Album art page, which then has a link back
+to where you started. **Stop** ends the run early; anything applied stays applied. Only
 one run goes at a time on the whole server, and a one-file lookup started during
 it waits its turn ("Waiting for the catalog: a lookup run is in progress").
 

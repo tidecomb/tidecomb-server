@@ -468,7 +468,14 @@ export function expiryLabel(expiresAt: number, nowSeconds: number): string {
 // Job Queue.
 export const ALBUM_ART_HASH = "#/tools/artwork";
 
-export type AlbumArtRoute = { run?: string; state: ResultState; library?: string; page: number };
+// `from` is the view a lookup dialog's Review button left, for the page's
+// Back link. Only an in-app hash is accepted: it becomes an href, and the
+// URL can be typed by anyone.
+export type AlbumArtRoute = { run?: string; state: ResultState; library?: string; page: number; from?: string };
+
+export function albumArtBackLabel(from: string): string {
+  return from.startsWith("#/collections/") ? "Back to collection" : "Back to results";
+}
 
 export function parseAlbumArtRoute(hash: string): AlbumArtRoute | undefined {
   const m = hash.match(/^#\/tools\/artwork\/?(?:\?(.*))?$/);
@@ -481,6 +488,7 @@ export function parseAlbumArtRoute(hash: string): AlbumArtRoute | undefined {
     state: RESULT_TABS.some((t) => t.state === st) ? (st as ResultState) : "review",
     library: q.get("library") || undefined,
     page: Number.isInteger(page) && page > 0 ? page : 0,
+    from: q.get("from")?.startsWith("#/") ? q.get("from")! : undefined,
   };
 }
 
@@ -490,6 +498,7 @@ export function albumArtHash(r: Partial<AlbumArtRoute> = {}): string {
   if (r.state && r.state !== "review") q.set("state", r.state);
   if (r.library) q.set("library", r.library);
   if (r.page) q.set("page", String(r.page));
+  if (r.from) q.set("from", r.from);
   const s = q.toString();
   return s ? `${ALBUM_ART_HASH}?${s}` : ALBUM_ART_HASH;
 }
