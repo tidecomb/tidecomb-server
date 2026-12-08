@@ -14,6 +14,7 @@ import { useLeaveGuard } from "./leaveguard";
 import { paramsToHash } from "./routes";
 import {
   api,
+  DamagedFiles,
   DeviceToken,
   EncodingProfile,
   ServerInfo,
@@ -2302,6 +2303,10 @@ function LibrariesPage({
       ),
     [libs, session]
   );
+  // Damage findings are DB rows, so an offline or read-only library still
+  // has them; only library admin matters (the server checks it again).
+  const administersAny =
+    session.admin || libs.some((l) => session.roles?.[l.id] === "admin");
 
   return (
     <div className="admin">
@@ -2443,7 +2448,8 @@ function LibrariesPage({
           </tbody>
         </table>
       )}
-      <GlobalTrashSection libs={trashEligible} onChanged={onChanged} />
+      {/* Directly under the table it adds to, not below Trash, where it read
+          as a trash action (TC-0231). */}
       {canManage &&
         (draft ? (
           <LibraryForm
@@ -2458,6 +2464,8 @@ function LibrariesPage({
             Add library
           </button>
         ))}
+      <GlobalTrashSection libs={trashEligible} onChanged={onChanged} />
+      <DamagedFilesSection show={administersAny} reloadKey={libs} />
       <HomeScreenSetting canManage={canManage} />
       <AlwaysCopySetting canManage={canManage} />
       <BackfillDateSetting canManage={canManage} />
@@ -3573,7 +3581,7 @@ function LibrarySettings({
             label="Diagnostics cleanup"
             htmlFor={`${fid}-logfreq`}
             changed={ch("log_schedule") || ch("log_max_age") || ch("log_max_entries")}
-            info="How often old diagnostics are trimmed, and what is kept: entries younger than the days given, up to the number of entries given."
+            info="How often old diagnostics are trimmed, and what is kept: entries younger than the days given, up to the number of entries given. Findings about a file's condition (damage, a date that could not be set) are not trimmed: they stay until the file is found clean."
           >
             <div className="inline-controls">
               <select
@@ -4017,6 +4025,142 @@ function DiagnosticsSection({ lib, reloadKey }: { lib: Library; reloadKey: numbe
             </button>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+// DamagedFilesSection is the Libraries page's overview of damaged files
+// across every library the caller administers (TC-0231): the findings Repair
+// file fixes, which otherwise sit in each library's Diagnostics list among
+// scan history and unreadable-metadata rows, where nobody looks for them.
+//
+// Unlike the trash, the count costs one query, not a walk per library, so it
+// is fetched on mount (and whenever the page's libraries reload, which every
+// scan and edit causes) and the headline is always live. The server groups
+// rows into files, orders errors first and gates each library; this only
+// filters and renders. There is deliberately no Clear here: clearing a
+// condition only hides damage that is still there. The remedy is on each
+// file's own page.
+function DamagedFilesSection({ show, reloadKey }: { show: boolean; reloadKey: unknown }) {
+  const [data, setData] = useState<DamagedFiles>();
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const [libFilter, setLibFilter] = useState(""); // "" = all libraries
+
+  useEffect(() => {
+    if (!show) return;
+    let live = true;
+    api
+      .damagedFiles()
+      .then((r) => {
+        if (!live) return;
+        setData(r);
+        setError("");
+      })
+      .catch((e) => live && setError(String((e as Error).message ?? e)));
+    return () => {
+      live = false;
+    };
+  }, [show, reloadKey]);
+
+  if (!show) return null;
+
+  // The filter offers the libraries that have findings, in the order they
+  // first appear; it is only worth a control when there are two or more.
+  const libsWithFindings: { id: string; name: string }[] = [];
+  for (const f of data?.items ?? []) {
+    if (!libsWithFindings.some((l) => l.id === f.library)) {
+      libsWithFindings.push({ id: f.library, name: f.library_name });
+    }
+  }
+  const filter = libsWithFindings.some((l) => l.id === libFilter) ? libFilter : "";
+  const items = (data?.items ?? []).filter((f) => !filter || f.library === filter);
+  const total = data?.files ?? 0;
+
+  return (
+    <div className="columns-config">
+      <h3>Damaged files</h3>
+      <p className="hint">
+        Files a scan found damaged, in every library you manage. Open one to use Repair file.
+      </p>
+      {error && <div className="error">{error}</div>}
+
+      {libsWithFindings.length > 1 && (
+        <label className="trash-lib-filter">
+          Library:{" "}
+          <select value={filter} onChange={(e) => setLibFilter(e.target.value)}>
+            <option value="">All libraries</option>
+            {libsWithFindings.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {data && (
+        <p className="hint">
+          {total === 0
+            ? "No damaged files found."
+            : filter
+              ? `${items.length.toLocaleString()} damaged ${items.length === 1 ? "file" : "files"} in ${
+                  libsWithFindings.find((l) => l.id === filter)?.name ?? filter
+                } (${total.toLocaleString()} in all libraries).`
+              : `${total.toLocaleString()} damaged ${total === 1 ? "file" : "files"}.`}
+          {total > 0 && (
+            <>
+              {" "}
+              <button type="button" className="linklike" onClick={() => setOpen((v) => !v)}>
+                {open ? "Hide" : "Show"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+
+      {open && items.length > 0 && (
+        <table className="events">
+          <tbody>
+            {items.map((f) => (
+              <tr
+                key={`${f.library}\u0000${f.file_id}`}
+                className={
+                  f.findings.some((x) => x.level === "error") ? "event-error" : "event-warn"
+                }
+              >
+                <td className="event-when">
+                  {f.library_name}
+                  {f.offline && " (offline)"}
+                </td>
+                <td>
+                  <div className="event-title">
+                    <a href={`#/file/${f.file_id}`}>{f.path}</a>
+                  </div>
+                  {f.findings.map((x) => (
+                    <div key={x.event}>
+                      <div className="event-kind">{EVENT_LABELS[x.event] ?? x.event}</div>
+                      {x.detail && <div className="event-detail">{x.detail}</div>}
+                    </div>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {open && data?.truncated && (
+        <p className="hint">
+          Showing the first {data.items.length.toLocaleString()} of {total.toLocaleString()}.
+        </p>
+      )}
+      {data && data.not_recorded.length > 0 && (
+        <p className="hint">
+          Not recorded for {data.not_recorded.map((l) => l.library_name).join(", ")}: Diagnostics
+          is off there, so damage in {data.not_recorded.length === 1 ? "that library" : "those libraries"}{" "}
+          is not found.
+        </p>
       )}
     </div>
   );

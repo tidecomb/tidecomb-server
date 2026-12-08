@@ -79,10 +79,17 @@ added.
 
 *Stray data*, *cut short* and *edit list* findings clear themselves the
 next time the file is checked and found clean, for example after a repair
-or a Validate.
+or a Validate. Until then they are kept: the diagnostics cleanup setting
+trims old scan history, not findings about a file that is still damaged.
+*Date could not be set* is kept the same way.
 
 ## Where findings show up
 
+- **Settings → Libraries**: the **Damaged files** section, below Trash,
+  counts the damaged files (cut short, stray data, edit list) in every
+  library you manage. *Show* lists each one with its library, what was
+  found and a link to the file, where *Repair file* is. A library with
+  diagnostics off is named there as not recorded.
 - **The library's page** (*Settings → Libraries*, then the library):
   its **Diagnostics** section lists what the last scans found, one row
   per file, with a link to each. The scan summary's counts link there

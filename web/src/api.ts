@@ -240,6 +240,37 @@ export interface LibraryEvent {
   detail?: string;
 }
 
+// DamagedFinding is one finding on a damaged file: one of the events Repair
+// file fixes, with the server's own sentence on what is wrong.
+export interface DamagedFinding {
+  event: "media_incomplete" | "trailing_data" | "edit_list_replays" | (string & {});
+  level: "warn" | "error";
+  ts: number; // unix seconds, when the finding was recorded
+  detail?: string;
+}
+
+// DamagedFile is one damaged file in the cross-library overview.
+export interface DamagedFile {
+  library: string;
+  library_name: string;
+  offline: boolean;
+  file_id: string;
+  path: string;
+  findings: DamagedFinding[]; // one per kind, the newest of each
+}
+
+// DamagedFiles is GET /api/libraries/damaged (TC-0231): every library the
+// caller administers, merged. files is the full count; items is capped
+// (truncated), errors first.
+export interface DamagedFiles {
+  files: number;
+  truncated: boolean;
+  items: DamagedFile[];
+  // Administered libraries with diagnostics off, which record nothing and
+  // so cannot be called clean.
+  not_recorded: { library: string; library_name: string }[];
+}
+
 // LibraryEvents is a page of diagnostics. counts covers the whole history
 // (keyed by level), not just this page.
 export interface LibraryEvents {
@@ -2314,6 +2345,10 @@ export const api = {
       `/api/libraries/${encodeURIComponent(id)}/events?${qs}`
     );
   },
+  // damagedFiles lists the files scans found damaged across every library
+  // the caller administers. A caller who administers none gets an empty
+  // overview, not an error.
+  damagedFiles: () => request<DamagedFiles>("/api/libraries/damaged"),
   clearLibraryEvents: (id: string) =>
     request<{ ok: boolean }>(
       `/api/libraries/${encodeURIComponent(id)}/events`,

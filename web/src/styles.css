@@ -2401,7 +2401,7 @@ table.files td.row-actions { overflow: visible; text-overflow: clip; }
 }
 /* Fixed layout gives all seven columns equal width, which is what squeezed
    the actions cell. Size to content instead, as the users table does. */
-.admin table.libraries { table-layout: auto; }
+.admin table.libraries { table-layout: auto; margin-bottom: 12px; } /* Add library sits right under it */
 /* A settings section under the library table. The rule sets it apart from
    the table's own actions without needing a heading weight of its own. */
 /* The server log tail: monospace, scrollable, and bounded so it cannot push
