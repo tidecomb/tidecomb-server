@@ -206,8 +206,19 @@ func (s *Server) handleArtworkResults(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
+	var only []int64
+	if v := q.Get("rows"); v != "" {
+		for _, part := range strings.Split(v, ",") {
+			n, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || len(only) == maxArtworkResultsPage {
+				jsonError(w, http.StatusBadRequest, fmt.Sprintf("rows must be up to %d row ids", maxArtworkResultsPage))
+				return
+			}
+			only = append(only, n)
+		}
+	}
 	rows, total, err := s.store.ListArtworkLookups(ctx, db.ArtworkLookupFilter{
-		State: st, Run: q.Get("run"), Libraries: libs, Now: time.Now().Unix(), Limit: limit, Offset: offset,
+		State: st, Run: q.Get("run"), IDs: only, Libraries: libs, Now: time.Now().Unix(), Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		s.internalError(w, err)
@@ -505,9 +516,18 @@ func (s *Server) runArtworkApply(ctx context.Context, id identity, protect tagwr
 			publish(i + 1)
 			continue
 		}
-		n, err := s.applyToTargets(ctx, client, targets, c.cand, rowFill, replace, protect, &tally, tally.LookedUp, tally.Files)
-		if n > 0 {
+		done, err := s.applyToTargets(ctx, client, targets, c.cand, rowFill, replace, protect, &tally, tally.LookedUp, tally.Files)
+		if len(done) > 0 {
 			tally.Applied++
+			// The files missed leave the row, keeping the state they were
+			// in, before the row is marked applied.
+			if missed := without(c.row.FileIDs, done); len(missed) > 0 {
+				rest := c.row
+				rest.FileIDs = missed
+				if _, err := s.store.PutArtworkLookup(context.WithoutCancel(ctx), rest); err != nil {
+					slog.Warn("storing the files an artwork choice missed failed", "row", c.row.ID, "err", err)
+				}
+			}
 			if err := s.store.SetArtworkLookupState(context.WithoutCancel(ctx), c.row.ID, db.ArtworkStateApplied, c.idx); err != nil {
 				slog.Warn("recording an applied artwork choice failed", "row", c.row.ID, "err", err)
 			}

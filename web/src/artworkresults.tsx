@@ -204,15 +204,15 @@ function AlbumArtResults({
     };
   }, []);
 
-  const { state: tab, library, run } = route;
+  const { state: tab, library, run, rows: only } = route;
   const offset = route.page * PAGE;
   const go = (r: Partial<AlbumArtRoute>) => onNavigate(albumArtHash({ ...route, page: 0, ...r }));
 
   const load = useCallback(async () => {
     try {
       const [p, ...tabs] = await Promise.all([
-        api.artworkResults({ state: tab, library, run, limit: PAGE, offset }),
-        ...RESULT_TABS.map((t) => api.artworkResults({ state: t.state, library, run, limit: 1 })),
+        api.artworkResults({ state: tab, library, run, rows: only, limit: PAGE, offset }),
+        ...RESULT_TABS.map((t) => api.artworkResults({ state: t.state, library, run, rows: only, limit: 1 })),
       ]);
       if (!live.current) return;
       setPage(p);
@@ -221,7 +221,7 @@ function AlbumArtResults({
     } catch (e) {
       if (live.current) setError(String((e as Error).message ?? e));
     }
-  }, [tab, library, run, offset]);
+  }, [tab, library, run, only, offset]);
 
   useEffect(() => {
     setChosen({});
@@ -365,6 +365,14 @@ function AlbumArtResults({
             </option>
           ))}
         </select>
+        {only && (
+          <span className="chip on" title="Only the results holding the tracks you selected">
+            Selected tracks{" "}
+            <button className="linklike" onClick={() => go({ rows: undefined })} aria-label="Show every result">
+              ✕
+            </button>
+          </span>
+        )}
         {run && (
           <span className="chip on" title="Only the results of one run">
             One run{" "}

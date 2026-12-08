@@ -3250,6 +3250,7 @@ paths:
         - { name: state, in: query, schema: { type: string, enum: [review, applied, nothing, skipped] } }
         - { name: library, in: query, schema: { type: string }, description: "Only this library (nothing when the caller cannot write it)." }
         - { name: run, in: query, schema: { type: string }, description: "Only the rows a lookup run made (its `run`)." }
+        - { name: rows, in: query, schema: { type: string, pattern: "^[0-9]+(,[0-9]+)*$" }, description: "Only these row ids, comma separated, at most 200." }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -5996,6 +5997,16 @@ components:
           properties:
             singles: { type: integer, description: "Groups looked up as singles (artist + title)." }
             estimate_seconds: { type: integer, description: "About how long the run would take at the catalogs' pace." }
+            looked_up_rows:
+              type: array
+              description: "The result rows holding the `already_looked_up` files. Absent when there are none."
+              items:
+                type: object
+                required: [row, state, files]
+                properties:
+                  row: { type: integer, description: "Result row id." }
+                  state: { type: string, enum: [review, applied, nothing, skipped] }
+                  files: { type: integer, description: "How many of the selection the row holds." }
 
     ArtworkRun:
       type: object

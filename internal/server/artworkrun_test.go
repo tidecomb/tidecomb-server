@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -563,5 +564,49 @@ func TestArtworkResultsExpiryAndPrune(t *testing.T) {
 	}
 	if !found {
 		t.Error("artwork_prune is not a global maintenance job")
+	}
+}
+
+// A group only partly written: the file missed waits in a row of its own,
+// and a later selection is told which rows hold its files.
+func TestArtworkRunPartlyAppliedGroup(t *testing.T) {
+	e := newRunEnv(t)
+	e.enable("")
+	a1, _ := e.add("a1.mp3", albumTags("One"))
+	a2, a2path := e.add("a2.mp3", albumTags("Two"))
+	e.src.answers["Real Album"] = fakeAnswer{cands: []artlookup.Candidate{fakeCand("Real Album", 1.0)}}
+	// a2 stops being writable once the lookup has been answered.
+	e.s.artworkPicture = func(context.Context, string) (artlookup.Picture, error) {
+		if err := os.WriteFile(a2path, []byte("not audio"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return artlookup.CheckPicture(e.cat.picture)
+	}
+	j := e.start(`{"selector":` + idsSelector(a1, a2) + `}`)
+	if j.Result.AppliedFiles != 1 || j.Result.Applied != 1 || j.Result.Review != 1 || j.Result.Refused != 1 {
+		t.Fatalf("result = %+v", j.Result)
+	}
+	applied, review := e.results("?state=applied"), e.results("?state=review")
+	if applied.Total != 1 || len(applied.Rows[0].Files) != 1 || applied.Rows[0].Files[0].ID != a1 {
+		t.Fatalf("applied = %+v", applied.Rows)
+	}
+	if review.Total != 1 || len(review.Rows[0].Files) != 1 || review.Rows[0].Files[0].ID != a2 {
+		t.Fatalf("review = %+v", review.Rows)
+	}
+
+	w := jsonRequest(t, e.h, "POST", "/api/artwork/lookups/summary", `{"selector":`+idsSelector(a2)+`}`, "secret")
+	var sum artworkLookupSummary
+	if err := json.Unmarshal(w.Body.Bytes(), &sum); err != nil {
+		t.Fatal(err)
+	}
+	id := review.Rows[0].ID
+	if sum.AlreadyLookedUp != 1 || len(sum.LookedUpRows) != 1 || sum.LookedUpRows[0] != (artworkLookedUpRow{Row: id, State: "review", Files: 1}) {
+		t.Fatalf("summary = %s", w.Body)
+	}
+	if p := e.results(fmt.Sprintf("?rows=%d", id)); p.Total != 1 || p.Rows[0].ID != id {
+		t.Fatalf("rows filter = %+v", p)
+	}
+	if w := jsonRequest(t, e.h, "GET", "/api/artwork/results?rows=x", "", "secret"); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad rows = %d", w.Code)
 	}
 }

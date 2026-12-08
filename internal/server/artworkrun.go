@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,17 @@ type artworkPlan struct {
 	res    artworkRunResult
 	groups []artworkGroup
 	libs   []string
+	// lookedUp is the rows holding the files left out as already looked up.
+	lookedUp []artworkLookedUpRow
+}
+
+// artworkLookedUpRow says where some of a selection's left-out files are on
+// the Album art page. Files in one album share a row, so the rows (what the
+// page and its count show) can be fewer than the files.
+type artworkLookedUpRow struct {
+	Row   int64  `json:"row"`
+	State string `json:"state"`
+	Files int    `json:"files"` // how many of the selection it holds
 }
 
 // groupKey groups files as the companion's plan did: one album per library
@@ -121,9 +133,17 @@ func (s *Server) planArtworkLookup(ctx context.Context, id identity, files []db.
 			return p, err
 		}
 		kept := candidates[:0]
+		at := map[int64]int{}
 		for _, f := range candidates {
-			if seen[f.ID] {
+			if row, ok := seen[f.ID]; ok {
 				p.res.AlreadyLookedUp++
+				i, ok := at[row.Row]
+				if !ok {
+					i = len(p.lookedUp)
+					at[row.Row] = i
+					p.lookedUp = append(p.lookedUp, artworkLookedUpRow{Row: row.Row, State: row.State})
+				}
+				p.lookedUp[i].Files++
 				continue
 			}
 			kept = append(kept, f)
@@ -208,6 +228,8 @@ type artworkLookupSummary struct {
 	artworkRunResult
 	Singles         int   `json:"singles"`
 	EstimateSeconds int64 `json:"estimate_seconds"`
+	// LookedUpRows locates the already_looked_up files.
+	LookedUpRows []artworkLookedUpRow `json:"looked_up_rows,omitempty"`
 }
 
 // handleArtworkLookupSummary previews a run without asking any catalog.
@@ -219,7 +241,8 @@ func (s *Server) handleArtworkLookupSummary(w http.ResponseWriter, r *http.Reque
 		jsonError(w, code, msg)
 		return
 	}
-	out := artworkLookupSummary{artworkRunResult: p.res, EstimateSeconds: int64(len(p.groups)) * lookupSecondsPerGroup}
+	out := artworkLookupSummary{artworkRunResult: p.res, EstimateSeconds: int64(len(p.groups)) * lookupSecondsPerGroup,
+		LookedUpRows: p.lookedUp}
 	for _, g := range p.groups {
 		if g.query.Single() {
 			out.Singles++
@@ -402,10 +425,10 @@ func candidateToRef(fileID string, c artlookup.Candidate) candidateRef {
 var errRunStopped = errors.New("stopped")
 
 // applyToTargets downloads c's picture once and applies it to each target.
-// It returns how many files were written, and errRunStopped (rate limit or
+// It returns the files written, and errRunStopped (rate limit or
 // cancel, already recorded in tally) or a guard error that fails the run.
 func (s *Server) applyToTargets(ctx context.Context, client *artlookup.Client, targets []*writeTarget,
-	c artlookup.Candidate, fill, replace []string, protect tagwrite.Protection, tally *artworkRunResult, doneFiles, totalFiles int) (int, error) {
+	c artlookup.Candidate, fill, replace []string, protect tagwrite.Protection, tally *artworkRunResult, doneFiles, totalFiles int) ([]string, error) {
 
 	pic, err := s.fetchPicture(ctx, client, c.ImageURL)
 	if err != nil {
@@ -416,7 +439,7 @@ func (s *Server) applyToTargets(ctx context.Context, client *artlookup.Client, t
 				tally.NotReached++
 				s.artworkRuns.notApplied(t.f.ID, "not reached: the run was cancelled")
 			}
-			return 0, errRunStopped
+			return nil, errRunStopped
 		case errors.As(err, &rl):
 			tally.Stopped, tally.RateLimited = artworkStopRateLimit, rl.Host
 			tally.Message = rateLimitStop(rl, doneFiles, totalFiles)
@@ -424,7 +447,7 @@ func (s *Server) applyToTargets(ctx context.Context, client *artlookup.Client, t
 				tally.NotReached++
 				s.artworkRuns.notApplied(t.f.ID, "not applied: the picture could not be fetched (rate limit)")
 			}
-			return 0, errRunStopped
+			return nil, errRunStopped
 		}
 		reason := "picture refused: " + err.Error()
 		if !errors.Is(err, artlookup.ErrBadPicture) {
@@ -434,12 +457,12 @@ func (s *Server) applyToTargets(ctx context.Context, client *artlookup.Client, t
 			tally.Refused++
 			s.artworkRuns.notApplied(t.f.ID, reason)
 		}
-		return 0, nil
+		return nil, nil
 	}
 	// From here files are being changed: a cancel stops between files,
 	// never between two writes to one.
 	wctx := context.WithoutCancel(ctx)
-	applied := 0
+	var applied []string
 	for _, t := range targets {
 		if ctx.Err() != nil {
 			tally.NotReached++
@@ -458,10 +481,21 @@ func (s *Server) applyToTargets(ctx context.Context, client *artlookup.Client, t
 			s.artworkRuns.notApplied(t.f.ID, "refused: "+fe.err.Error())
 			continue
 		}
-		applied++
+		applied = append(applied, t.f.ID)
 		tally.AppliedFiles++
 	}
 	return applied, nil
+}
+
+// without is all minus done, in all's order.
+func without(all, done []string) []string {
+	var out []string
+	for _, f := range all {
+		if !slices.Contains(done, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // runArtworkLookup is the lookup run's loop, one group at a time.
@@ -578,6 +612,8 @@ loop:
 		row.Candidates = string(b)
 
 		var stop error
+		// unapplied is the rest of a group only partly written.
+		var unapplied []string
 		switch pick := res.Pick(tier); {
 		case len(cands) == 0:
 			row.State = db.ArtworkStateNothing
@@ -592,9 +628,11 @@ loop:
 				s.artworkRuns.notApplied(f, "to review: no candidate at or above the tier")
 			}
 		default:
-			n, err := s.applyToTargets(ctx, client, targets, *pick, groupFill, nil, protect, &tally, tally.LookedUp, tally.Files)
+			done, err := s.applyToTargets(ctx, client, targets, *pick, groupFill, nil, protect, &tally, tally.LookedUp, tally.Files)
 			stop = err
-			if n > 0 {
+			if len(done) > 0 {
+				unapplied = without(fileIDs, done)
+				row.FileIDs = done
 				row.State, row.Applied = db.ArtworkStateApplied, 0 // Pick is the best, the first
 				tally.Applied++
 			} else {
@@ -606,6 +644,16 @@ loop:
 		row.LookedUpAt, row.ExpiresAt = now, now+keep
 		if _, err := s.store.PutArtworkLookup(context.WithoutCancel(ctx), row); err != nil {
 			slog.Warn("storing an artwork lookup result failed", "run", tally.Run, "err", err)
+		}
+		// A file the apply missed has no artwork: it waits for a choice in a
+		// row of its own, not under Applied with the others.
+		if len(unapplied) > 0 {
+			rest := row
+			rest.State, rest.Applied, rest.FileIDs = db.ArtworkStateReview, -1, unapplied
+			tally.Review++
+			if _, err := s.store.PutArtworkLookup(context.WithoutCancel(ctx), rest); err != nil {
+				slog.Warn("storing an artwork lookup result failed", "run", tally.Run, "err", err)
+			}
 		}
 		if stop != nil {
 			reason := "not reached: the run stopped"

@@ -147,8 +147,9 @@ const artworkLookupColumns = `l.id, l.library, l.group_key, l.artist, l.album, l
 
 // ArtworkLookupFilter narrows ListArtworkLookups.
 type ArtworkLookupFilter struct {
-	State string // "" = every state
-	Run   string // "" = every run
+	State string  // "" = every state
+	Run   string  // "" = every run
+	IDs   []int64 // nil = every row
 	// Libraries limits the rows to these libraries; nil means no limit (a
 	// global admin), empty means none.
 	Libraries []string
@@ -167,6 +168,10 @@ func (f ArtworkLookupFilter) where() (string, []any) {
 	if f.Run != "" {
 		clauses = append(clauses, "l.run = ?")
 		args = append(args, f.Run)
+	}
+	if len(f.IDs) > 0 {
+		clauses = append(clauses, "l.id IN ("+placeholders(len(f.IDs))+")")
+		args = append(args, anyArgs(f.IDs)...)
 	}
 	if f.Libraries != nil {
 		if len(f.Libraries) == 0 {
@@ -229,12 +234,19 @@ func (s *Store) ArtworkLookupForFile(ctx context.Context, fileID string, now int
 	return &rows[0], nil
 }
 
-// ArtworkLookedUp reports which of the files are covered by a live row.
-func (s *Store) ArtworkLookedUp(ctx context.Context, fileIDs []string, now int64) (map[string]bool, error) {
-	out := map[string]bool{}
+// ArtworkSeen is the live row that covers a file.
+type ArtworkSeen struct {
+	Row   int64
+	State string
+}
+
+// ArtworkLookedUp reports which of the files are covered by a live row, and
+// by which.
+func (s *Store) ArtworkLookedUp(ctx context.Context, fileIDs []string, now int64) (map[string]ArtworkSeen, error) {
+	out := map[string]ArtworkSeen{}
 	for _, chunk := range chunks(fileIDs, 500) {
 		args := append(anyArgs(chunk), now)
-		rows, err := s.db.QueryContext(ctx, `SELECT m.file_id FROM artwork_lookup_files m
+		rows, err := s.db.QueryContext(ctx, `SELECT m.file_id, l.id, l.state FROM artwork_lookup_files m
 			JOIN artwork_lookups l ON l.id = m.lookup_id
 			WHERE m.file_id IN (`+placeholders(len(chunk))+`) AND l.expires_at > ?`, args...)
 		if err != nil {
@@ -242,11 +254,12 @@ func (s *Store) ArtworkLookedUp(ctx context.Context, fileIDs []string, now int64
 		}
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			var seen ArtworkSeen
+			if err := rows.Scan(&id, &seen.Row, &seen.State); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			out[id] = true
+			out[id] = seen
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {

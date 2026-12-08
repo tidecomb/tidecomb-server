@@ -32,6 +32,7 @@ import {
   formatEstimate,
   leftOut,
   loadChoices,
+  lookedUpRoute,
   runOutcome,
   saveChoices,
   tickedFill,
@@ -172,17 +173,18 @@ export function ArtworkLookupManyDialog({
 
   // The dialog closes first: the browse view's copy outlives a route
   // change, and would sit on top of the page it just opened.
-  const review = (id: string) => {
+  const review = (to: Parameters<typeof albumArtHash>[0]) => {
     const from = window.location.hash || "#/";
     dismiss();
-    window.location.hash = albumArtHash({ run: id, from });
+    window.location.hash = albumArtHash({ ...to, from });
   };
 
   const toggleFill = (f: ArtworkFillField, on: boolean) =>
     setFill((prev) => FILL_ORDER.filter((x) => (x === f ? on : prev.includes(x))));
 
   const files = summary?.files ?? 0;
-  const omitted = summary ? leftOut(summary, state.keep_days) : [];
+  const lookedUp = summary?.looked_up_rows ?? [];
+  const omitted = summary ? leftOut(summary, state.keep_days, lookedUp) : [];
   const runId = finished?.run ?? run?.run;
 
   return (
@@ -197,7 +199,10 @@ export function ArtworkLookupManyDialog({
               </button>
             )}
             {running && <button onClick={() => void cancel()}>Stop</button>}
-            {runId && (finished || running) && <button onClick={() => review(runId)}>Review</button>}
+            {runId && (finished || running) && <button onClick={() => review({ run: runId })}>Review</button>}
+            {!run && lookedUp.length > 0 && (
+              <button onClick={() => review(lookedUpRoute(lookedUp))}>Review</button>
+            )}
             <button className="modal-close" onClick={dismiss} aria-label="Close">
               ✕
             </button>

@@ -48,7 +48,7 @@ func TestArtworkLookupsOneRowPerFileAndCap(t *testing.T) {
 	if rows, _ := s.GetArtworkLookups(ctx, []int64{single}, 0); len(rows) != 0 {
 		t.Error("the oldest row should be the one pruned")
 	}
-	if seen, _ := s.ArtworkLookedUp(ctx, []string{"f1", "f2", "f3"}, 0); seen["f2"] || !seen["f1"] || !seen["f3"] {
+	if seen, _ := s.ArtworkLookedUp(ctx, []string{"f1", "f2", "f3"}, 0); seen["f2"].Row != 0 || seen["f1"].Row == 0 || seen["f3"].Row == 0 {
 		t.Errorf("looked up = %v", seen)
 	}
 }

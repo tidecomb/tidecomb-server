@@ -352,9 +352,41 @@ export type SelectionCounts = {
   groups: number;
 };
 
+export type LookedUpRow = { row: number; state: ResultState; files: number };
+
+const LOOKED_UP_WORDS: [ResultState, string][] = [
+  ["review", "waiting for your choice"],
+  ["nothing", "found nothing"],
+  ["applied", "marked applied"],
+  ["skipped", "skipped"],
+];
+
+// lookedUpWhere says where the left-out tracks are. Both numbers matter: an
+// album's tracks share one result, and the sidebar counts results.
+function lookedUpWhere(rows: LookedUpRow[]): string {
+  const parts = LOOKED_UP_WORDS.flatMap(([state, words]) => {
+    const mine = rows.filter((r) => r.state === state);
+    if (mine.length === 0) return [];
+    const files = mine.reduce((n, r) => n + r.files, 0);
+    return [`${files} ${words} (${mine.length} result${mine.length === 1 ? "" : "s"})`];
+  });
+  return parts.length ? `: ${parts.join(", ")}` : "";
+}
+
+// The most rows a link names (the server's page limit); past it the link
+// opens the whole tab.
+const MAX_LINKED_ROWS = 200;
+
+// lookedUpRoute is where Review goes for them: the first tab that holds
+// any, narrowed to those results.
+export function lookedUpRoute(rows: LookedUpRow[]): { state: ResultState; rows?: string } {
+  const state = LOOKED_UP_WORDS.find(([s]) => rows.some((r) => r.state === s))?.[0] ?? "review";
+  return { state, rows: rows.length <= MAX_LINKED_ROWS ? rows.map((r) => r.row).join(",") : undefined };
+}
+
 // leftOut lists what of the selection a run leaves out, and why, in the
 // dialog's words (zero counts are not listed).
-export function leftOut(c: SelectionCounts, keepDays: number): string[] {
+export function leftOut(c: SelectionCounts, keepDays: number, rows: LookedUpRow[] = []): string[] {
   const out: string[] = [];
   const n = (k: number, one: string, many: string) => (k === 1 ? one : many);
   if (c.has_artwork)
@@ -365,7 +397,8 @@ export function leftOut(c: SelectionCounts, keepDays: number): string[] {
   if (c.already_looked_up)
     out.push(
       `${c.already_looked_up} already looked up in the last ${keepDays} day${keepDays === 1 ? "" : "s"}` +
-        ` (see Album art, or tick "Look these up again")`
+        lookedUpWhere(rows) +
+        `. Review them, or tick "Look these up again"`
     );
   return out;
 }
@@ -471,7 +504,7 @@ export const ALBUM_ART_HASH = "#/tools/artwork";
 // `from` is the view a lookup dialog's Review button left, for the page's
 // Back link. Only an in-app hash is accepted: it becomes an href, and the
 // URL can be typed by anyone.
-export type AlbumArtRoute = { run?: string; state: ResultState; library?: string; page: number; from?: string };
+export type AlbumArtRoute = { run?: string; state: ResultState; library?: string; page: number; from?: string; rows?: string };
 
 export function albumArtBackLabel(from: string): string {
   return from.startsWith("#/collections/") ? "Back to collection" : "Back to results";
@@ -485,6 +518,7 @@ export function parseAlbumArtRoute(hash: string): AlbumArtRoute | undefined {
   const page = Number(q.get("page"));
   return {
     run: q.get("run") || undefined,
+    rows: /^\d+(,\d+)*$/.test(q.get("rows") ?? "") ? q.get("rows")! : undefined,
     state: RESULT_TABS.some((t) => t.state === st) ? (st as ResultState) : "review",
     library: q.get("library") || undefined,
     page: Number.isInteger(page) && page > 0 ? page : 0,
@@ -495,6 +529,7 @@ export function parseAlbumArtRoute(hash: string): AlbumArtRoute | undefined {
 export function albumArtHash(r: Partial<AlbumArtRoute> = {}): string {
   const q = new URLSearchParams();
   if (r.run) q.set("run", r.run);
+  if (r.rows) q.set("rows", r.rows);
   if (r.state && r.state !== "review") q.set("state", r.state);
   if (r.library) q.set("library", r.library);
   if (r.page) q.set("page", String(r.page));

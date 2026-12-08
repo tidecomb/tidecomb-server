@@ -1833,7 +1833,12 @@ export type ArtworkRunResult = {
   guard?: { file: string; step: string; diff: unknown[] };
 };
 // POST /api/artwork/lookups/summary: the run previewed, no catalog asked.
-export type ArtworkLookupSummary = ArtworkRunResult & { singles: number; estimate_seconds: number };
+export type ArtworkLookupSummary = ArtworkRunResult & {
+  singles: number;
+  estimate_seconds: number;
+  // Where the already_looked_up tracks are on Album art.
+  looked_up_rows?: { row: number; state: "review" | "applied" | "nothing" | "skipped"; files: number }[];
+};
 export type ArtworkLookupStart = {
   selector: Selector;
   accept: "exact" | "compilation" | "best" | "ask";
@@ -2134,7 +2139,7 @@ export const api = {
   artworkLookupStart: (body: ArtworkLookupStart) => post<ArtworkRun>("/api/artwork/lookups", body),
   artworkLookupCancel: () => request<ArtworkRun>("/api/artwork/lookups", { method: "DELETE" }),
   // Tools › Album art. Rows the caller can write; all answer while off.
-  artworkResults: (p: { state?: string; library?: string; run?: string; limit?: number; offset?: number }) => {
+  artworkResults: (p: { state?: string; library?: string; run?: string; rows?: string; limit?: number; offset?: number }) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== "") q.set(k, String(v));
     return request<ArtworkResultsPage>(`/api/artwork/results?${q}`);

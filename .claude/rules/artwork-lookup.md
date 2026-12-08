@@ -47,14 +47,14 @@ Apply chosen) may replace both. Catalog ids go in their own tags (`internal/cata
 NOT EXISTS` and never touched by a `user_version` bump. Rows belong to files, not users or runs: each file is in at most
 one row (a newer lookup replaces it), anyone who can write the library sees and decides it, and each row has its own
 `expires_at` (admin's `artwork_lookup_keep_days`, 7, 1-90; changing it re-times existing rows) under a 20,000-file cap.
-A bulk run leaves out files that have a row unless "Look these up again"; a one-file lookup answers from the row unless
+A group only partly written is split: the files missed get their own row, never `applied`. A bulk run leaves out files that have a row unless "Look these up again" (the summary's `looked_up_rows` says where they are); a one-file lookup answers from the row unless
 `?fresh=1`. Clear by tab is `?state=` across every library the caller writes (not the page's library filter).
 
 **Web** (also governed by `frontend.md`). Entries: the file page's Tools › Artwork Lookup… (`artworklookupdialog.tsx`)
 and the selection bar's Artwork Lookup…, routed by `routeLookup` (exactly one audio file opens the one-file dialog, more
 open the bulk run, `artworklookupmany.tsx`). Both are **absent** unless `/api/version` lists `artwork.lookup` and
 `GET /api/integrations` says on (`useArtworkLookup`). **Tools › Album art** (`artworkresults.tsx`,
-`#/tools/artwork[?run=&state=&library=&page=&from=]`, the duplicate finder's `dup-group` cards and `.selection-bar`) and its
+`#/tools/artwork[?run=&rows=&state=&library=&page=&from=]`, the duplicate finder's `dup-group` cards and `.selection-bar`) and its
 sidebar entry show **while off too** (`useArtworkFeature`), explaining the feature with no results request: it is how the
 feature is found. Pure rules live in `artworklookup.ts` and are asserted in node:
 - **Tiers are compared by the server's `tier` label, never by score** (`qualifies`), and only the server's first
