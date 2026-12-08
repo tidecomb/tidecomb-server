@@ -67,7 +67,8 @@ feature is found. Pure rules live in `artworklookup.ts` and are asserted in node
   its covers draw broken. The files' current covers on Album art
   go through `GridThumb`, the one gated audio caller.
 - The sidebar's to-review count (`useArtworkReviewCount`) is read on mount and on the `tc-artwork-results` window event
-  (a run's end, a decision), **never polled**; the bulk dialog polls status only while a run is going and it is open.
+  (a run's end, a decision), **never polled**; the bulk dialog polls status while a run is going, and `watchArtworkRun` takes over if it is closed first. The browse and
+  collection lists re-read their art-less tracks on the same event (`useArtworkRefresh`), in place, never by reloading.
 - Album art's "would fill" preview mirrors the server's placeholder lists (`isPlaceholderAlbum`/`isPlaceholderGenre`):
   a drift shows a wrong preview, never a wrong write. Change both together.
 

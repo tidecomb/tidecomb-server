@@ -57,7 +57,7 @@ import { UploadModal } from "./uploadfiles";
 import { ConvertModal } from "./convertfiles";
 import { TranscribeBatchModal } from "./transcribebatch";
 import { parseAlbumArtRoute, routeLookup } from "./artworklookup";
-import { ArtworkLookupDialog, useArtworkFeature, useArtworkLookup } from "./artworklookupdialog";
+import { ArtworkLookupDialog, useArtworkFeature, useArtworkLookup, useArtworkRefresh } from "./artworklookupdialog";
 import { ArtworkLookupManyDialog } from "./artworklookupmany";
 import { AlbumArtPage } from "./artworkresults";
 import { EncodeApplyModal } from "./encodeapply";
@@ -171,6 +171,7 @@ export default function App() {
     () => paramsFromHash(window.location.hash).q ?? ""
   );
   const [files, setFiles] = useState<MediaFile[]>([]);
+  useArtworkRefresh(files, (fresh) => setFiles((prev) => prev.map((f) => fresh.get(f.id) ?? f)));
   const [total, setTotal] = useState(0);
   // Per-kind counts over the whole match, asked for only where they are
   // needed (a mixed library): they say which play-menu entries the

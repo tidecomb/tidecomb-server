@@ -21,7 +21,7 @@ import {
 } from "./api";
 import { BulkEditModal } from "./bulkedit";
 import { routeLookup } from "./artworklookup";
-import { ArtworkLookupDialog, useArtworkLookup } from "./artworklookupdialog";
+import { ArtworkLookupDialog, useArtworkLookup, useArtworkRefresh } from "./artworklookupdialog";
 import { ArtworkLookupManyDialog } from "./artworklookupmany";
 import {
   availableColumns,
@@ -1760,6 +1760,7 @@ export function CollectionView({
 }) {
   const [coll, setColl] = useState<Collection>();
   const [items, setItems] = useState<MediaFile[]>([]);
+  useArtworkRefresh(items, (fresh) => setItems((prev) => prev.map((f) => fresh.get(f.id) ?? f)));
   const [error, setError] = useState("");
   const [showEdit, setShowEdit] = useState(false);
   const [showShare, setShowShare] = useState(false);

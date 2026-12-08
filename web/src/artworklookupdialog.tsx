@@ -112,6 +112,50 @@ export function notifyArtworkResults() {
   window.dispatchEvent(new Event(ARTWORK_RESULTS_EVENT));
 }
 
+// watchArtworkRun carries on watching a run whose dialog was closed, so the
+// list left behind still shows the new covers when it ends. It stops at the
+// end of the run, or on any failure.
+export function watchArtworkRun(runId: string | undefined) {
+  const timer = window.setInterval(async () => {
+    try {
+      const j = await api.artworkLookupStatus();
+      if (j.state === "running" && (!runId || j.run === runId)) return;
+      notifyArtworkResults();
+    } catch {
+      // signed out or unreachable: the next load shows it
+    }
+    window.clearInterval(timer);
+  }, 3000);
+}
+
+// useArtworkRefresh re-reads, in place, the listed tracks that had no
+// artwork when a run or a decision ends: no reload, so the scroll position,
+// the pages loaded and the selection stay.
+export function useArtworkRefresh(files: MediaFile[], update: (fresh: Map<string, MediaFile>) => void) {
+  const latest = useRef({ files, update });
+  latest.current = { files, update };
+  useEffect(() => {
+    const onChange = async () => {
+      const ids = latest.current.files.filter((f) => f.type === "audio" && !f.has_cover).map((f) => f.id);
+      const fresh = new Map<string, MediaFile>();
+      // A few at a time: a page of results can be a couple of hundred rows.
+      for (let i = 0; i < ids.length; i += 6) {
+        await Promise.all(
+          ids.slice(i, i + 6).map((id) =>
+            api.file(id).then(
+              (f) => void (f.has_cover && fresh.set(id, f)),
+              () => {}
+            )
+          )
+        );
+      }
+      if (fresh.size > 0) latest.current.update(fresh);
+    };
+    window.addEventListener(ARTWORK_RESULTS_EVENT, onChange);
+    return () => window.removeEventListener(ARTWORK_RESULTS_EVENT, onChange);
+  }, []);
+}
+
 // useArtworkReviewCount is the number of rows waiting for a decision, read
 // on mount and on ARTWORK_RESULTS_EVENT; 0 while `enabled` is false (the
 // count is hidden while lookups are off) or the read fails.

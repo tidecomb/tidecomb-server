@@ -38,7 +38,7 @@ import {
   tickedFill,
   untickedOf,
 } from "./artworklookup";
-import { notifyArtworkResults } from "./artworklookupdialog";
+import { notifyArtworkResults, watchArtworkRun } from "./artworklookupdialog";
 import { JobQueueHint } from "./components";
 import { Progress } from "./setup";
 
@@ -115,7 +115,11 @@ export function ArtworkLookupManyDialog({
   }, [selector, again]);
 
   const running = !!run && !finished;
-  const dismiss = () => (finished ? onDone() : onClose());
+  const dismiss = () => {
+    if (finished) return onDone();
+    if (run) watchArtworkRun(run.run);
+    onClose();
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") dismiss();
