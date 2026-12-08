@@ -515,7 +515,10 @@ paths:
         available" rather than as a failure.
 
         `downloads_enabled` reports the switch gating the installer, and ships
-        off — a fresh install makes no outbound connection at all. `plugin_dir`
+        off. `artwork_lookup` is the other network switch, online artwork
+        lookup (capability `artwork.lookup`), with its fill ceiling, result
+        retention, and the hosts it reaches; it also ships off, so a fresh
+        install makes no outbound connection at all. `plugin_dir`
         names where an asset belongs so it can also be placed by hand, which is
         the whole install path on a deployment that is never permitted to reach
         the network.
@@ -534,19 +537,22 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
     patch:
       tags: [settings]
-      summary: Permit or forbid downloading optional components
+      summary: Permit or forbid the server's network features
       description: >
-        Global admin only. Sets the switch that decides whether this server is
-        ever permitted to open an outbound connection, and returns the full
-        resulting document so a client never re-fetches to know what it holds.
-        An omitted field is left unchanged.
+        Global admin only. Sets the two switches that decide whether this
+        server ever opens an outbound connection, the downloads switch and
+        online artwork lookup (with that feature's fill ceiling and result
+        retention), and returns the full resulting document so a client never
+        re-fetches to know what it holds. An omitted field is left unchanged.
+        The whole body is validated before anything is written, so a 400
+        changes nothing. Each change is logged.
 
-        This switch lives here rather than on `/settings`, where every other
-        server-wide toggle lives, because `GET /settings` is readable by any
-        authenticated user while whether this server may reach the network is
-        operator information — it is reported only here, behind the same admin
-        gate, and a setter elsewhere would split the pair across two documents
-        with two different audiences.
+        These switches live here rather than on `/settings`, where every
+        other server-wide toggle lives: they are the moments a deployment
+        stops being one that cannot reach the network, and they belong on one
+        admin page with the hosts they reach. Artwork lookup's state is also
+        readable by every signed-in user on `GET /integrations`; the
+        downloads switch's is reported only here.
 
         Unlike `metrics_enabled` and `announce_enabled` there is no flag
         ceiling above this one. Those switch off a surface the deployment
@@ -562,14 +568,58 @@ paths:
                 downloads_enabled:
                   type: boolean
                   description: "Permit this server to fetch optional components. Ships off."
+                artwork_lookup:
+                  type: object
+                  description: "Online artwork lookup (TC-0228). Each omitted field is left unchanged."
+                  properties:
+                    enabled:
+                      type: boolean
+                      description: "Permit users with write access to a library to look up artwork for its audio files. Ships off."
+                    fill:
+                      type: array
+                      items: { type: string, enum: [album, genre, date, ids] }
+                      description: >
+                        The fields lookups may fill besides the picture, the ceiling
+                        a run may narrow but never widen. An empty array allows the
+                        picture only. Order and duplicates do not matter.
+                    keep_days:
+                      type: integer
+                      minimum: 1
+                      maximum: 90
+                      description: "Days a lookup result waits for a decision before it expires."
       responses:
         "200":
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Setup" }
-        "400": { description: "Malformed JSON body." }
+        "400": { description: "Malformed JSON body, an unknown `artwork_lookup.fill` field, or `artwork_lookup.keep_days` outside 1-90. Nothing is written." }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /integrations:
+    get:
+      tags: [settings]
+      summary: Whether the server's network integrations are on
+      description: >
+        Any signed-in user. Reports online artwork lookup (capability
+        `artwork.lookup`): whether a global admin has turned it on, which
+        fields it may fill, how long results are kept, and where lookups go
+        and what they send. Readable by everyone, and reported whether or not
+        the feature is on, because a client explains the feature to users who
+        cannot turn it on (only a global admin can, via `PATCH /setup`). A
+        separate document rather than a field on `GET /session`: this is
+        server state that changes when an admin flips a switch, not who the
+        caller is. One key per integration; a later one is additive.
+
+        While `enabled` is false every artwork lookup route answers **409**
+        "online artwork lookup is turned off by the server's admin", and a
+        lookup asking to fill a field outside `fill` answers **422**.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Integrations" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /setup/{name}/install:
     post:
@@ -5323,7 +5373,7 @@ components:
 
     Setup:
       type: object
-      required: [components, downloads_enabled]
+      required: [components, downloads_enabled, artwork_lookup]
       properties:
         components:
           type: array
@@ -5350,6 +5400,49 @@ components:
         plugin_dir:
           type: string
           description: "Directory assets live in, so one can be placed by hand. Absent when the server has no data dir."
+        artwork_lookup: { $ref: "#/components/schemas/ArtworkLookupState" }
+
+    Integrations:
+      type: object
+      required: [artwork_lookup]
+      properties:
+        artwork_lookup: { $ref: "#/components/schemas/ArtworkLookupState" }
+
+    ArtworkLookupState:
+      type: object
+      description: "Online artwork lookup's state, the same object on GET /setup and GET /integrations."
+      required: [enabled, fill, fields, keep_days, hosts, sent]
+      properties:
+        enabled:
+          type: boolean
+          description: "Whether a global admin has turned lookups on. Off unless turned on via PATCH /setup."
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: >
+            What lookups may fill besides the picture, in this order: the album
+            name, genre and date (as a year), each only when missing or a
+            placeholder, and `ids`, the release's catalog ids written into their
+            own tags. Always an array; empty means the picture only.
+        fields:
+          type: array
+          items: { type: string }
+          description: "Every field an admin could allow (album, genre, date, ids)."
+        keep_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+          description: "Days a lookup result waits for a decision before it expires. Default 7."
+        hosts:
+          type: array
+          items: { type: string }
+          description: "The only hosts a lookup may contact (a leading `*.` is any subdomain)."
+          example: ["itunes.apple.com", "*.mzstatic.com", "musicbrainz.org", "coverartarchive.org", "archive.org", "*.archive.org"]
+        sent:
+          type: array
+          items: { type: string }
+          description: "Everything a lookup sends: the artist, album and title text of what is looked up, or a release's catalog id."
+          example: ["artist", "album", "title", "catalog_id"]
 
     Settings:
       type: object
@@ -5655,7 +5748,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "video.encode_quality_check"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"

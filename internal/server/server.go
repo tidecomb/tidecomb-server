@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tidecomb/tidecomb-server/internal/artlookup"
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/discovery"
@@ -313,6 +314,10 @@ type Server struct {
 	metrics      *metrics.Registry
 	metricsToken string
 	sourceURL    string
+	// artlookup is the catalogs client for online artwork lookup. Handlers
+	// reach it only through artworkLookup (artworklookup.go), which refuses
+	// while a global admin has not turned the feature on.
+	artlookup *artlookup.Client
 
 	// announce is the deployment's ceiling plus the resolved instance/host/
 	// port/TXT to advertise; announceCloser is the live responder handle
@@ -528,6 +533,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	if s.sourceURL == "" {
 		s.sourceURL = DefaultSourceURL
 	}
+	s.artlookup = artlookup.New(artlookup.Config{Version: APIVersion, SourceURL: s.sourceURL})
 	s.metrics = metrics.New(APIVersion, runtime.Version())
 	s.renders = newRenderGate(DefaultConvertWorkers(), s.metrics)
 	s.metrics.SetSnapshotSource(newMetricsSource(s).snapshot)
@@ -715,6 +721,9 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/server-info", s.adminOnly(s.handleServerInfo))
 	mux.Handle("GET /api/setup", s.adminOnly(s.handleSetup))
 	mux.Handle("PATCH /api/setup", s.adminOnly(s.handleSetupUpdate))
+	// Any signed-in user: whether online artwork lookup is on, what it may
+	// fill, and where it sends what (TC-0228). See artworklookup.go.
+	mux.Handle("GET /api/integrations", s.auth(s.handleIntegrations))
 	mux.Handle("POST /api/setup/{name}/install", s.adminOnly(s.handleSetupInstall))
 	mux.Handle("DELETE /api/setup/{name}", s.adminOnly(s.handleSetupRemove))
 	mux.Handle("GET /api/server-log", s.adminOnly(s.handleServerLog))

@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strings"
 
+	"github.com/tidecomb/tidecomb-server/internal/artlookup"
 	"github.com/tidecomb/tidecomb-server/internal/setup"
 )
 
@@ -40,10 +42,15 @@ type componentStatus struct {
 // probe cannot tell a hand-placed file from a downloaded one — so the page
 // has to be able to say where "here" is. Empty when the server has no data
 // dir, in which case there is nowhere to place anything.
+//
+// ArtworkLookup is the other network switch (TC-0228), reported here because
+// this is where an admin sets it; its state is also on GET /api/integrations
+// for everyone else.
 type setupView struct {
 	Components       []componentStatus `json:"components"`
 	DownloadsEnabled bool              `json:"downloads_enabled"`
 	PluginDir        string            `json:"plugin_dir,omitempty"`
+	ArtworkLookup    artworkLookupView `json:"artwork_lookup"`
 }
 
 // setupState builds the view: the probe, overlaid with live job state.
@@ -58,6 +65,7 @@ func (s *Server) setupState(r *http.Request) setupView {
 	view := setupView{
 		Components:       make([]componentStatus, 0, len(probed)),
 		DownloadsEnabled: s.store.SetupDownloadsEnabled(r.Context()),
+		ArtworkLookup:    s.artworkLookupState(r.Context()),
 	}
 	for _, st := range probed {
 		c := componentStatus{Status: st}
@@ -91,24 +99,37 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 // setupPatch is the PATCH body: a nil field is left unchanged, matching the
 // settingsPatch convention so partial updates work the same way everywhere.
 type setupPatch struct {
-	DownloadsEnabled *bool `json:"downloads_enabled"`
+	DownloadsEnabled *bool               `json:"downloads_enabled"`
+	ArtworkLookup    *artworkLookupPatch `json:"artwork_lookup"`
 }
 
-// handleSetupUpdate flips the switch that decides whether this server is
-// ever permitted to open an outbound connection, and returns the full
-// resulting document so a client never re-fetches to know what it holds.
+// handleSetupUpdate flips the two switches that decide whether this server
+// ever opens an outbound connection, the downloads switch and online artwork
+// lookup (with that feature's fill ceiling and result retention), and
+// returns the full resulting document so a client never re-fetches to know
+// what it holds.
 //
-// The switch lives on this endpoint rather than on /api/settings, where
-// every other server-wide toggle lives, for one reason: GET /api/settings
-// is readable by any authenticated user, and whether this server may phone
-// out is operator information — it is already reported only here, behind
-// adminOnly, and a setter somewhere else would split the pair across two
-// documents with two different audiences.
+// The switches live on this endpoint rather than on /api/settings, where
+// every other server-wide toggle lives: GET /api/settings is readable by
+// any authenticated user and PATCH by a global admin, but these are the
+// moments a deployment stops being one that cannot reach the network, and
+// they belong on one admin-only page with the hosts they reach. (Artwork
+// lookup's state is readable by everyone through GET /api/integrations; the
+// downloads switch's is not.)
+//
+// The whole body is validated before anything is written.
 func (s *Server) handleSetupUpdate(w http.ResponseWriter, r *http.Request) {
 	var patch setupPatch
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid JSON body")
 		return
+	}
+	al := patch.ArtworkLookup
+	if al != nil {
+		if err := al.validate(); err != nil {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if patch.DownloadsEnabled != nil {
 		if err := s.store.SetSetupDownloadsEnabled(r.Context(), *patch.DownloadsEnabled); err != nil {
@@ -118,6 +139,34 @@ func (s *Server) handleSetupUpdate(w http.ResponseWriter, r *http.Request) {
 		// Worth a line in the log on its own: this is the moment a
 		// deployment stops being one that cannot reach the network.
 		slog.Info("setup downloads switch changed", "enabled", *patch.DownloadsEnabled)
+	}
+	if al != nil {
+		ctx := r.Context()
+		if al.Enabled != nil {
+			if err := s.store.SetArtworkLookupEnabled(ctx, *al.Enabled); err != nil {
+				s.internalError(w, err)
+				return
+			}
+			// The same moment as the downloads switch: from here the
+			// server may send artist, album and title text to the hosts
+			// named, whenever a user runs a lookup.
+			slog.Info("artwork lookup switch changed", "enabled", *al.Enabled,
+				"hosts", strings.Join(artlookup.AllowedHosts, ","))
+		}
+		if al.Fill != nil {
+			if err := s.store.SetArtworkLookupFill(ctx, *al.Fill); err != nil {
+				s.internalError(w, err)
+				return
+			}
+			slog.Info("artwork lookup fill fields changed", "fill", strings.Join(s.store.ArtworkLookupFill(ctx), ","))
+		}
+		if al.KeepDays != nil {
+			if err := s.store.SetArtworkLookupKeepDays(ctx, *al.KeepDays); err != nil {
+				s.internalError(w, err)
+				return
+			}
+			slog.Info("artwork lookup result retention changed", "days", *al.KeepDays)
+		}
 	}
 	writeJSON(w, s.setupState(r))
 }

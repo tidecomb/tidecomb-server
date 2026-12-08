@@ -14,7 +14,11 @@
 //     nothing in this package runs unless a caller asks, and the server
 //     only asks after a global admin has turned lookups on (TC-0009: nothing
 //     is fetched until an admin turns it on). No scan, scheduler job or
-//     maintenance pass calls it.
+//     maintenance pass calls it. The server holds one Client, and its
+//     handlers reach it only through the gate in
+//     internal/server/artworklookup.go, which reads the switch on every
+//     call and answers 409 while it is off; a server test with a recording
+//     Config.Transport proves nothing is sent then.
 //
 //   - Every request, and every redirect hop, passes the allow-list in the
 //     transport (guard) before anything reaches the network: https only,
@@ -32,7 +36,8 @@
 //     nothing else: no server id or name, no user, no path, no cookie (the
 //     client has no jar), no Referer. The guard replaces every header with
 //     the User-Agent "tidecomb/<version> ( <source URL> )", the form
-//     MusicBrainz asks clients for, plus Accept.
+//     MusicBrainz asks clients for, plus Accept. AllowedHosts and Sent are
+//     these two lists as clients and docs quote them.
 //
 //   - The rate limits are the server's, not a run's. One limiter per host
 //     group lives for the whole process (processLimits), shared by every

@@ -67,6 +67,13 @@ var intervals = map[string]time.Duration{
 // page and logs. The check itself is hostGroup.
 var AllowedHosts = []string{"itunes.apple.com", "*.mzstatic.com", "musicbrainz.org", "coverartarchive.org", "archive.org", "*.archive.org"}
 
+// Sent names everything a lookup sends to those hosts, as people read it,
+// for the Setup page, the feature page and GET /api/integrations: the
+// artist, album and title text of what is looked up, or a release's catalog
+// id. Nothing else leaves the server (see the package invariants). Changing
+// what is sent changes this list and the docs that quote it.
+var Sent = []string{"artist", "album", "title", "catalog_id"}
+
 // hostGroup maps a host to its limiter group; ok is false for any host the
 // package may not contact.
 func hostGroup(host string) (string, bool) {
@@ -191,6 +198,13 @@ const maxRetryAfter = 120 * time.Second
 type Config struct {
 	Version   string // the server's version, for the User-Agent; "dev" when empty
 	SourceURL string // the server's source, for the User-Agent; DefaultSourceURL when empty
+
+	// Transport replaces the network under the allow-list; nil means the
+	// real one. It is for tests in other packages (the server's proof that
+	// nothing is sent while lookups are off): the guard still checks every
+	// request and redirect before it reaches Transport, and the
+	// process-wide limiters still pace it.
+	Transport http.RoundTripper
 }
 
 // Client makes every request this package sends. Make one with New.
@@ -202,7 +216,11 @@ type Client struct {
 
 // New returns a client on the process-wide limiters.
 func New(cfg Config) *Client {
-	return newClient(cfg, defaultTransport(), processLimits)
+	inner := cfg.Transport
+	if inner == nil {
+		inner = defaultTransport()
+	}
+	return newClient(cfg, inner, processLimits)
 }
 
 // newClient wraps inner in the allow-list transport. Tests pass a fake
