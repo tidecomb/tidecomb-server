@@ -63,7 +63,8 @@ feature is found. Pure rules live in `artworklookup.ts` and are asserted in node
   `tc-artwork-lookup:one:{username}` (default Always ask), `tc-artwork-lookup:many:{username}` (default Exact),
   `tc-artwork-lookup:replace:{username}` (Album art's Replace existing, off by default, inside the admin's fill).
 - Candidate covers are the catalogs' own `thumb_url`s loaded by the browser (`referrerPolicy=no-referrer`), so they add
-  no `thumbURL` caller; the docs state that the browser contacts the image hosts. The files' current covers on Album art
+  no `thumbURL` caller; the docs state that the browser contacts the image hosts. The page CSP's `img-src` is built from `artlookup.ImageHosts`; a new image host (or redirect hop) goes there, or
+  its covers draw broken. The files' current covers on Album art
   go through `GridThumb`, the one gated audio caller.
 - The sidebar's to-review count (`useArtworkReviewCount`) is read on mount and on the `tc-artwork-results` window event
   (a run's end, a decision), **never polled**; the bulk dialog polls status only while a run is going and it is open.

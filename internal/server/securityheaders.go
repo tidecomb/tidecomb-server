@@ -1,6 +1,11 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+
+	"github.com/tidecomb/tidecomb-server/internal/artlookup"
+)
 
 // Security headers (TC-0182 finding 10). Two layers, deliberately apart:
 //
@@ -27,9 +32,13 @@ import "net/http"
 //   - worker-src 'self' blob: hls.js runs its demuxer in a worker built from
 //     a blob: URL (it falls back to the main thread if refused, so this only
 //     keeps that fast path).
-//   - img-src, connect-src 'self': thumbnails, photos and every fetch are
-//     same-origin. The map draws basemap.json onto a canvas; there is no
-//     tile server, and this keeps it that way.
+//   - connect-src 'self': every fetch is same-origin. The map draws
+//     basemap.json onto a canvas; there is no tile server, and this keeps
+//     it that way.
+//   - img-src 'self' plus artlookup.ImageHosts: thumbnails and photos are
+//     same-origin, but artwork lookup's candidate covers are loaded from the
+//     catalogs themselves (TC-0228). Without these hosts they draw as broken
+//     images while applying one still works, since the server downloads it.
 //   - object-src 'none', base-uri 'self', form-action 'self': nothing uses
 //     them, and they are the classic injection footholds.
 //   - frame-ancestors 'none'; X-Frame-Options: DENY is sent as well, for
@@ -37,10 +46,10 @@ import "net/http"
 //
 // The OpenStreetMap link on a photo's details is a plain target=_blank
 // navigation, which CSP does not govern.
-const dashboardCSP = "default-src 'self'; " +
+var dashboardCSP = "default-src 'self'; " +
 	"script-src 'self'; " +
 	"style-src 'self'; " +
-	"img-src 'self'; " +
+	"img-src 'self' https://" + strings.Join(artlookup.ImageHosts, " https://") + "; " +
 	"media-src 'self' blob:; " +
 	"worker-src 'self' blob:; " +
 	"connect-src 'self'; " +

@@ -67,6 +67,12 @@ var intervals = map[string]time.Duration{
 // page and logs. The check itself is hostGroup.
 var AllowedHosts = []string{"itunes.apple.com", "*.mzstatic.com", "musicbrainz.org", "coverartarchive.org", "archive.org", "*.archive.org"}
 
+// ImageHosts is the part of the allow-list that serves candidate covers,
+// which the browser loads itself: the dashboard's Content-Security-Policy
+// has to name them. The Cover Art Archive redirects into archive.org, and a
+// CSP applies to every hop, so those are listed too.
+var ImageHosts = []string{"*.mzstatic.com", "coverartarchive.org", "archive.org", "*.archive.org"}
+
 // Sent names everything a lookup sends to those hosts, as people read it,
 // for the Setup page, the feature page and GET /api/integrations: the
 // artist, album and title text of what is looked up, or a release's catalog

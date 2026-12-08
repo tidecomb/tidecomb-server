@@ -56,6 +56,11 @@ func TestSecurityHeaders(t *testing.T) {
 				t.Errorf("%s: CSP lacks %q: %s", path, must, csp)
 			}
 		}
+		// Artwork lookup's candidate covers load from the catalogs.
+		img := "img-src 'self' https://*.mzstatic.com https://coverartarchive.org https://archive.org https://*.archive.org;"
+		if !strings.Contains(csp, img) {
+			t.Errorf("%s: CSP lacks %q: %s", path, img, csp)
+		}
 		if strings.Contains(csp, "unsafe-") {
 			t.Errorf("%s: CSP allows unsafe-*: %s", path, csp)
 		}
