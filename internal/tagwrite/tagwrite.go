@@ -22,6 +22,15 @@
 //
 // catalog_number (a freeform `----` atom) is intentionally not editable here
 // yet.
+//
+// The two catalog ids (Fields.MusicBrainzReleaseGroupID, ITunesCollectionID;
+// TC-0228) are written to mp3, m4a/m4b and flac only, each under the kid3
+// frame name internal/catalogid picks per format: the same name does not give
+// the same key everywhere (flac turns Picard's name into a spaced Vorbis key),
+// and TestCatalogIDRoundTrip pins what lands. A value is validated before any
+// exec (ErrCatalogID). Writing a new key into a flac makes TagLib re-spell its
+// other Vorbis keys in upper case; values are unchanged, and Vorbis keys are
+// case-insensitive.
 package tagwrite
 
 import (
@@ -36,6 +45,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tidecomb/tidecomb-server/internal/catalogid"
 	"github.com/tidecomb/tidecomb-server/internal/fsattr"
 	"github.com/tidecomb/tidecomb-server/internal/keywords"
 	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
@@ -56,7 +66,19 @@ type Fields struct {
 	Track       *string
 	Rating      *int
 	Keywords    *[]string // nil = leave unchanged; non-nil = replace the whole list (empty = clear)
+
+	// Catalog ids (TC-0228), each in its own conventional tag for the
+	// file's format (see internal/catalogid, which owns the names and the
+	// per-format kid3 frame). mp3, m4a/m4b and flac only; a value must be
+	// a lowercase UUID / 1-15 digits, or "" to remove the tag. Anything
+	// else is refused with ErrCatalogID before kid3 runs.
+	MusicBrainzReleaseGroupID *string
+	ITunesCollectionID        *string
 }
+
+// ErrCatalogID reports a catalog id this package refused to write: an
+// invalid value, or a format the id tags were not measured on.
+var ErrCatalogID = errors.New("catalog id not written")
 
 // Empty reports whether f requests no changes at all, so a caller can tell
 // "nothing to write" from "write nothing". It mirrors photowrite.Fields.Empty,
@@ -66,7 +88,40 @@ type Fields struct {
 func (f Fields) Empty() bool {
 	return f.Title == nil && f.Artist == nil && f.Album == nil && f.AlbumArtist == nil &&
 		f.Genre == nil && f.Comment == nil && f.Date == nil && f.Track == nil &&
-		f.Rating == nil && f.Keywords == nil
+		f.Rating == nil && f.Keywords == nil &&
+		f.MusicBrainzReleaseGroupID == nil && f.ITunesCollectionID == nil
+}
+
+// catalogIDs pairs each requested id with its record field name.
+func (f Fields) catalogIDs() [][2]string {
+	var out [][2]string
+	if f.MusicBrainzReleaseGroupID != nil {
+		out = append(out, [2]string{catalogid.FieldMusicBrainzReleaseGroup, *f.MusicBrainzReleaseGroupID})
+	}
+	if f.ITunesCollectionID != nil {
+		out = append(out, [2]string{catalogid.FieldITunesCollection, *f.ITunesCollectionID})
+	}
+	return out
+}
+
+// checkCatalogIDs refuses an id write before anything touches the file: an
+// id for a format whose key mapping was not measured, or a value that is
+// neither empty (remove) nor a valid id. The value goes inside kid3's
+// command string, so this is also what keeps it to [0-9a-f-].
+func (f Fields) checkCatalogIDs(path string) error {
+	ids := f.catalogIDs()
+	if len(ids) == 0 {
+		return nil
+	}
+	if !catalogid.Supported(path) {
+		return fmt.Errorf("%w: %s files do not carry catalog ids here", ErrCatalogID, filepath.Ext(path))
+	}
+	for _, id := range ids {
+		if id[1] != "" && !catalogid.Valid(id[0], id[1]) {
+			return fmt.Errorf("%w: %s %q is not a valid id", ErrCatalogID, id[0], id[1])
+		}
+	}
+	return nil
 }
 
 // starPercent is the per-star value of the 'rate' atom's percent scale
@@ -91,10 +146,11 @@ type textFrame struct {
 }
 
 // textFrames returns the text edits requested in f, in the order commands
-// writes them. Track and Rating are deliberately absent: both are written
+// writes them. path picks the catalog ids' frame names, which differ by
+// format (catalogid.Frame); the other frames are the same everywhere. Track and Rating are deliberately absent: both are written
 // but neither round-trips readably (track is a binary 'trkn' atom, rating
 // is not a text field), so neither can verify a write. See verify.
-func (f Fields) textFrames() []textFrame {
+func (f Fields) textFrames(path string) []textFrame {
 	var out []textFrame
 	add := func(frame string, v *string, got func(*mp4tags.Tags) string) {
 		if v != nil {
@@ -116,14 +172,28 @@ func (f Fields) textFrames() []textFrame {
 		out = append(out, textFrame{frame: "keywords", want: joined,
 			got: func(t *mp4tags.Tags) string { return t.Keywords }})
 	}
+	// Catalog ids: freeform atoms in MP4, read back by their upper-cased
+	// name (mp4tags keys Freeform that way); TXXX / Vorbis keys elsewhere,
+	// read back by kid3 under the same frame name. An unsupported format
+	// yields no frame; checkCatalogIDs has refused it before this runs.
+	format := catalogid.FormatOf(path)
+	for _, id := range f.catalogIDs() {
+		frame := catalogid.Frame(format, id[0])
+		if frame == "" {
+			continue
+		}
+		key := strings.ToUpper(frame)
+		out = append(out, textFrame{frame: frame, want: id[1],
+			got: func(t *mp4tags.Tags) string { return t.Freeform[key] }})
+	}
 	return out
 }
 
 // commands builds the kid3-cli "set" command strings for the requested
 // edits. Returns nil when no field is set, so callers can skip the exec.
-func (f Fields) commands() []string {
+func (f Fields) commands(path string) []string {
 	var cmds []string
-	for _, tf := range f.textFrames() {
+	for _, tf := range f.textFrames(path) {
 		cmds = append(cmds, setCmd(tf.frame, tf.want))
 	}
 	if f.Track != nil {
@@ -167,7 +237,10 @@ func escapeArg(v string) string {
 // treated as failure and wrapped (except the benign Qt locale warning
 // stripped by isRealFailure).
 func Write(path string, f Fields) error {
-	cmds := f.commands()
+	if err := f.checkCatalogIDs(path); err != nil {
+		return err
+	}
+	cmds := f.commands(path)
 	if len(cmds) == 0 {
 		return nil
 	}
@@ -217,7 +290,10 @@ const (
 // padding, since TagLib leaves ~1 KB of it behind on the first write. In
 // practice that is once per file, ever.
 func WriteSafe(path string, f Fields, p Protection) (Route, error) {
-	if len(f.commands()) == 0 {
+	if err := f.checkCatalogIDs(path); err != nil {
+		return "", err
+	}
+	if len(f.commands(path)) == 0 {
 		return RouteInPlace, nil
 	}
 	if p == WhenResizing && fitsInPlace(path, f) {
@@ -252,11 +328,13 @@ const (
 )
 
 // growthBound returns an upper bound on the bytes this edit could add to the
-// tag region, assuming every field is being written for the first time.
-func growthBound(f Fields) int64 {
+// tag region, assuming every field is being written for the first time. The
+// frame name is counted too: for the catalog ids it becomes a freeform
+// atom's name box, longer than atomOverhead's allowance on its own.
+func growthBound(path string, f Fields) int64 {
 	bound := int64(growthMargin)
-	for _, tf := range f.textFrames() {
-		bound += int64(len(tf.want)) + atomOverhead
+	for _, tf := range f.textFrames(path) {
+		bound += int64(len(tf.want)+len(tf.frame)) + atomOverhead
 	}
 	if f.Track != nil {
 		bound += atomOverhead
@@ -282,7 +360,7 @@ func fitsInPlace(path string, f Fields) bool {
 	if err != nil {
 		return false
 	}
-	return padding >= growthBound(f)
+	return padding >= growthBound(path, f)
 }
 
 // tempPrefix names the work file a protected write copies into. It is
@@ -601,7 +679,7 @@ var errWriteNoEffect = fmt.Errorf(
 // requires only that at least one of the requested, readable text fields
 // round-trips; zero landing means the write did not take effect.
 func verify(path string, f Fields) error {
-	frames := f.textFrames()
+	frames := f.textFrames(path)
 	if len(frames) == 0 {
 		return nil // only rating/track requested — neither is verifiable
 	}

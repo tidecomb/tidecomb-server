@@ -85,7 +85,16 @@ the file: a MusicBrainz release-group id, in the tag MusicBrainz Picard and
 other taggers use for it, and an iTunes collection id, in a Tidecomb tag of its
 own. The next lookup of that file asks for the release by id instead of
 searching, which is both more exact and sends less (one number instead of the
-artist and album).
+artist and album). Catalog ids are written to mp3, m4a/m4b and flac files:
+
+| Id | mp3 (ID3) | m4a/m4b (MP4) | flac (Vorbis comment) |
+|---|---|---|---|
+| MusicBrainz release group | `TXXX:MusicBrainz Release Group Id` | `----:com.apple.iTunes:MusicBrainz Release Group Id` | `MUSICBRAINZ_RELEASEGROUPID` |
+| iTunes collection | `TXXX:TIDECOMB_ITUNES_COLLECTION_ID` | `----:com.apple.iTunes:TIDECOMB_ITUNES_COLLECTION_ID` | `TIDECOMB_ITUNES_COLLECTION_ID` |
+
+A scan reads these tags whoever wrote them, so a file Picard already tagged
+is looked up by its MusicBrainz id. They appear in a file's Raw data, not in
+search filters.
 
 A catalog id names a public catalog entry for a commercial release. It says
 nothing the album and artist tags beside it do not, and nothing about you or

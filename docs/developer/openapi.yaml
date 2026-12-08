@@ -6008,6 +6008,28 @@ components:
             sample_rate: { type: integer }
             channels: { type: integer }
             track: { type: integer }
+            has_cover: { type: boolean, description: "Present (true) only when the file carries embedded artwork." }
+            musicbrainz_releasegroup_id:
+              type: string
+              pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              description: |
+                MusicBrainz release-group id read from the file's own tag (Picard's: ID3
+                `TXXX:MusicBrainz Release Group Id`, MP4 `----:com.apple.iTunes:MusicBrainz
+                Release Group Id`, Vorbis `MUSICBRAINZ_RELEASEGROUPID`). mp3, m4a/m4b and
+                flac. Present only when the file holds a valid one (a UUID, recorded in lower
+                case); a rescan drops it when the tag is gone. Raw record only: not in
+                `MediaFile` and not a search filter. Used by online artwork lookup to look a
+                release up by id.
+              example: "0f3c9a1e-1b2c-4d5e-8f90-123456789abc"
+            itunes_collection_id:
+              type: string
+              pattern: "^[0-9]{1,15}$"
+              description: |
+                iTunes collection (album) id read from the file's `TIDECOMB_ITUNES_COLLECTION_ID`
+                tag (ID3 TXXX, MP4 freeform `----:com.apple.iTunes:`, or Vorbis comment, same
+                name in each). Same rules as `musicbrainz_releasegroup_id`. A string of digits,
+                not a number.
+              example: "1440650428"
 
     SearchResponse:
       type: object

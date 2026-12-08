@@ -3,8 +3,9 @@ package artlookup
 import (
 	"context"
 	"net/url"
-	"regexp"
 	"strings"
+
+	"github.com/tidecomb/tidecomb-server/internal/catalogid"
 )
 
 // MusicBrainz searches MusicBrainz release groups and takes their front cover
@@ -111,7 +112,7 @@ func (s *MusicBrainz) Album(ctx context.Context, artist, album string) ([]Candid
 	}
 	var scored []Candidate
 	for _, rg := range resp.ReleaseGroups {
-		if !mbid.MatchString(rg.ID) {
+		if !catalogid.ValidMusicBrainz(rg.ID) {
 			continue
 		}
 		c := rg.candidate()
@@ -147,15 +148,13 @@ func (s *MusicBrainz) Song(ctx context.Context, artist, title string) ([]Candida
 	return nil, nil
 }
 
-var mbid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
 // ByID looks a release-group id up: its title, artist, type and date from
 // MusicBrainz, then its front cover from the Cover Art Archive. Anything
 // but a lowercase UUID is not sent. An id with no front cover does not
 // resolve (there is nothing to apply), so the lookup falls back to text.
 func (s *MusicBrainz) ByID(ctx context.Context, id string) (*Candidate, error) {
 	id = strings.ToLower(id)
-	if !mbid.MatchString(id) {
+	if !catalogid.ValidMusicBrainz(id) {
 		return nil, nil
 	}
 	var rg mbReleaseGroup

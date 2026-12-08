@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+
+	"github.com/tidecomb/tidecomb-server/internal/catalogid"
 )
 
 // ITunes searches Apple's public iTunes Search API (no key, no account).
@@ -197,12 +199,10 @@ func (s *ITunes) Song(ctx context.Context, artist, title string) ([]Candidate, e
 	return best(rank(out)), nil
 }
 
-var digits = regexp.MustCompile(`^[0-9]{1,15}$`)
-
 // ByID looks a collection id up (/lookup?id=): artwork, genre and date in
 // one answer. Anything but digits is not sent.
 func (s *ITunes) ByID(ctx context.Context, id string) (*Candidate, error) {
-	if !digits.MatchString(id) {
+	if !catalogid.ValidITunes(id) {
 		return nil, nil
 	}
 	q := url.Values{"id": {id}, "country": {s.country}}
