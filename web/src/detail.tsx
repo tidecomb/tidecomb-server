@@ -34,6 +34,7 @@ import { OrganizeModal } from "./organize";
 import { RefreshModal } from "./refreshfiles";
 import { ValidateModal } from "./validatefiles";
 import { RepairModal } from "./repairfile";
+import { ArtworkLookupDialog, useArtworkLookup } from "./artworklookupdialog";
 import { RESTORE_META_CONFIRM, RestoreMetaModal, RestoreMetaState } from "./restoremeta";
 import { MovConvertModal } from "./movconvert";
 import { TranscribeModal } from "./transcribe";
@@ -200,6 +201,7 @@ export function FileDetail({
   const [showMovConvert, setShowMovConvert] = useState(false);
   const [showEncodeApply, setShowEncodeApply] = useState(false);
   const [showTranscribe, setShowTranscribe] = useState(false);
+  const [showArtwork, setShowArtwork] = useState(false);
   // The convert target, or null when the modal is closed — the button
   // pressed is what names the format, so there is nothing to choose inside.
   const [convertTo, setConvertTo] = useState<PhotoFormat | null>(null);
@@ -210,7 +212,7 @@ export function FileDetail({
   const anyModal =
     showEdit || showRename || showAddColl || showDelete || showMove || showOrganize ||
     showRefresh || metaModal || showMovConvert || showEncodeApply || showTranscribe ||
-    convertTo !== null || showShortcuts;
+    showArtwork || convertTo !== null || showShortcuts;
   // Whether `e` may open Edit metadata, written during render once the file
   // (and so the viewer's rights over it) is known; the key effect below
   // runs before that point and reads it through the ref.
@@ -305,6 +307,7 @@ export function FileDetail({
     setShowDelete(false);
     setShowMove(false);
     setShowOrganize(false);
+    setShowArtwork(false);
     setConvertTo(null);
   }, [id]);
 
@@ -364,6 +367,13 @@ export function FileDetail({
   const kind = file ? fileKind(file, libTypes) : "";
   const isPhoto = kind === "photo";
   const inSession = !!play && !!onStep;
+  // Online artwork lookup (TC-0228): offered for audio to someone who may
+  // edit it, and only once the server has the feature and an admin has
+  // turned it on. While off the entry is hidden, not disabled: Tools ›
+  // Album art is the one place that advertises the feature.
+  const artworkLookup = useArtworkLookup(
+    kind === "audio" && !!file && (session.admin || session.roles?.[file.library] === "admin")
+  );
 
   // Photos have no "ended" event to advance on, so they run a dwell
   // timer instead — started from the image's onLoad rather than from
@@ -801,6 +811,11 @@ export function FileDetail({
               },
             ]
           : []),
+        // Finds a cover (and missing album, genre, year) in the online
+        // catalogs and writes it into the file, so it takes the byte gate.
+        ...(isAudio && artworkLookup
+          ? [{ label: "Artwork Lookup…", enabled: byte, onSelect: () => setShowArtwork(true) }]
+          : []),
         { heading: "Check" },
         {
           label: "Validate (check for damage)…",
@@ -1009,6 +1024,18 @@ export function FileDetail({
                 })
                 .catch((e) => setError(String(e.message ?? e)));
             }
+          }}
+        />
+      )}
+      {showArtwork && artworkLookup && (
+        <ArtworkLookupDialog
+          file={file}
+          state={artworkLookup}
+          username={session.username}
+          onClose={() => setShowArtwork(false)}
+          onApplied={(f) => {
+            setFetched(f);
+            onFileUpdated?.(f);
           }}
         />
       )}

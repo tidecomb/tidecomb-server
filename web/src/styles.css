@@ -3271,3 +3271,51 @@ table.files td.lib-open { text-align: center; padding-left: 16px; padding-right:
   margin-right: 0.35em;
   flex: none;
 }
+
+/* Settings > Setup: Online integrations (TC-0228). */
+.setup-sub { margin-top: 12px; }
+.setup-sub-label { font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
+.setup-days { font-size: 12.5px; }
+.setup-days input { width: 4.5em; margin: 0 4px; }
+.setup-hosts { margin: 4px 0 0; padding-left: 20px; font-size: 12.5px; }
+
+/* The one-file "Artwork Lookup…" dialog (TC-0228). */
+.modal.artwork-lookup { width: min(760px, 92vw); }
+.artwork-lookup .modal-body { overflow-y: auto; }
+.artwork-fill { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.artwork-fill .ack { margin-top: 2px; }
+.artwork-answer-head { display: flex; align-items: center; gap: 12px; }
+.artwork-answer-head .muted { flex: 1; min-width: 0; }
+.artwork-answer-head button { flex-shrink: 0; }
+.artwork-cands { display: flex; flex-direction: column; gap: 10px; }
+.artwork-cand {
+  display: flex;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.artwork-cand.applied { border-color: var(--accent); }
+.artwork-cover {
+  flex: 0 0 auto;
+  width: 120px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: 4px;
+}
+.artwork-cover img { width: 100%; height: 100%; object-fit: cover; }
+.artwork-cover .noimg { font-size: 11px; color: var(--text-dim); }
+.artwork-cand-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.artwork-cand-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artwork-changes { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
+.artwork-changes li.unwritten { color: var(--text-dim); text-decoration: line-through; }
+.artwork-replace { margin-left: 10px; font-size: 12px; white-space: nowrap; }
+.artwork-use { align-self: flex-start; margin-top: 6px; }
+@media (max-width: 520px) {
+  .artwork-cover { width: 72px; height: 72px; }
+  .artwork-answer-head { flex-wrap: wrap; }
+}

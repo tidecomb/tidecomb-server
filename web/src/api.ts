@@ -1289,12 +1289,27 @@ export interface FSListing {
 
 export class Unauthorized extends Error {}
 
+// ApiError is every non-401 refusal from request(): the message is the
+// server's `error`, as it always was, plus the status and the whole JSON
+// body for a caller that must tell refusals apart (the artwork apply's 409 /
+// 422 / 429 / 500-with-guard, TC-0228). A plain `catch (e) { e.message }`
+// reads it exactly as before.
+export class ApiError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+  constructor(status: number, body: Record<string, unknown>, fallback: string) {
+    super(typeof body.error === "string" ? body.error : fallback);
+    this.status = status;
+    this.body = body;
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (res.status === 401) throw new Unauthorized();
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(body.error ?? res.statusText);
+    throw new ApiError(res.status, body ?? {}, res.statusText);
   }
   // 204 No Content carries no body by definition (encoding-profile and
   // device-token delete, upload abort/cancel) — res.json() on an empty
@@ -1588,6 +1603,9 @@ export interface EncodeApplyJob {
 export type VersionInfo = {
   license: string;
   source_url: string;
+  // What this server can do, by name ("artwork.lookup", …): having a
+  // feature, not that it is turned on.
+  capabilities?: string[];
 };
 
 // ServerInfo is the Settings > Server view: what an operator needs to answer
@@ -1680,6 +1698,88 @@ export type Setup = {
   // Where assets live, so the page can say where "here" is for a hand
   // placed file. Absent when the server has no data dir.
   plugin_dir?: string;
+  // Online artwork lookup (TC-0228), the other network switch. Absent on a
+  // server older than the feature.
+  artwork_lookup?: ArtworkLookupState;
+};
+
+// ArtworkLookupState is the same object on GET /api/setup and GET
+// /api/integrations: the admin's switch, the fill-field ceiling, the result
+// retention, and what a lookup contacts and sends.
+export type ArtworkFillField = "album" | "genre" | "date" | "ids";
+export type ArtworkLookupState = {
+  enabled: boolean;
+  fill: ArtworkFillField[]; // what lookups may fill; [] = the picture only
+  fields: ArtworkFillField[]; // every field an admin could allow
+  keep_days: number; // 1-90
+  hosts: string[];
+  sent: string[];
+};
+export type ArtworkLookupPatch = {
+  enabled?: boolean;
+  fill?: ArtworkFillField[];
+  keep_days?: number;
+};
+
+// The one-file lookup's answer (GET /api/files/{id}/artwork/candidates).
+export type ArtworkTier = "exact" | "compilation" | "best" | "";
+export type ArtworkChange = {
+  field: "album" | "genre" | "date" | "musicbrainz_releasegroup_id" | "itunes_collection_id";
+  current: string;
+  value: string;
+  // false: the file has a value, written only when apply's `replace` names it
+  fills: boolean;
+};
+export type ArtworkCandidate = {
+  ref: string;
+  source: "itunes" | "musicbrainz";
+  artist: string;
+  album: string;
+  title?: string;
+  score: number;
+  tier: ArtworkTier;
+  thumb_url: string;
+  image_url: string;
+  id: string;
+  by_id?: boolean;
+  kind: "album" | "ep" | "single" | "compilation";
+  write_album: string;
+  genre?: string;
+  year?: string;
+  changes: ArtworkChange[];
+};
+export type ArtworkFileValues = {
+  album: string;
+  genre: string;
+  date: string;
+  has_cover: boolean;
+  musicbrainz_releasegroup_id?: string;
+  itunes_collection_id?: string;
+};
+export type ArtworkResultRow = {
+  id: number;
+  state: "review" | "applied" | "nothing" | "skipped";
+  applied: number; // candidate index, -1 when none
+  looked_up_at: number;
+  expires_at: number;
+};
+export type ArtworkCandidates = {
+  file: ArtworkFileValues;
+  fill: ArtworkFillField[];
+  candidates: ArtworkCandidate[];
+  result?: ArtworkResultRow;
+  skipped?: boolean;
+  errors?: string[];
+};
+export type ArtworkWrote = { fields: string[]; picture: boolean; ids: string[] };
+export type ArtworkApplyResult = { file: MediaFile; wrote: ArtworkWrote; kept: string[] };
+// GET /api/artwork/lookups, trimmed to what the one-file dialog reads.
+export type ArtworkRun = {
+  state: "running" | "idle";
+  mode?: "lookup" | "apply";
+  done?: number;
+  total?: number;
+  estimate_seconds?: number;
 };
 
 // Job is one entry in GET /api/jobs — a currently running job aggregated
@@ -1904,8 +2004,25 @@ export const api = {
   // Every one of these returns the same document, so an action never needs
   // a follow-up fetch to know what the page now holds.
   setup: () => request<Setup>("/api/setup"),
-  updateSetup: (patch: { downloads_enabled?: boolean }) =>
+  updateSetup: (patch: { downloads_enabled?: boolean; artwork_lookup?: ArtworkLookupPatch }) =>
     post<Setup>("/api/setup", patch, "PATCH"),
+  // ---- online artwork lookup (TC-0228) ----
+  //
+  // Any signed-in user, on or off: whether lookups are on and what they may
+  // fill, for deciding whether to offer the menu entry at all.
+  integrations: () =>
+    request<{ artwork_lookup: ArtworkLookupState }>("/api/integrations"),
+  // Without fresh, a file with a live results row is answered from it (no
+  // catalog is asked, `result` set); fresh asks the catalogs and replaces it.
+  artworkCandidates: (id: string, fresh = false) =>
+    request<ArtworkCandidates>(
+      `/api/files/${encodeURIComponent(id)}/artwork/candidates${fresh ? "?fresh=1" : ""}`
+    ),
+  artworkApply: (
+    id: string,
+    body: { ref: string; fill: ArtworkFillField[]; replace: string[] }
+  ) => post<ArtworkApplyResult>(`/api/files/${encodeURIComponent(id)}/artwork/apply`, body),
+  artworkLookupStatus: () => request<ArtworkRun>("/api/artwork/lookups"),
   // Starts a detached download and returns immediately (202). Progress
   // arrives on the component's own row from setup(), not from here.
   installComponent: (name: string) =>
