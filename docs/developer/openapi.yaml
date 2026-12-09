@@ -515,7 +515,10 @@ paths:
         available" rather than as a failure.
 
         `downloads_enabled` reports the switch gating the installer, and ships
-        off — a fresh install makes no outbound connection at all. `plugin_dir`
+        off. `artwork_lookup` is the other network switch, online artwork
+        lookup (capability `artwork.lookup`), with its fill ceiling, result
+        retention, and the hosts it reaches; it also ships off, so a fresh
+        install makes no outbound connection at all. `plugin_dir`
         names where an asset belongs so it can also be placed by hand, which is
         the whole install path on a deployment that is never permitted to reach
         the network.
@@ -534,19 +537,22 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
     patch:
       tags: [settings]
-      summary: Permit or forbid downloading optional components
+      summary: Permit or forbid the server's network features
       description: >
-        Global admin only. Sets the switch that decides whether this server is
-        ever permitted to open an outbound connection, and returns the full
-        resulting document so a client never re-fetches to know what it holds.
-        An omitted field is left unchanged.
+        Global admin only. Sets the two switches that decide whether this
+        server ever opens an outbound connection, the downloads switch and
+        online artwork lookup (with that feature's fill ceiling and result
+        retention), and returns the full resulting document so a client never
+        re-fetches to know what it holds. An omitted field is left unchanged.
+        The whole body is validated before anything is written, so a 400
+        changes nothing. Each change is logged.
 
-        This switch lives here rather than on `/settings`, where every other
-        server-wide toggle lives, because `GET /settings` is readable by any
-        authenticated user while whether this server may reach the network is
-        operator information — it is reported only here, behind the same admin
-        gate, and a setter elsewhere would split the pair across two documents
-        with two different audiences.
+        These switches live here rather than on `/settings`, where every
+        other server-wide toggle lives: they are the moments a deployment
+        stops being one that cannot reach the network, and they belong on one
+        admin page with the hosts they reach. Artwork lookup's state is also
+        readable by every signed-in user on `GET /integrations`; the
+        downloads switch's is reported only here.
 
         Unlike `metrics_enabled` and `announce_enabled` there is no flag
         ceiling above this one. Those switch off a surface the deployment
@@ -562,14 +568,58 @@ paths:
                 downloads_enabled:
                   type: boolean
                   description: "Permit this server to fetch optional components. Ships off."
+                artwork_lookup:
+                  type: object
+                  description: "Online artwork lookup (TC-0228). Each omitted field is left unchanged."
+                  properties:
+                    enabled:
+                      type: boolean
+                      description: "Permit users with write access to a library to look up artwork for its audio files. Ships off."
+                    fill:
+                      type: array
+                      items: { type: string, enum: [album, genre, date, ids] }
+                      description: >
+                        The fields lookups may fill besides the picture, the ceiling
+                        a run may narrow but never widen. An empty array allows the
+                        picture only. Order and duplicates do not matter.
+                    keep_days:
+                      type: integer
+                      minimum: 1
+                      maximum: 90
+                      description: "Days a lookup result waits for a decision before it expires."
       responses:
         "200":
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Setup" }
-        "400": { description: "Malformed JSON body." }
+        "400": { description: "Malformed JSON body, an unknown `artwork_lookup.fill` field, or `artwork_lookup.keep_days` outside 1-90. Nothing is written." }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /integrations:
+    get:
+      tags: [settings]
+      summary: Whether the server's network integrations are on
+      description: >
+        Any signed-in user. Reports online artwork lookup (capability
+        `artwork.lookup`): whether a global admin has turned it on, which
+        fields it may fill, how long results are kept, and where lookups go
+        and what they send. Readable by everyone, and reported whether or not
+        the feature is on, because a client explains the feature to users who
+        cannot turn it on (only a global admin can, via `PATCH /setup`). A
+        separate document rather than a field on `GET /session`: this is
+        server state that changes when an admin flips a switch, not who the
+        caller is. One key per integration; a later one is additive.
+
+        While `enabled` is false every artwork lookup route answers **409**
+        "online artwork lookup is turned off by the server's admin", and a
+        lookup asking to fill a field outside `fill` answers **422**.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Integrations" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /setup/{name}/install:
     post:
@@ -1156,6 +1206,35 @@ paths:
               schema: { $ref: "#/components/schemas/ScanStatus" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /libraries/damaged:
+    get:
+      tags: [libraries]
+      summary: Damaged files across every library the caller administers
+      description: |
+        The files a scan found damaged, merged across libraries: the
+        findings `POST /files/{id}/repair` fixes, which are `media_incomplete`
+        (level `error`), `trailing_data` and `edit_list_replays` (`warn`).
+        It is the per-library `GET /libraries/{id}/events` narrowed to damage,
+        one item per file with each of its findings, so `files` counts files,
+        not findings. Other events (`extract_failed`, `backfill_failed`,
+        scan history) are not included.
+
+        Each library is gated as `/libraries/{id}/events` is: only libraries
+        the caller has admin rights on contribute. A caller who administers
+        none gets `200` with nothing in it. A library with
+        `diagnostics: "off"` records nothing and so cannot be called clean:
+        it is listed in `not_recorded` instead. An offline library (base path
+        missing) is included and marked `offline`; repair refuses there until
+        it is back.
+
+        Items are ordered files-with-an-error first, then by library id, then
+        path, and capped at 500 (`truncated`); `files` is always the full
+        count.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DamagedFiles" }
   /libraries/{id}/events:
     get:
       tags: [libraries]
@@ -2911,9 +2990,11 @@ paths:
         (not multipart), as `image/jpeg` or `image/png`.
 
         This is the one way a picture gets *into* a file, so a separate tool (a
-        tagger, a script) can set artwork through the API. Tidecomb still never
-        fetches, generates, chooses, resizes or re-encodes a picture: **the
-        bytes sent are the bytes embedded**, and the format is sniffed from
+        tagger, a script) can set artwork through the API. Tidecomb never
+        generates, resizes or re-encodes a picture, and fetches one only through
+        online artwork lookup (off by default; `/files/{id}/artwork/candidates`,
+        which embeds through this same write): **the bytes sent are the bytes
+        embedded**, and the format is sniffed from
         the content, never from `Content-Type` or a file name. At most 10 MiB
         and 6000 px on the long edge.
 
@@ -2947,11 +3028,365 @@ paths:
         "400": { description: "Not an audio file, or the picture cannot be read.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "Mount is read-only, or the file already carries two or more pictures.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "The library is offline or its mount is read-only, the record points into the library's trash, or the file already carries two or more pictures.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { description: "The format is not one artwork is written to (not mp3, m4a, m4b or flac), or the body is not a JPEG or PNG.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "The picture is over 6000 px on its long edge, or the write did not take effect (the file is unchanged).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "kid3-cli is not installed on the server. Not retryable; an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /files/{id}/artwork/candidates:
+    get:
+      tags: [edit]
+      summary: Look one audio file up in the online catalogs (artwork lookup)
+      description: |
+        Online artwork lookup for one file (TC-0228). **Synchronous**: the
+        server asks the catalogs while the request waits, paced by its
+        per-host rate limits (iTunes one request every 3 s, shared with any
+        other lookup on the server), so an answer can take several seconds,
+        longer while another lookup is running.
+
+        Gate order: library write access (403), then the lookup switch (409
+        while a global admin has not turned it on; see `GET /integrations`),
+        then the file: audio only (400), mp3, m4a/m4b or flac (415), kid3-cli
+        present (503), and every gate apply would refuse it at (409: offline,
+        trash, read-only, two pictures), so no request is spent on a file that
+        cannot take the result. **`has_cover` is ignored**: one file is always looked
+        up, and applying replaces its picture.
+
+        What is sent: the file's stored catalog ids first, if it has any; then,
+        when its album is real, an album search (album artist, else artist,
+        plus album), and a song search (artist plus title). A placeholder album
+        ("Unknown Album") is searched as a single, by artist and title only.
+        The answers are merged and ranked, best first, at most 8. Each
+        candidate carries **only its own catalog's id**.
+
+        Each candidate has a `ref` to pass to `POST .../artwork/apply`, and
+        `changes`: what applying it would write, within the admin's fill
+        fields, beside the file's current values.
+
+        **A file with a results row** (see `GET /artwork/results`) is answered
+        from that row without asking any catalog, and `result` says so, with
+        when the candidates were found. `fresh=1` asks the catalogs anyway and
+        replaces the file's row (a file in an album group's row is taken out
+        of it into its own). A file with no row gets none from this route.
+
+        **Custom search**: with `artist` and exactly one of `album` and `title`,
+        only that typed text is searched, in the one `source` named, and only
+        what it found is returned. No results row is read or written. 400 for
+        bad terms, as `POST /artwork/results/search`.
+      parameters:
+        - { $ref: "#/components/parameters/FileId" }
+        - { name: artist, in: query, schema: { type: string, maxLength: 200 }, description: "Makes this a custom search." }
+        - { name: album, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: title, in: query, schema: { type: string, maxLength: 200 }, description: "A song title; iTunes only." }
+        - { name: source, in: query, schema: { type: string, enum: [itunes, musicbrainz], default: itunes } }
+        - { name: fresh, in: query, schema: { type: string, enum: ["1"] }, description: "Ask the catalogs even when the file has a results row (Search again), replacing the row." }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkCandidates" }
+        "400": { description: "Not an audio file.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Online artwork lookup is turned off by the server's admin; or the file could not take the result (library offline or read-only, record in the trash, two or more pictures). Nothing was sent.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "415": { description: "The format is not one artwork is written to (not mp3, m4a, m4b or flac).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "A catalog kept refusing requests (its rate limit) after the server backed off. Nothing was changed; try again later.", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkRateLimited" } } } }
+        "502": { description: "The catalogs could not be asked (network failure).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "kid3-cli is not installed on the server.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /files/{id}/artwork/apply:
+    post:
+      tags: [edit]
+      summary: Apply one artwork lookup candidate to one file
+      description: |
+        Applies a candidate from `GET .../artwork/candidates`, in a fixed order:
+
+        1. **Every gate first**, before anything is fetched or written: write
+           access (403), the lookup switch (409) and the fill ceiling (422 for a
+           field the admin does not allow, or that is never filled), audio
+           mp3/m4a/m4b/flac with kid3-cli (400/415/503), the `ref` (422), the
+           library online, the record not in the trash, the mount writable, and
+           the file carrying at most one picture (all 409).
+        2. **The picture is downloaded and checked**: JPEG or PNG by content, at
+           most 10 MiB and 6000 px, at least 200 px. A refused picture is 422 and
+           nothing is written.
+        3. **The fields** in `fill` (album, genre, date) the candidate has a
+           different value for: each only when the file's value is missing or a
+           placeholder (album: empty or e.g. "Unknown Album"; genre: empty,
+           "Unknown", "Other", "Genre"; date: empty), or when `replace` names it.
+           The date is written as the year. Title, artist, album artist, track,
+           comment, rating and keywords are never written.
+        4. **The picture**, replacing the file's one picture or adding it.
+        5. **The candidate's catalog id** (iTunes collection id or MusicBrainz
+           release-group id), when `ids` is filled and the file holds another
+           value for it or none: the id follows the picture just embedded.
+
+        After each write the server re-reads the file and **guards the record**:
+        only the fields that write meant to change may differ, and they must
+        hold the values written; the comment, title, artist, album artist,
+        track, rating, keywords and catalog number must not change at all. A
+        trip stops the apply (500 with `guard`); what was written before it is
+        listed in `wrote`.
+
+        Responds with the refreshed record, what was written, and the fields
+        kept because the file has a value and `replace` did not name them.
+        When the file has a results row, it is marked `applied` with this
+        candidate (a file sharing an album group's row is taken out into its
+        own row).
+      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkApply" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkApplyResult" }
+        "400": { description: "Not an audio file, an invalid body, or `replace` names a field that is not filled or not album/genre/date.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Lookup is turned off; or the library is offline, read-only, the record points into the trash, or the file carries two or more pictures. Nothing was fetched or written.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "415": { description: "The format is not one artwork is written to.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "`fill` names a field the admin does not allow; the `ref` is not valid for this file or has expired (look the file up again); the candidate's picture was refused (nothing written); or a write did not take effect (`wrote` says what had been written before it).", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkApplyFailure" } } } }
+        "429": { description: "The picture's host kept refusing requests. Nothing was written.", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkRateLimited" } } } }
+        "500": { description: "The record guard tripped (`guard` holds the step and the difference), or another failure part way (`wrote`).", content: { application/json: { schema: { $ref: "#/components/schemas/ArtworkApplyFailure" } } } }
+        "502": { description: "The picture could not be downloaded. Nothing was written.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "kid3-cli is not installed on the server.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/lookups/summary:
+    post:
+      tags: [edit]
+      summary: Preview an artwork lookup run over a selection
+      description: |
+        What `POST /artwork/lookups` would do with the same body, without
+        asking any catalog (so it answers while lookups are off): how many
+        files it would take, how many groups they form, how many were left out
+        and why, and an estimate of how long the run would take (about one
+        group per 3 s, the catalogs' pace).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkLookupStart" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkLookupSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { description: "The selection is over 2,000 files.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/lookups:
+    post:
+      tags: [edit]
+      summary: Look many audio files up and apply artwork at a tier (a background run)
+      description: |
+        Online artwork lookup over a selection (TC-0228). One run at a time
+        server-wide (`artwork:global` in the Job Queue), shared with
+        `POST /artwork/results/apply`: the catalogs' rate limits are per server.
+
+        **Which files**: the art-less audio files in the selector (at most
+        2,000; larger is 422) in libraries the caller can write. Files that are
+        not audio, already have a picture, or sit in a library the caller
+        cannot write are counted, not failed. Files that already have a
+        results row (any state, until it expires) are left out and counted
+        unless `again` is true.
+
+        **What it does**: groups the files (an album by album artist, else
+        artist, plus album; a placeholder album such as "Unknown Album" is a
+        single, by artist and title), looks each group up (stored catalog ids
+        first, then text), and applies the best candidate when it reaches
+        `accept`'s tier, file by file, with the one-file apply's write sequence
+        and record guard. The picture is downloaded once per group. Present
+        album, genre and date values are never replaced by a run. Every
+        group becomes a results row.
+
+        **Stops**: the switch is re-read before every group, so turning
+        lookups off stops the run before its next request; a catalog still
+        refusing after the backoff stops the run. Both are stops, not
+        failures (`result.stopped`, `result.message`): everything applied
+        stays applied, and the rest is what the "needs thumbnail" filter still
+        shows. A record guard trip **fails** the run with `result.guard`.
+
+        Answers 202 with the run; poll `GET`. The finished run is in job
+        history (kind `artwork`) with this result as its summary, and its saved
+        output (`GET /jobs/history/{id}/log`) lists every file not applied, by
+        id, with the reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkLookupStart" }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "Lookups are turned off by the server's admin; a library the run would write is being scanned or converted; or another artwork run is in progress.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "The selection is over 2,000 files; `fill` names a field the admin does not allow; or nothing is left to look up (the message says why).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    get:
+      tags: [edit]
+      summary: The current or last artwork run
+      description: "For polling. A run the caller cannot see (a library it cannot read) reads as idle."
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+    delete:
+      tags: [edit]
+      summary: Cancel the artwork run
+      description: "Needs write access on every library the run touches (403). Files already written stay written; a file is never stopped between two of its writes."
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /artwork/results:
+    get:
+      tags: [edit]
+      summary: List artwork lookup results (the Album art page)
+      description: |
+        One row per lookup group, from every run and every user, in libraries
+        the caller can write. Each row expires on its own (`expires_at`,
+        set from the admin's "keep for N days"); expired rows and rows whose
+        files are all gone are never listed. `review` rows come oldest first,
+        every other state newest first. Answered while lookups are off.
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [review, applied, nothing, skipped] } }
+        - { name: library, in: query, schema: { type: string }, description: "Only this library (nothing when the caller cannot write it)." }
+        - { name: run, in: query, schema: { type: string }, description: "Only the rows a lookup run made (its `run`)." }
+        - { name: rows, in: query, schema: { type: string, pattern: "^[0-9]+(,[0-9]+)*$" }, description: "Only these row ids, comma separated, at most 200." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkResultsPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    delete:
+      tags: [edit]
+      summary: Clear artwork lookup results
+      description: "Deletes rows by id, or every row in one state, among those the caller can write. A cleared file can be looked up by the next run without `again`. Give exactly one of `ids` and `state`."
+      parameters:
+        - { name: ids, in: query, schema: { type: string }, description: "Comma list of row ids." }
+        - { name: state, in: query, schema: { type: string, enum: [review, applied, nothing, skipped] } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed]
+                properties: { removed: { type: integer } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /artwork/results/count:
+    get:
+      tags: [edit]
+      summary: How many artwork lookup results wait for a decision
+      description: "Rows in `review` in libraries the caller can write: groups, not files. For the sidebar's count; one indexed query. Re-read it on load, after a run and after a decision; do not poll."
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [review]
+                properties: { review: { type: integer } }
+  /artwork/results/apply:
+    post:
+      tags: [edit]
+      summary: Apply chosen artwork lookup candidates (a small background run)
+      description: |
+        Applies, for each chosen row, the candidate at that index in the row's
+        `candidates` to every file of the row, with the one-file apply's gates,
+        write sequence and record guard, the picture downloaded once per row.
+        **An explicit choice may replace a picture** (a row already applied
+        can take another candidate); present album, genre and date values are
+        replaced only for the fields `replace` names. Runs in the same slot
+        as `POST /artwork/lookups` and reports through the same `GET`
+        (`mode: apply`); the same stops apply. Applied rows become `applied`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArtworkResultsApply" }
+      responses:
+        "202":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArtworkRun" }
+        "400": { description: "No choices, a candidate index the row does not have, a row chosen twice, or `replace` names a field not filled.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "A chosen row does not exist, has expired, or is in a library the caller cannot write.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "Lookups are turned off; a library is being scanned or converted; or another artwork run is in progress.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "More than 500 choices, or `fill` names a field the admin does not allow.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/results/search:
+    post:
+      tags: [media]
+      summary: Search one artwork lookup result again with typed text
+      description: |
+        Custom search for one result row: the caller's own artist and album
+        or song title in place of the files' tags, asked of one catalog,
+        synchronously. Releases the row does not already hold are **appended**
+        to its `candidates` (existing indexes do not move; at most 40), and a
+        row in `nothing` or `skipped` that gains one returns to `review`.
+        Nothing is applied and no file is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [row, artist]
+              properties:
+                row: { type: integer, format: int64 }
+                source: { type: string, enum: [itunes, musicbrainz], default: itunes }
+                artist: { type: string, maxLength: 200 }
+                album: { type: string, maxLength: 200, description: "Give exactly one of album and title." }
+                title: { type: string, maxLength: 200, description: "A song title; iTunes only." }
+      responses:
+        "200":
+          description: "The row as it is now."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [row, added]
+                properties:
+                  row: { $ref: "#/components/schemas/ArtworkResult" }
+                  added: { type: integer, description: "How many candidates were appended." }
+                  errors: { type: array, items: { type: string } }
+        "400": { description: "Bad body: unknown source, no artist, not exactly one of album and title, a song search on MusicBrainz, or text over 200 characters.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such result among the libraries the caller can write.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "Online artwork lookup is turned off by the server's admin.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "The catalog is refusing requests (rate limit); nothing was changed.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "The catalog could not be asked.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/results/skip:
+    post:
+      tags: [edit]
+      summary: Skip artwork lookup results
+      description: "Marks rows waiting for review as `skipped`. Rows in another state, expired, or in a library the caller cannot write are left alone; the answer counts those skipped."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties: { ids: { type: array, items: { type: integer } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skipped]
+                properties: { skipped: { type: integer } }
+        "400": { $ref: "#/components/responses/BadRequest" }
   /files/{id}/thumbnail/preview:
     get:
       tags: [edit]
@@ -5219,7 +5654,7 @@ components:
       required: [id, kind, title, state, started_at, cancellable]
       properties:
         id: { type: string, description: "\"<kind>:<scope>\" — e.g. \"encode:global\", \"scan:<library id>\", \"cut:<file id>\". Stable for the job's lifetime; mint no id yourself, read it from here." }
-        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall] }
+        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork] }
         title: { type: string, description: "Short, kind-level (\"Library scan\", \"Photo conversion\"), except encode which folds in the profile name (\"Batch encode: Archive\")." }
         state: { type: string, enum: [running, cancelled], description: "GET /jobs only ever lists running jobs, so \"running\" is the only state seen there; \"cancelled\" appears only in DELETE's response, for the two kinds whose registry forgets a cancelled job immediately." }
         library: { type: string, description: "Set for a job scoped to exactly one library (scan, and cut/transcribe once resolved to their file's library)." }
@@ -5247,7 +5682,7 @@ components:
       properties:
         id: { type: integer, format: int64, description: "History row id. Not a live job id." }
         job_id: { type: string, description: "The \"<kind>:<scope>\" id it ran under. Not unique across history — the same library is scanned many times." }
-        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall] }
+        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork] }
         title: { type: string }
         state:
           type: string
@@ -5323,7 +5758,7 @@ components:
 
     Setup:
       type: object
-      required: [components, downloads_enabled]
+      required: [components, downloads_enabled, artwork_lookup]
       properties:
         components:
           type: array
@@ -5350,6 +5785,392 @@ components:
         plugin_dir:
           type: string
           description: "Directory assets live in, so one can be placed by hand. Absent when the server has no data dir."
+        artwork_lookup: { $ref: "#/components/schemas/ArtworkLookupState" }
+
+    Integrations:
+      type: object
+      required: [artwork_lookup]
+      properties:
+        artwork_lookup: { $ref: "#/components/schemas/ArtworkLookupState" }
+
+    ArtworkLookupState:
+      type: object
+      description: "Online artwork lookup's state, the same object on GET /setup and GET /integrations."
+      required: [enabled, fill, fields, keep_days, hosts, sent]
+      properties:
+        enabled:
+          type: boolean
+          description: "Whether a global admin has turned lookups on. Off unless turned on via PATCH /setup."
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: >
+            What lookups may fill besides the picture, in this order: the album
+            name, genre and date (as a year), each only when missing or a
+            placeholder, and `ids`, the release's catalog ids written into their
+            own tags. Always an array; empty means the picture only.
+        fields:
+          type: array
+          items: { type: string }
+          description: "Every field an admin could allow (album, genre, date, ids)."
+        keep_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+          description: "Days a lookup result waits for a decision before it expires. Default 7."
+        hosts:
+          type: array
+          items: { type: string }
+          description: "The only hosts a lookup may contact (a leading `*.` is any subdomain)."
+          example: ["itunes.apple.com", "*.mzstatic.com", "musicbrainz.org", "coverartarchive.org", "archive.org", "*.archive.org"]
+        sent:
+          type: array
+          items: { type: string }
+          description: "Everything a lookup sends: the artist, album and title text of what is looked up, or a release's catalog id."
+          example: ["artist", "album", "title", "catalog_id"]
+
+
+    ArtworkCandidates:
+      type: object
+      required: [file, fill, candidates]
+      properties:
+        file: { $ref: "#/components/schemas/ArtworkFileValues" }
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "What this server lets lookups fill (the admin's ceiling): the fields a dialog offers, ticked by default."
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/ArtworkCandidate" }
+          description: "Best first, at most 8. Empty when nothing was found."
+        result:
+          type: object
+          description: "Present when the answer is the file's results row (no catalog asked now), or a fresh lookup that replaced it."
+          required: [id, state, applied, looked_up_at, expires_at]
+          properties:
+            id: { type: integer }
+            state: { type: string, enum: [review, applied, nothing, skipped] }
+            applied: { type: integer, description: "Index of the candidate applied, -1 when none." }
+            looked_up_at: { type: integer, description: "Unix seconds." }
+            expires_at: { type: integer, description: "Unix seconds." }
+        skipped:
+          type: boolean
+          description: "Nothing was sent: the file has no artist (or, with a placeholder album, no title) and no stored id."
+        errors:
+          type: array
+          items: { type: string }
+          description: "A catalog that failed (other than by rate limit); the others were still asked."
+
+    ArtworkFileValues:
+      type: object
+      description: "What the file holds now, for the fields a lookup fills."
+      required: [album, genre, date, has_cover]
+      properties:
+        album: { type: string }
+        genre: { type: string }
+        date: { type: string }
+        has_cover: { type: boolean }
+        musicbrainz_releasegroup_id: { type: string }
+        itunes_collection_id: { type: string }
+
+    ArtworkCandidate:
+      type: object
+      required: [ref, source, artist, album, score, tier, thumb_url, image_url, id, kind, write_album, changes]
+      properties:
+        ref:
+          type: string
+          description: >
+            Opaque; pass it to `POST /files/{id}/artwork/apply`. It is bound to this
+            file and holds exactly what this candidate would write, signed by the
+            server, so apply writes what was shown without asking the catalog
+            again. Valid for 24 hours or until the server restarts; after that
+            apply answers 422 and the client looks the file up again.
+        source: { type: string, enum: [itunes, musicbrainz] }
+        artist: { type: string }
+        album: { type: string, description: "The catalog's own name for the release." }
+        title: { type: string, description: "A song search's matching track." }
+        score:
+          type: number
+          description: "1.0 exact (also a stored id); 0.95 exact once edition notes are dropped, or artist + title on the artist's own release; 0.85 an exact title only on a compilation; lower is only similar."
+        tier:
+          type: string
+          enum: [exact, compilation, best, ""]
+          description: "The strictest auto-apply tier that would take this candidate without asking; empty below the Best match floor (0.5)."
+        thumb_url: { type: string, description: "A small cover on the catalog's image host, for the browser to load (about 200 px)." }
+        image_url: { type: string, description: "The cover apply embeds (600 px from iTunes, 500 px from the Cover Art Archive)." }
+        id: { type: string, description: "This release's id in its own catalog: an iTunes collection id (digits) or a MusicBrainz release-group id (UUID)." }
+        by_id: { type: boolean, description: "Found from the file's stored id rather than a text search." }
+        kind: { type: string, enum: [album, ep, single, compilation] }
+        write_album: { type: string, description: "The album name as it would be written (\" - Single\", bracketed and dash notes dropped)." }
+        genre: { type: string, description: "iTunes only." }
+        year: { type: string }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/ArtworkChange" }
+
+    ArtworkChange:
+      type: object
+      description: "One field applying the candidate would write, within the admin's fill fields. A field whose value is already the candidate's, or that the candidate has no value for, is left out."
+      required: [field, current, value, fills]
+      properties:
+        field:
+          type: string
+          enum: [album, genre, date, musicbrainz_releasegroup_id, itunes_collection_id]
+        current: { type: string }
+        value: { type: string }
+        fills:
+          type: boolean
+          description: "True when filling the field is enough (the current value is missing or a placeholder). False: written only when apply's `replace` names the field. Always true for an id, which follows the picture."
+
+    ArtworkApply:
+      type: object
+      required: [ref]
+      properties:
+        ref: { type: string, description: "A candidate's `ref`." }
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "Narrows what is filled. Absent: everything the admin allows. `[]`: the picture only."
+        replace:
+          type: array
+          items: { type: string, enum: [album, genre, date] }
+          description: "Fields whose present value the user chose to overwrite. Each must also be filled."
+
+    ArtworkWrote:
+      type: object
+      required: [fields, picture, ids]
+      properties:
+        fields: { type: array, items: { type: string } }
+        picture: { type: boolean }
+        ids: { type: array, items: { type: string } }
+
+    ArtworkApplyResult:
+      type: object
+      required: [file, wrote, kept]
+      properties:
+        file: { $ref: "#/components/schemas/MediaFile" }
+        wrote: { $ref: "#/components/schemas/ArtworkWrote" }
+        kept:
+          type: array
+          items: { type: string }
+          description: "Fields the candidate had another value for, kept because the file has one and `replace` did not name them."
+
+    ArtworkApplyFailure:
+      type: object
+      description: "A refusal before anything is written carries only `error`; a failure once writing began also carries `wrote`."
+      required: [error]
+      properties:
+        error: { type: string }
+        wrote: { $ref: "#/components/schemas/ArtworkWrote" }
+        guard:
+          type: object
+          description: "Present when the record guard stopped the apply."
+          required: [step, diff]
+          properties:
+            step: { type: string, enum: [fields, picture, ids] }
+            diff:
+              type: array
+              items:
+                type: object
+                required: [field, before, after]
+                properties:
+                  field: { type: string }
+                  before: { type: string }
+                  after: { type: string }
+                  expected: { type: string, description: "Set for a field the write meant to change: what it should now hold." }
+
+    ArtworkLookupStart:
+      type: object
+      required: [selector]
+      properties:
+        selector: { $ref: "#/components/schemas/Selector" }
+        accept:
+          type: string
+          enum: [exact, compilation, best, ask]
+          default: exact
+          description: "The auto-apply tier: exact (0.95+), compilation (0.85+), best (the best candidate at 0.5 or more), ask (apply nothing; only fill the results)."
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "Narrows what is filled. Absent: everything the admin allows. `[]`: the picture only."
+        again: { type: boolean, default: false, description: "Also look up files that already have a results row, replacing it." }
+
+    ArtworkRunResult:
+      type: object
+      description: "A run's tally, live while it runs and the job history summary once it stops. Groups are lookup groups (an album, or a single); for an apply run, rows."
+      required: [run, mode]
+      properties:
+        run: { type: string, description: "The run's id, for `GET /artwork/results?run=`." }
+        mode: { type: string, enum: [lookup, apply] }
+        accept: { type: string, enum: [exact, compilation, best, ask] }
+        selected: { type: integer, description: "Files in the selection." }
+        not_audio: { type: integer }
+        has_artwork: { type: integer }
+        other_libraries: { type: integer, description: "Files in libraries the caller cannot write: counted, not failed." }
+        already_looked_up: { type: integer, description: "Files left out because they have a results row." }
+        files: { type: integer, description: "Files the run took on." }
+        groups: { type: integer }
+        applied: { type: integer, description: "Groups a candidate was applied to." }
+        review: { type: integer, description: "Groups left to review: found below the tier, tier ask, or every file refused." }
+        nothing: { type: integer, description: "Groups the catalogs had nothing for." }
+        failed: { type: integer, description: "Groups whose lookup failed (no row is written; the next run asks again)." }
+        looked_up: { type: integer, description: "Files looked up so far." }
+        applied_files: { type: integer }
+        refused: { type: integer, description: "Files a gate or a write refused (offline, read-only, two pictures, a refused picture, ...)." }
+        not_reached: { type: integer, description: "Files the run never reached because it stopped." }
+        stopped: { type: string, enum: [rate_limit, turned_off], description: "Set when the run stopped early without failing." }
+        rate_limited: { type: string, description: "With stopped rate_limit: the host that kept refusing." }
+        message: { type: string, description: "The stop as a sentence, e.g. \"Stopped: iTunes is refusing requests (rate limit). 340 of 2000 looked up; run again later on the rest.\"" }
+        guard:
+          type: object
+          description: "A record guard trip, which failed the run."
+          required: [file, step, diff]
+          properties:
+            file: { type: string, description: "The file id." }
+            step: { type: string, enum: [fields, picture, ids] }
+            diff:
+              type: array
+              items:
+                type: object
+                required: [field, before, after]
+                properties:
+                  field: { type: string }
+                  before: { type: string }
+                  after: { type: string }
+                  expected: { type: string }
+
+    ArtworkLookupSummary:
+      allOf:
+        - { $ref: "#/components/schemas/ArtworkRunResult" }
+        - type: object
+          required: [singles, estimate_seconds]
+          properties:
+            singles: { type: integer, description: "Groups looked up as singles (artist + title)." }
+            estimate_seconds: { type: integer, description: "About how long the run would take at the catalogs' pace." }
+            looked_up_rows:
+              type: array
+              description: "The result rows holding the `already_looked_up` files. Absent when there are none."
+              items:
+                type: object
+                required: [row, state, files]
+                properties:
+                  row: { type: integer, description: "Result row id." }
+                  state: { type: string, enum: [review, applied, nothing, skipped] }
+                  files: { type: integer, description: "How many of the selection the row holds." }
+
+    ArtworkRun:
+      type: object
+      required: [state, run, mode, done, total, started_at, estimate_seconds]
+      properties:
+        state: { type: string, enum: [running, idle] }
+        run: { type: string }
+        mode: { type: string, enum: [lookup, apply] }
+        done: { type: integer, description: "Groups (rows, for an apply run) finished." }
+        total: { type: integer }
+        started_at: { type: integer }
+        finished_at: { type: integer }
+        estimate_seconds: { type: integer, description: "How long the rest should take: the run's own pace once it has one, else about 3 s a group. 0 once finished." }
+        current_file: { type: string, description: "The file id being worked on." }
+        libraries: { type: array, items: { type: string } }
+        result: { $ref: "#/components/schemas/ArtworkRunResult" }
+        error: { type: string, description: "What failed the run (a guard trip)." }
+
+    ArtworkResult:
+      type: object
+      required: [id, library, state, tier, artist, single, candidates, applied, looked_up_at, expires_at, files]
+      properties:
+        id: { type: integer }
+        fill:
+          type: [array, "null"]
+          items: { type: string, enum: [album, genre, date, ids] }
+          description: "What the lookup was asked to fill, which narrows an apply of this row; null when not recorded. `[]` is the picture only."
+        library: { type: string }
+        state: { type: string, enum: [review, applied, nothing, skipped] }
+        tier: { type: string, description: "The tier the lookup ran at; empty for a one-file Search again." }
+        artist: { type: string, description: "What was looked up." }
+        album: { type: string, description: "An album group's album." }
+        title: { type: string, description: "A single's title." }
+        single: { type: boolean }
+        candidates:
+          type: array
+          description: "Best first. Choose one by its index (`POST /artwork/results/apply`). Same fields as a one-file candidate, without ref and changes."
+          items:
+            type: object
+            properties:
+              source: { type: string, enum: [itunes, musicbrainz] }
+              artist: { type: string }
+              album: { type: string }
+              title: { type: string }
+              score: { type: number }
+              tier: { type: string, enum: [exact, compilation, best, ""] }
+              thumb_url: { type: string }
+              image_url: { type: string }
+              id: { type: string }
+              by_id: { type: boolean }
+              kind: { type: string, enum: [album, ep, single, compilation] }
+              write_album: { type: string }
+              genre: { type: string }
+              year: { type: string }
+        applied: { type: integer, description: "Index of the candidate applied, -1 when none." }
+        error: { type: string, description: "Why the catalogs could not answer, on a `nothing` row. Such a row does not count as looked up: the next run asks again." }
+        run: { type: string }
+        looked_up_at: { type: integer }
+        expires_at: { type: integer }
+        files:
+          type: array
+          description: "What each file has now."
+          items:
+            type: object
+            required: [id, title, artist, album, genre, date, has_cover]
+            properties:
+              id: { type: string }
+              title: { type: string }
+              artist: { type: string }
+              album: { type: string }
+              genre: { type: string }
+              date: { type: string }
+              track: { type: integer }
+              has_cover: { type: boolean }
+              musicbrainz_releasegroup_id: { type: string, description: "The id the file carries now; absent when none." }
+              itunes_collection_id: { type: string, description: "The id the file carries now; absent when none." }
+
+    ArtworkResultsPage:
+      type: object
+      required: [rows, total, limit, offset]
+      properties:
+        rows: { type: array, items: { $ref: "#/components/schemas/ArtworkResult" } }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+
+    ArtworkResultsApply:
+      type: object
+      required: [choices]
+      properties:
+        # A row with a recorded `fill` is narrowed to it; a field named in
+        # `replace` is written regardless.
+        choices:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [row, candidate]
+            properties:
+              row: { type: integer, description: "A result's id." }
+              candidate: { type: integer, description: "An index into that result's candidates." }
+        fill:
+          type: array
+          items: { type: string, enum: [album, genre, date, ids] }
+        replace:
+          type: array
+          items: { type: string, enum: [album, genre, date] }
+
+    ArtworkRateLimited:
+      type: object
+      required: [error, rate_limited]
+      properties:
+        error: { type: string }
+        rate_limited: { type: string, description: "The host that kept refusing." }
 
     Settings:
       type: object
@@ -5655,7 +6476,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "video.encode_quality_check"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"
@@ -5915,6 +6736,28 @@ components:
             sample_rate: { type: integer }
             channels: { type: integer }
             track: { type: integer }
+            has_cover: { type: boolean, description: "Present (true) only when the file carries embedded artwork." }
+            musicbrainz_releasegroup_id:
+              type: string
+              pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              description: |
+                MusicBrainz release-group id read from the file's own tag (Picard's: ID3
+                `TXXX:MusicBrainz Release Group Id`, MP4 `----:com.apple.iTunes:MusicBrainz
+                Release Group Id`, Vorbis `MUSICBRAINZ_RELEASEGROUPID`). mp3, m4a/m4b and
+                flac. Present only when the file holds a valid one (a UUID, recorded in lower
+                case); a rescan drops it when the tag is gone. Raw record only: not in
+                `MediaFile` and not a search filter. Used by online artwork lookup to look a
+                release up by id.
+              example: "0f3c9a1e-1b2c-4d5e-8f90-123456789abc"
+            itunes_collection_id:
+              type: string
+              pattern: "^[0-9]{1,15}$"
+              description: |
+                iTunes collection (album) id read from the file's `TIDECOMB_ITUNES_COLLECTION_ID`
+                tag (ID3 TXXX, MP4 freeform `----:com.apple.iTunes:`, or Vorbis comment, same
+                name in each). Same rules as `musicbrainz_releasegroup_id`. A string of digits,
+                not a number.
+              example: "1440650428"
 
     SearchResponse:
       type: object
@@ -6093,10 +6936,10 @@ components:
           description: "How often log_max_age and log_max_entries are applied to this library's recorded diagnostics; empty means the default, \"weekly\". Retention also runs at the end of every scan, so this bounds a library that is never scanned."
         log_max_age:
           type: integer
-          description: "Days of scan diagnostics to keep; 0 means the default (90). Maximum 3650."
+          description: "Days of scan diagnostics to keep; 0 means the default (90). Maximum 3650. Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared."
         log_max_entries:
           type: integer
-          description: "Maximum diagnostics rows kept for this library, newest first; 0 means the default (1000). Maximum 100000."
+          description: "Maximum diagnostics rows kept for this library, newest first; 0 means the default (1000). Maximum 100000. Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared."
         thumb_time:
           type: number
           description: "Seconds into a video its thumbnail is grabbed from by default, skipping past fade-ins/title cards; 0 means the built-in default (5). Maximum 3600."
@@ -6136,8 +6979,8 @@ components:
         backfill_date: { type: string, enum: [always, never, ""], description: "Overrides the server-wide backfill_date_from_mtime default for this library; empty follows it. Applies per file kind, not by this library's type — an audio-kind file stays unbackfilled by an empty/global-default value even in a mixed library, unless this is explicitly \"always\"." }
         scan_schedule: { type: string, enum: [off, daily, weekly], description: "Unattended scan frequency; empty means \"weekly\"." }
         log_schedule: { type: string, enum: [off, daily, weekly, monthly], description: "Diagnostics retention frequency; empty means \"weekly\"." }
-        log_max_age: { type: integer, description: "Days of diagnostics to keep; 0 means the default (90)." }
-        log_max_entries: { type: integer, description: "Maximum diagnostics rows to keep; 0 means the default (1000)." }
+        log_max_age: { type: integer, description: "Days of diagnostics to keep; 0 means the default (90). Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared." }
+        log_max_entries: { type: integer, description: "Maximum diagnostics rows to keep; 0 means the default (1000). Findings about a file's condition (media_incomplete, trailing_data, edit_list_replays, backfill_failed) are exempt and do not count toward it: they stay until the file is found clean, leaves the index, or the history is cleared." }
         thumb_time: { type: number, description: "Default video-thumbnail seek offset, seconds; 0 means the built-in default (5)." }
         embed_default_thumbnail: { type: boolean, description: "Opt into writing a default thumbnail into videos that have no embedded cover at all, at scan time. Off by default." }
         hover_preview: { type: boolean, description: "Turn the grid hover-preview slideshow on or off. Defaults true; forced off server-side for a library that cannot hold video (photo, audio)." }
@@ -6431,6 +7274,44 @@ components:
           additionalProperties: { type: integer }
           description: "Total events by level over the whole history, not just this page (e.g. {\"error\": 16})."
         has_more: { type: boolean, description: "Another page exists; pass the last event's id as ?before=." }
+
+    DamagedFiles:
+      type: object
+      required: [files, truncated, items, not_recorded]
+      properties:
+        files: { type: integer, description: "Damaged files in total, uncapped." }
+        truncated: { type: boolean, description: "items holds fewer than files (the cap is 500)." }
+        items:
+          type: array
+          items:
+            type: object
+            required: [library, library_name, offline, file_id, path, findings]
+            properties:
+              library: { type: string }
+              library_name: { type: string }
+              offline: { type: boolean, description: "The library's base path is missing." }
+              file_id: { type: string, description: "Opaque 24-hex file id." }
+              path: { type: string, description: "Library-relative, from the newest finding." }
+              findings:
+                type: array
+                description: "One per kind, the newest of each."
+                items:
+                  type: object
+                  required: [event, level, ts]
+                  properties:
+                    event: { type: string, enum: [media_incomplete, trailing_data, edit_list_replays] }
+                    level: { type: string, enum: [warn, error] }
+                    ts: { type: integer, format: int64, description: "Unix seconds the finding was recorded." }
+                    detail: { type: string, description: "What is wrong and the remedy, for a reader." }
+        not_recorded:
+          type: array
+          description: "Administered libraries with diagnostics off, which record no findings."
+          items:
+            type: object
+            required: [library, library_name]
+            properties:
+              library: { type: string }
+              library_name: { type: string }
 
     LibraryEvent:
       type: object

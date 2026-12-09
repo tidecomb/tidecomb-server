@@ -376,6 +376,16 @@ func (m *maintenance) globalJobs() []job {
 			run:   m.runHistoryPrune,
 		},
 		{
+			// Artwork lookup results (artworkresults.go): expired rows,
+			// rows past the 20,000-file cap and rows whose files are gone.
+			// Local housekeeping only: it sends nothing to any catalog, so
+			// "nothing runs on its own" (TC-0228) is not touched by it.
+			scope: db.GlobalScope,
+			name:  db.JobArtworkPrune,
+			freq:  artworkPruneFreq,
+			run:   m.runArtworkPrune,
+		},
+		{
 			// The same log_prune job the libraries run, at the server-wide
 			// scope — server-wide events (a scheduler failure has no library)
 			// are stored with the empty library id, exactly as job_runs stores

@@ -265,11 +265,11 @@ func TestCommands(t *testing.T) {
 	i := func(v int) *int { return &v }
 
 	// No edits -> no commands (Write is a no-op).
-	if got := (Fields{}).commands(); got != nil {
+	if got := (Fields{}).commands("x.m4a"); got != nil {
 		t.Fatalf("empty Fields: want nil commands, got %v", got)
 	}
 
-	got := Fields{Genre: s("AA"), Title: s(""), Rating: i(3)}.commands()
+	got := Fields{Genre: s("AA"), Title: s(""), Rating: i(3)}.commands("x.m4a")
 	want := []string{
 		`set "title" ""`,    // empty clears the tag
 		`set "genre" "AA"`,  // set
@@ -285,12 +285,12 @@ func TestCommands(t *testing.T) {
 	}
 
 	// Rating 0 clears rather than writing a value.
-	if a := (Fields{Rating: i(0)}).commands(); len(a) != 1 || a[0] != `set "rating" ""` {
+	if a := (Fields{Rating: i(0)}).commands("x.m4a"); len(a) != 1 || a[0] != `set "rating" ""` {
 		t.Fatalf("rating 0: want clear, got %v", a)
 	}
 
 	// date and track number use kid3-cli's frame names.
-	dt := Fields{Date: s("2021"), Track: s("3")}.commands()
+	dt := Fields{Date: s("2021"), Track: s("3")}.commands("x.m4a")
 	if len(dt) != 2 || dt[0] != `set "date" "2021"` || dt[1] != `set "track number" "3"` {
 		t.Fatalf("date/track commands: got %v", dt)
 	}
@@ -518,16 +518,16 @@ func TestFitsInPlace(t *testing.T) {
 // sends a whole-file rewrite down the unprotected path.
 func TestGrowthBound(t *testing.T) {
 	s := func(v string) *string { return &v }
-	if got := growthBound(Fields{}); got != growthMargin {
+	if got := growthBound("x.m4a", Fields{}); got != growthMargin {
 		t.Errorf("empty edit bound = %d, want the bare margin %d", got, growthMargin)
 	}
 	title := "a title of some length"
-	got := growthBound(Fields{Title: s(title)})
+	got := growthBound("x.m4a", Fields{Title: s(title)})
 	if min := int64(len(title)); got <= min {
 		t.Errorf("bound %d does not exceed the payload it must cover (%d)", got, min)
 	}
 	// Every additional field can only widen the bound.
-	two := growthBound(Fields{Title: s(title), Artist: s("someone")})
+	two := growthBound("x.m4a", Fields{Title: s(title), Artist: s("someone")})
 	if two <= got {
 		t.Errorf("bound for two fields (%d) must exceed one field (%d)", two, got)
 	}

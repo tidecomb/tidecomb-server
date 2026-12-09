@@ -2401,7 +2401,7 @@ table.files td.row-actions { overflow: visible; text-overflow: clip; }
 }
 /* Fixed layout gives all seven columns equal width, which is what squeezed
    the actions cell. Size to content instead, as the users table does. */
-.admin table.libraries { table-layout: auto; }
+.admin table.libraries { table-layout: auto; margin-bottom: 12px; } /* Add library sits right under it */
 /* A settings section under the library table. The rule sets it apart from
    the table's own actions without needing a heading weight of its own. */
 /* The server log tail: monospace, scrollable, and bounded so it cannot push
@@ -2812,7 +2812,7 @@ table.files td.row-actions { overflow: visible; text-overflow: clip; }
 }
 
 /* ---- duplicate finder (Tools) ---- */
-.duplicates { padding: 4px 0; }
+.duplicates { padding: 12px 22px; } /* also Album art; sides match .admin and .settings */
 .dup-title { margin: 6px 0 2px; font-size: 18px; }
 .dup-subtitle { color: var(--text-dim); font-size: 13px; margin-bottom: 10px; }
 .dup-kind { margin-bottom: 12px; }
@@ -3271,3 +3271,134 @@ table.files td.lib-open { text-align: center; padding-left: 16px; padding-right:
   margin-right: 0.35em;
   flex: none;
 }
+
+/* Settings > Setup: Online integrations (TC-0228). */
+.setup-sub { margin-top: 12px; }
+.setup-sub-label { font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
+.setup-days { font-size: 12.5px; }
+.setup-days input { width: 4.5em; margin: 0 4px; }
+.setup-hosts { margin: 4px 0 0; padding-left: 20px; font-size: 12.5px; }
+
+/* The one-file "Artwork Lookup…" dialog (TC-0228). */
+.modal.artwork-lookup { width: min(760px, 92vw); }
+.artwork-lookup .modal-body { overflow-y: auto; }
+.artwork-fill { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.artwork-fill .ack { margin-top: 2px; }
+.artwork-answer-head { display: flex; align-items: center; gap: 12px; }
+.artwork-answer-head .muted { flex: 1; min-width: 0; }
+.artwork-answer-head button { flex-shrink: 0; }
+.artwork-cands { display: flex; flex-direction: column; gap: 10px; }
+.artwork-cand {
+  display: flex;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.artwork-cand.applied { border-color: var(--accent); }
+.artwork-cover {
+  flex: 0 0 auto;
+  width: 120px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: 4px;
+}
+.artwork-cover img { width: 100%; height: 100%; object-fit: cover; }
+.artwork-cover .noimg { font-size: 11px; color: var(--text-dim); }
+.artwork-cand-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.artwork-cand-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artwork-changes { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
+.artwork-changes li.unwritten { color: var(--text-dim); text-decoration: line-through; }
+.artwork-replace { margin-left: 10px; font-size: 12px; white-space: nowrap; }
+.artwork-use { align-self: flex-start; margin-top: 6px; }
+@media (max-width: 520px) {
+  .artwork-cover { width: 72px; height: 72px; }
+  .artwork-answer-head { flex-wrap: wrap; }
+}
+
+/* ---- Tools › Album art (TC-0228 stage 7): the duplicate finder's cards,
+   one wide row per lookup, candidates as a horizontal strip ---- */
+.album-art-bar { flex-wrap: wrap; margin-bottom: 12px; }
+.album-art-bar .seg-toggle .count { margin-left: 4px; }
+.album-art-bar-end { margin-left: auto; display: flex; gap: 8px; }
+.album-art-off { max-width: 720px; }
+.album-art-off code { font-size: 12px; }
+.art-row.chosen { border-color: var(--accent); }
+.art-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.art-row-title {
+  color: var(--text);
+  font-weight: 600;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-row-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.art-row-body { display: flex; gap: 16px; padding: 8px 12px; align-items: flex-start; }
+.art-current { display: flex; gap: 10px; flex: 0 0 300px; min-width: 0; }
+.art-thumb { width: 72px; height: 72px; }
+.art-current-main { min-width: 0; flex: 1; font-size: 13px; }
+.art-current-main .artwork-changes { padding-left: 16px; }
+.art-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+.art-nothing { align-self: center; }
+.art-tracks { border-top: 1px solid var(--border); padding: 8px 12px; font-size: 13px; }
+.art-tracks > ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.art-tracks > ul > li + li { margin-top: 8px; }
+.art-cand {
+  flex: 0 0 auto;
+  width: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
+  background: none;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  text-align: center;
+}
+.art-cand:hover { background: var(--bg-hover); }
+.art-cand.applied { border-color: var(--border); }
+.art-cand.chosen { border-color: var(--accent); }
+.art-cand-cover {
+  width: 100px;
+  height: 100px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.art-cand-cover img { width: 100%; height: 100%; object-fit: cover; }
+.art-cand-cover .noimg { font-size: 11px; color: var(--text-dim); }
+.art-none .art-cand-cover { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px; font-size: 12px; color: var(--text-dim); }
+.art-search { border-top: 1px solid var(--border); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.artwork-lookup .art-search { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; }
+.art-search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.art-search-row input:not([type]) { flex: 1 1 180px; min-width: 0; }
+.art-cand-caption { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-art-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px 0; }
+@media (max-width: 720px) {
+  .art-row-body { flex-direction: column; }
+  .art-current { flex-basis: auto; width: 100%; }
+  .art-strip { width: 100%; }
+  .album-art-bar-end { margin-left: 0; }
+}
+.album-art-replace { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: -4px 0 12px; font-size: 13px; }
+.album-art-replace .ack { margin: 0; }

@@ -56,6 +56,10 @@ import { MoveModal } from "./movefiles";
 import { UploadModal } from "./uploadfiles";
 import { ConvertModal } from "./convertfiles";
 import { TranscribeBatchModal } from "./transcribebatch";
+import { parseAlbumArtRoute, routeLookup } from "./artworklookup";
+import { ArtworkLookupDialog, useArtworkFeature, useArtworkLookup, useArtworkRefresh } from "./artworklookupdialog";
+import { ArtworkLookupManyDialog } from "./artworklookupmany";
+import { AlbumArtPage } from "./artworkresults";
 import { EncodeApplyModal } from "./encodeapply";
 import { DuplicatesView } from "./duplicates";
 import { ChapterEditor } from "./chapters";
@@ -167,6 +171,7 @@ export default function App() {
     () => paramsFromHash(window.location.hash).q ?? ""
   );
   const [files, setFiles] = useState<MediaFile[]>([]);
+  useArtworkRefresh(files, (fresh) => setFiles((prev) => prev.map((f) => fresh.get(f.id) ?? f)));
   const [total, setTotal] = useState(0);
   // Per-kind counts over the whole match, asked for only where they are
   // needed (a mixed library): they say which play-menu entries the
@@ -477,6 +482,18 @@ export default function App() {
     useState<{ selector: Selector; format: PhotoFormat } | null>(null);
   const [transcribeSel, setTranscribeSel] = useState<Selector | null>(null);
   const [encodeApplySel, setEncodeApplySel] = useState<Selector | null>(null);
+  // "Artwork Lookup…" (TC-0228): one audio file opens the one-file dialog,
+  // more the bulk run (routeLookup). Snapshotted like the others.
+  const [artOne, setArtOne] = useState<MediaFile | null>(null);
+  const [artManySel, setArtManySel] = useState<Selector | null>(null);
+  // Whether the caller can write any library: the Album art entry and the
+  // lookup actions need write access (Revision §1).
+  const canWriteAny =
+    !!session && (session.admin || Object.values(session.roles ?? {}).includes("admin"));
+  // On: the selection bar offers the entry. The feature (on or off): the
+  // Album art page explains it while off.
+  const artworkLookup = useArtworkLookup(canWriteAny);
+  const artworkFeature = useArtworkFeature(canWriteAny);
   useEffect(() => setSelection({ mode: "ids", ids: new Set() }), [params]);
 
   const fileIds = files.map((f) => f.id);
@@ -570,6 +587,17 @@ export default function App() {
     setTranscribeSel(selection.mode === "all" ? { query: params } : { ids: [...selection.ids] });
   const openEncodeApply = () =>
     setEncodeApplySel(selection.mode === "all" ? { query: params } : { ids: [...selection.ids] });
+  const openArtworkLookup = () => {
+    const r = routeLookup(
+      selection.mode === "all"
+        ? { mode: "all", count: selection.count }
+        : { mode: "ids", ids: [...selection.ids] },
+      files
+    );
+    if (r.kind === "one") setArtOne(r.file);
+    else if (r.kind === "many")
+      setArtManySel(selection.mode === "all" ? { query: params } : { ids: [...selection.ids] });
+  };
 
   // The kinds actually present in the selection — never the library type,
   // which is "mixed" for a library holding several. A single-kind library
@@ -645,6 +673,18 @@ export default function App() {
   // matching" limitation as transcribeCandidate: the server still decides
   // per file (container, embedded cover art) either way.
   const encodeApplyCandidate = (): boolean => selectionKinds().includes("video");
+
+  // Whether "Artwork Lookup…" is worth offering: lookups on, and audio in
+  // the selection (one file of another kind offers nothing). The server
+  // still decides per file: art-less audio in libraries the caller writes.
+  const artworkCandidate = (): boolean =>
+    !!artworkLookup &&
+    routeLookup(
+      selection.mode === "all"
+        ? { mode: "all", count: selection.count }
+        : { mode: "ids", ids: [...selection.ids] },
+      files
+    ).kind !== "none";
 
   // browseHash is the current results view as a URL — used by every
   // "back to results" link so returning from a detail page restores the
@@ -819,7 +859,9 @@ export default function App() {
   // One parse for all four file routes — plain or collection-scoped,
   // file or chapter editor — each of which may carry a play session.
   const fileRoute = parseFileRoute(route);
-  const settingsMatch = route.match(/^#\/settings(?:\/([a-z]+))?$/);
+  // An optional ?section= names a block to scroll to (Album art's link to
+  // Setup's Online integrations).
+  const settingsMatch = route.match(/^#\/settings(?:\/([a-z]+))?(?:\?section=[a-z-]+)?$/);
   const libraryMatch = route.match(/^#\/libraries\/([a-z0-9][a-z0-9_-]*)$/);
   // The collection Settings drill-in — distinct from COLLECTION_ROUTE_RE
   // (#/collections/{id}), which browses the collection's items.
@@ -836,6 +878,7 @@ export default function App() {
   const jobSettingsMatch = route.match(/^#\/settings\/jobs\/([^/]+)$/);
   const collectionMatch = route.match(COLLECTION_ROUTE_RE);
   const dupRoute = parseDupRoute(route);
+  const albumArtRoute = parseAlbumArtRoute(route);
 
   // Whether the filter bar still matches what the open saved search
   // (openSearchColl, hoisted above with the view-scope block) stores.
@@ -1150,11 +1193,34 @@ export default function App() {
             onOpenCollection={(id) => navigate(`#/collections/${id}`)}
             canManageLibraries={canManageLibraries}
             activeTool={dupRoute}
+            albumArt={{ show: canWriteAny }}
           />
           <div className="content">
             <DuplicatesView
               mode={dupRoute.mode}
               noun={dupRoute.noun}
+              libs={libs}
+              session={session}
+              onNavigate={navigate}
+            />
+          </div>
+        </div>
+      ) : albumArtRoute ? (
+        <div className="main">
+          <Sidebar
+            libs={libs}
+            params={params}
+            tree={tree}
+            onBrowse={onBrowse}
+            collections={collections}
+            onOpenCollection={(id) => navigate(`#/collections/${id}`)}
+            canManageLibraries={canManageLibraries}
+            albumArt={{ show: canWriteAny, active: true }}
+          />
+          <div className="content">
+            <AlbumArtPage
+              route={albumArtRoute}
+              feature={canWriteAny ? artworkFeature : null}
               libs={libs}
               session={session}
               onNavigate={navigate}
@@ -1172,6 +1238,7 @@ export default function App() {
             activeCollectionId={collectionMatch[1]}
             onOpenCollection={(id) => navigate(`#/collections/${id}`)}
             canManageLibraries={canManageLibraries}
+            albumArt={{ show: canWriteAny }}
           />
           <div className="content" ref={collContentRef} onScroll={collScroll.onScroll}>
             <CollectionView
@@ -1194,6 +1261,7 @@ export default function App() {
             collections={collections}
             onOpenCollection={(id) => navigate(`#/collections/${id}`)}
             canManageLibraries={canManageLibraries}
+            albumArt={{ show: canWriteAny }}
           />
           <div className="content" ref={contentRef} onScroll={browseScroll.onScroll}>
             {libs.length === 0 ? (
@@ -1378,6 +1446,7 @@ export default function App() {
                             ? openTranscribeBatch
                             : undefined
                         }
+                        onArtworkLookup={artworkCandidate() ? openArtworkLookup : undefined}
                         onEncodeApply={
                           // Same byte-touching gate as transcribe, plus a
                           // video file in the selection. With no current
@@ -1559,6 +1628,28 @@ export default function App() {
           onClose={() => setTranscribeSel(null)}
           onDone={() => {
             setTranscribeSel(null);
+            clearSelection();
+            loadPage(params, 0, false);
+          }}
+        />
+      )}
+      {artOne && artworkLookup && (
+        <ArtworkLookupDialog
+          file={artOne}
+          state={artworkLookup}
+          username={session.username}
+          onClose={() => setArtOne(null)}
+          onApplied={(f) => setFiles((prev) => prev.map((x) => (x.id === f.id ? f : x)))}
+        />
+      )}
+      {artManySel && artworkLookup && (
+        <ArtworkLookupManyDialog
+          selector={artManySel}
+          state={artworkLookup}
+          username={session.username}
+          onClose={() => setArtManySel(null)}
+          onDone={() => {
+            setArtManySel(null);
             clearSelection();
             loadPage(params, 0, false);
           }}

@@ -85,14 +85,23 @@ What that buys you in practice:
   files that fail only on their container or audio are remuxed instead and cost
   almost nothing. It can be narrowed to remux-only, or switched off, from
   Settings > Server.
-- **Nothing phones home.** There is exactly one outbound HTTP client in
-  `internal/` — the optional-component installer, which ships **off**, is
-  admin-only, and does one thing: fetch a URL and checksum pinned in this
-  repo's own source, once, after someone turns downloads on in
-  Settings > Setup and presses Install. There is no endpoint the server
-  reports to and nothing it fetches unbidden. You don't have to take that on
-  faith: `grep -rn 'http.Client\|http.Get' internal/` comes back with that
-  one file, `internal/setup/install.go`, and nothing else.
+- **Nothing phones home.** The server makes no outbound connection unless
+  a global admin turns on one of two optional features, both **off** by
+  default, in Settings > Setup:
+  - **Downloads** of optional components: fetches a URL and checksum pinned in
+    this repo's own source, once, when an admin presses Install.
+  - **Online artwork lookup** for audio: when a user with write access to a
+    library runs a lookup, sends the artist, album and title text, from the
+    tags or typed into a custom search (or a release's catalog id) to Apple's iTunes Search API and to MusicBrainz and
+    the Cover Art Archive, and nowhere else (`itunes.apple.com`,
+    `*.mzstatic.com`, `musicbrainz.org`, `coverartarchive.org`, `archive.org`
+    and `*.archive.org`). See [Online artwork lookup](docs/user/artwork-lookup.md).
+
+  There is no endpoint the server reports to and nothing it fetches
+  unbidden: no scan, schedule or maintenance pass makes a request. You don't
+  have to take that on faith: `grep -rln 'http.Client\|http.Get' internal/`
+  comes back with those two packages' clients, `internal/setup/install.go`
+  and `internal/artlookup/client.go`, and nothing else.
 - **One static Go binary and an embedded SQLite file.** No Postgres, no Redis,
   no ML container, no service to run.
 - **Non-destructive by default.** Writes preserve permissions but deliberately
@@ -113,10 +122,13 @@ Worth knowing before you install it:
 - **Subtitles aren't searchable.** Cue text never enters the index — only
   whether a file has a subtitle track at all is. (Playback, editing and
   deletion of text-based tracks are supported; see above.)
-- **No online metadata scraping** — no TMDB, no MusicBrainz, no posters or
-  fanart. Picard and beets are far better at *acquiring* correct metadata than
-  this will ever be; a good pairing is Picard or beets to acquire, this to
-  curate, search and serve.
+- **No online metadata scraping** — no TMDB, no posters or fanart, nothing
+  for video or photos. The one exception is optional, off by default, and for
+  audio only: [online artwork lookup](docs/user/artwork-lookup.md) finds a
+  missing album cover and fills a missing album, genre or year. Picard and
+  beets are far better at *acquiring* correct metadata than this will ever
+  be; a good pairing is Picard or beets to acquire, this to curate, search
+  and serve.
 - **No automatic camera-roll backup.** The Apple app can select and upload
   photos/videos from the camera roll manually; nothing runs unattended in the
   background yet, and Android has no upload path at all. For hands-off backup
@@ -243,6 +255,7 @@ dashboard asks for it.
 - [docs/user/usage.md](docs/user/usage.md) — configuration, scanning, searching
 - [docs/user/authentication.md](docs/user/authentication.md) — logging in, roles, API token
 - [docs/user/metrics.md](docs/user/metrics.md) — the Prometheus endpoint
+- [docs/user/artwork-lookup.md](docs/user/artwork-lookup.md) — optional online artwork lookup: what is sent, where, and who can turn it on
 - [docs/developer/openapi.yaml](docs/developer/openapi.yaml) — the HTTP API (OpenAPI 3.1)
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability
 

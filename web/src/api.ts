@@ -240,6 +240,37 @@ export interface LibraryEvent {
   detail?: string;
 }
 
+// DamagedFinding is one finding on a damaged file: one of the events Repair
+// file fixes, with the server's own sentence on what is wrong.
+export interface DamagedFinding {
+  event: "media_incomplete" | "trailing_data" | "edit_list_replays" | (string & {});
+  level: "warn" | "error";
+  ts: number; // unix seconds, when the finding was recorded
+  detail?: string;
+}
+
+// DamagedFile is one damaged file in the cross-library overview.
+export interface DamagedFile {
+  library: string;
+  library_name: string;
+  offline: boolean;
+  file_id: string;
+  path: string;
+  findings: DamagedFinding[]; // one per kind, the newest of each
+}
+
+// DamagedFiles is GET /api/libraries/damaged (TC-0231): every library the
+// caller administers, merged. files is the full count; items is capped
+// (truncated), errors first.
+export interface DamagedFiles {
+  files: number;
+  truncated: boolean;
+  items: DamagedFile[];
+  // Administered libraries with diagnostics off, which record nothing and
+  // so cannot be called clean.
+  not_recorded: { library: string; library_name: string }[];
+}
+
 // LibraryEvents is a page of diagnostics. counts covers the whole history
 // (keyed by level), not just this page.
 export interface LibraryEvents {
@@ -1289,12 +1320,27 @@ export interface FSListing {
 
 export class Unauthorized extends Error {}
 
+// ApiError is every non-401 refusal from request(): the message is the
+// server's `error`, as it always was, plus the status and the whole JSON
+// body for a caller that must tell refusals apart (the artwork apply's 409 /
+// 422 / 429 / 500-with-guard, TC-0228). A plain `catch (e) { e.message }`
+// reads it exactly as before.
+export class ApiError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+  constructor(status: number, body: Record<string, unknown>, fallback: string) {
+    super(typeof body.error === "string" ? body.error : fallback);
+    this.status = status;
+    this.body = body;
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (res.status === 401) throw new Unauthorized();
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(body.error ?? res.statusText);
+    throw new ApiError(res.status, body ?? {}, res.statusText);
   }
   // 204 No Content carries no body by definition (encoding-profile and
   // device-token delete, upload abort/cancel) — res.json() on an empty
@@ -1588,6 +1634,9 @@ export interface EncodeApplyJob {
 export type VersionInfo = {
   license: string;
   source_url: string;
+  // What this server can do, by name ("artwork.lookup", …): having a
+  // feature, not that it is turned on.
+  capabilities?: string[];
 };
 
 // ServerInfo is the Settings > Server view: what an operator needs to answer
@@ -1680,7 +1729,173 @@ export type Setup = {
   // Where assets live, so the page can say where "here" is for a hand
   // placed file. Absent when the server has no data dir.
   plugin_dir?: string;
+  // Online artwork lookup (TC-0228), the other network switch. Absent on a
+  // server older than the feature.
+  artwork_lookup?: ArtworkLookupState;
 };
+
+// ArtworkLookupState is the same object on GET /api/setup and GET
+// /api/integrations: the admin's switch, the fill-field ceiling, the result
+// retention, and what a lookup contacts and sends.
+export type ArtworkFillField = "album" | "genre" | "date" | "ids";
+export type ArtworkLookupState = {
+  enabled: boolean;
+  fill: ArtworkFillField[]; // what lookups may fill; [] = the picture only
+  fields: ArtworkFillField[]; // every field an admin could allow
+  keep_days: number; // 1-90
+  hosts: string[];
+  sent: string[];
+};
+export type ArtworkLookupPatch = {
+  enabled?: boolean;
+  fill?: ArtworkFillField[];
+  keep_days?: number;
+};
+
+// The one-file lookup's answer (GET /api/files/{id}/artwork/candidates).
+export type ArtworkTier = "exact" | "compilation" | "best" | "";
+export type ArtworkChange = {
+  field: "album" | "genre" | "date" | "musicbrainz_releasegroup_id" | "itunes_collection_id";
+  current: string;
+  value: string;
+  // false: the file has a value, written only when apply's `replace` names it
+  fills: boolean;
+};
+export type ArtworkCandidate = {
+  ref: string;
+  source: "itunes" | "musicbrainz";
+  artist: string;
+  album: string;
+  title?: string;
+  score: number;
+  tier: ArtworkTier;
+  thumb_url: string;
+  image_url: string;
+  id: string;
+  by_id?: boolean;
+  kind: "album" | "ep" | "single" | "compilation";
+  write_album: string;
+  genre?: string;
+  year?: string;
+  changes: ArtworkChange[];
+};
+export type ArtworkFileValues = {
+  album: string;
+  genre: string;
+  date: string;
+  has_cover: boolean;
+  musicbrainz_releasegroup_id?: string;
+  itunes_collection_id?: string;
+};
+export type ArtworkResultRow = {
+  id: number;
+  state: "review" | "applied" | "nothing" | "skipped";
+  applied: number; // candidate index, -1 when none
+  looked_up_at: number;
+  expires_at: number;
+};
+export type ArtworkCandidates = {
+  file: ArtworkFileValues;
+  fill: ArtworkFillField[];
+  candidates: ArtworkCandidate[];
+  result?: ArtworkResultRow;
+  skipped?: boolean;
+  errors?: string[];
+};
+export type ArtworkWrote = { fields: string[]; picture: boolean; ids: string[] };
+export type ArtworkApplyResult = { file: MediaFile; wrote: ArtworkWrote; kept: string[] };
+// A run's tally (artworkRunResult): the job's result while it runs and its
+// job-history summary once it stops. Groups are lookup groups (an album, or
+// a single). A stop is `stopped` + `message` on a run that still finishes
+// "completed": never read that state alone as success.
+export type ArtworkRunResult = {
+  run: string;
+  mode: "lookup" | "apply";
+  accept?: string;
+  selected: number;
+  not_audio: number;
+  has_artwork: number;
+  other_libraries: number;
+  already_looked_up: number;
+  files: number;
+  groups: number;
+  applied: number;
+  review: number;
+  nothing: number;
+  failed: number;
+  looked_up: number;
+  applied_files: number;
+  refused: number;
+  not_reached: number;
+  stopped?: "rate_limit" | "turned_off";
+  rate_limited?: string;
+  message?: string;
+  guard?: { file: string; step: string; diff: unknown[] };
+};
+// POST /api/artwork/lookups/summary: the run previewed, no catalog asked.
+export type ArtworkLookupSummary = ArtworkRunResult & {
+  singles: number;
+  estimate_seconds: number;
+  // Where the already_looked_up tracks are on Album art.
+  looked_up_rows?: { row: number; state: "review" | "applied" | "nothing" | "skipped"; files: number }[];
+};
+export type ArtworkLookupStart = {
+  selector: Selector;
+  accept: "exact" | "compilation" | "best" | "ask";
+  fill: ArtworkFillField[];
+  again: boolean;
+};
+// GET /api/artwork/lookups: the current or last run the caller can see.
+// A finished run reads "idle" with finished_at, its result and any error
+// (a guard trip); a run never seen reads "idle" with nothing else.
+export type ArtworkRun = {
+  state: "running" | "idle";
+  run?: string;
+  mode?: "lookup" | "apply";
+  done?: number;
+  total?: number;
+  started_at?: number;
+  finished_at?: number;
+  estimate_seconds?: number;
+  result?: ArtworkRunResult;
+  error?: string;
+};
+// Tools › Album art: one results row (an album group or a single).
+export type ArtworkResultFile = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  date: string;
+  track?: number;
+  has_cover: boolean;
+  musicbrainz_releasegroup_id?: string;
+  itunes_collection_id?: string;
+};
+export type ArtworkResult = {
+  // Why the catalogs could not answer, on a "nothing" row.
+  error?: string;
+  id: number;
+  library: string;
+  state: "review" | "applied" | "nothing" | "skipped";
+  tier: string;
+  artist: string;
+  album?: string;
+  title?: string;
+  single: boolean;
+  // Stored candidates: no ref and no changes (the row is server state, so
+  // apply names a candidate by index).
+  candidates: Omit<ArtworkCandidate, "ref" | "changes">[];
+  applied: number; // index written, -1 when none
+  run?: string;
+  looked_up_at: number;
+  expires_at: number;
+  files: ArtworkResultFile[];
+  // What the lookup was asked to fill; null when not recorded.
+  fill?: ArtworkFillField[] | null;
+};
+export type ArtworkResultsPage = { rows: ArtworkResult[]; total: number; limit: number; offset: number };
 
 // Job is one entry in GET /api/jobs — a currently running job aggregated
 // from one of the six independent registries
@@ -1904,8 +2119,56 @@ export const api = {
   // Every one of these returns the same document, so an action never needs
   // a follow-up fetch to know what the page now holds.
   setup: () => request<Setup>("/api/setup"),
-  updateSetup: (patch: { downloads_enabled?: boolean }) =>
+  updateSetup: (patch: { downloads_enabled?: boolean; artwork_lookup?: ArtworkLookupPatch }) =>
     post<Setup>("/api/setup", patch, "PATCH"),
+  // ---- online artwork lookup (TC-0228) ----
+  //
+  // Any signed-in user, on or off: whether lookups are on and what they may
+  // fill, for deciding whether to offer the menu entry at all.
+  integrations: () =>
+    request<{ artwork_lookup: ArtworkLookupState }>("/api/integrations"),
+  // Without fresh, a file with a live results row is answered from it (no
+  // catalog is asked, `result` set); fresh asks the catalogs and replaces it.
+  // With terms it is a custom search: only what that text found.
+  artworkCandidates: (id: string, fresh = false, terms?: Record<string, string>) => {
+    const q = terms ? new URLSearchParams(terms).toString() : fresh ? "fresh=1" : "";
+    return request<ArtworkCandidates>(`/api/files/${encodeURIComponent(id)}/artwork/candidates${q && "?" + q}`);
+  },
+  artworkApply: (
+    id: string,
+    body: { ref: string; fill: ArtworkFillField[]; replace: string[] }
+  ) => post<ArtworkApplyResult>(`/api/files/${encodeURIComponent(id)}/artwork/apply`, body),
+  artworkLookupStatus: () => request<ArtworkRun>("/api/artwork/lookups"),
+  // Many files (stage 5): the preview (no catalog asked, answered while
+  // off too), the start (202 with the run), and cancel.
+  artworkLookupSummary: (body: ArtworkLookupStart) =>
+    post<ArtworkLookupSummary>("/api/artwork/lookups/summary", body),
+  artworkLookupStart: (body: ArtworkLookupStart) => post<ArtworkRun>("/api/artwork/lookups", body),
+  artworkLookupCancel: () => request<ArtworkRun>("/api/artwork/lookups", { method: "DELETE" }),
+  // Tools › Album art. Rows the caller can write; all answer while off.
+  artworkResults: (p: { state?: string; library?: string; run?: string; rows?: string; limit?: number; offset?: number }) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return request<ArtworkResultsPage>(`/api/artwork/results?${q}`);
+  },
+  artworkResultsCount: () => request<{ review: number }>("/api/artwork/results/count"),
+  // A small job in the one artwork slot (202 with the run).
+  artworkResultsApply: (body: {
+    choices: { row: number; candidate: number }[];
+    fill: ArtworkFillField[];
+    replace: string[];
+  }) => post<ArtworkRun>("/api/artwork/results/apply", body),
+  artworkResultsSearch: (
+    row: number,
+    terms: { source: string; artist: string; album?: string; title?: string }
+  ) => post<{ row: ArtworkResult; added: number; errors?: string[] }>("/api/artwork/results/search", { row, ...terms }),
+  artworkResultsSkip: (ids: number[]) => post<{ skipped: number }>("/api/artwork/results/skip", { ids }),
+  artworkResultsClear: (by: { ids: number[] } | { state: string }) =>
+    request<{ removed: number }>(
+      "/api/artwork/results?" +
+        ("ids" in by ? `ids=${by.ids.join(",")}` : `state=${encodeURIComponent(by.state)}`),
+      { method: "DELETE" }
+    ),
   // Starts a detached download and returns immediately (202). Progress
   // arrives on the component's own row from setup(), not from here.
   installComponent: (name: string) =>
@@ -2098,6 +2361,10 @@ export const api = {
       `/api/libraries/${encodeURIComponent(id)}/events?${qs}`
     );
   },
+  // damagedFiles lists the files scans found damaged across every library
+  // the caller administers. A caller who administers none gets an empty
+  // overview, not an error.
+  damagedFiles: () => request<DamagedFiles>("/api/libraries/damaged"),
   clearLibraryEvents: (id: string) =>
     request<{ ok: boolean }>(
       `/api/libraries/${encodeURIComponent(id)}/events`,

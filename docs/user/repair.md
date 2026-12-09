@@ -28,7 +28,9 @@ that won't save. **Repair file** fixes the problems it knows about.
   repair.
 - **Check files for damage…** on a library checks every file, and an
   ordinary scan checks new and changed files. What they find appears in
-  the **Diagnostics** section of the library's page.
+  the **Damaged files** section of *Settings → Libraries*, across all
+  your libraries, and in the **Diagnostics** section of each library's
+  page.
 
 Each finding names the file and says whether Repair can fix it. For more
 on scans and the checks they run, see [scanning.md](scanning.md).

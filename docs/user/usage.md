@@ -205,10 +205,12 @@ embedded cover art shown when present.
 ### Artwork
 
 Tidecomb **shows the artwork that is already inside your audio files**. It
-never fetches, generates or looks up a picture, and it never edits one. Use a
-tag editor, or the music app that built your library, to embed artwork; the
-next scan picks it up. A separate tool can also hand Tidecomb a picture to
-store in a track: see [Setting artwork](#setting-artwork-from-another-tool).
+never generates a picture, and it only looks one up online when the server's
+admin has turned on [online artwork lookup](artwork-lookup.md) (off by
+default) and someone runs a lookup. Otherwise, use a tag editor, or the music
+app that built your library, to embed artwork; the next scan picks it up. A
+separate tool can also hand Tidecomb a picture to store in a track: see
+[Setting artwork](#setting-artwork-from-another-tool).
 
 - **Only embedded pictures count.** A `folder.jpg` or `cover.jpg` sitting
   beside the tracks is not used.

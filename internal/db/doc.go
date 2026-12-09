@@ -187,6 +187,16 @@ type AudioMeta struct {
 	// between. Only ever set to true (never false) so its presence in the
 	// stored doc is the check; see has_cover (schema.go).
 	HasCover bool `json:"has_cover,omitempty"`
+	// Catalog ids read from the file's own tags (TC-0228; tag names and
+	// validity in internal/catalogid): the MusicBrainz release-group id
+	// (a lowercase UUID) and the iTunes collection id (digits). Present
+	// only when the file carries a valid one. Derived, like every field
+	// here: a rescan rewrites the subdocument whole, so a removed tag
+	// drops out. Not a generated column and not a search filter; they
+	// show in the raw record (GET /api/files/{id}/raw) and exist so a
+	// repeat artwork lookup can go by id.
+	MusicBrainzReleaseGroupID string `json:"musicbrainz_releasegroup_id,omitempty"`
+	ITunesCollectionID        string `json:"itunes_collection_id,omitempty"`
 }
 
 // Library is one per-library stats record (id is the library id).

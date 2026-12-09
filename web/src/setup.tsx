@@ -9,7 +9,17 @@
 // outbound connection, which this server does not do unless an admin turns
 // it on.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, formatSize, Setup, SetupComponent } from "./api";
+import {
+  api,
+  ArtworkFillField,
+  ArtworkLookupPatch,
+  ArtworkLookupState,
+  formatSize,
+  Setup,
+  SetupComponent,
+} from "./api";
+import { FILL_LABELS, FILL_ORDER } from "./artworklookup";
+import { invalidateArtworkLookupState } from "./artworklookupdialog";
 
 // POLL_MS matches useScanStatus's cadence in settings.tsx. A download runs
 // for minutes and its bar only has a few hundred pixels to move across, so
@@ -19,6 +29,8 @@ const POLL_MS = 1000;
 // SWITCH is the busy-key for the allow-downloads toggle, which is the one
 // control on this page that is not a component action.
 const SWITCH = "\u0000switch";
+// LOOKUP is the busy-key for the Online integrations section's controls.
+const LOOKUP = "\u0000lookup";
 
 // statusText is the component's state in a person's words.
 //
@@ -171,6 +183,32 @@ export function SetupPage() {
     }
   };
 
+  // The Online integrations section's one write path: PATCH /api/setup's
+  // nested artwork_lookup, optimistic like the downloads switch and
+  // reverted on failure. A file page open in another tab, or this one's
+  // own next visit, re-reads whether to offer "Artwork Lookup…".
+  const patchLookup = async (patch: ArtworkLookupPatch) => {
+    const before = state?.artwork_lookup;
+    if (!before) return;
+    setBusy(LOOKUP);
+    setError("");
+    setState((prev) =>
+      prev?.artwork_lookup ? { ...prev, artwork_lookup: { ...prev.artwork_lookup, ...patch } } : prev
+    );
+    try {
+      const s = await api.updateSetup({ artwork_lookup: patch });
+      if (live.current) setState(s);
+      invalidateArtworkLookupState();
+    } catch (e) {
+      if (live.current) {
+        setState((prev) => (prev ? { ...prev, artwork_lookup: before } : prev));
+        setError(String((e as Error).message ?? e));
+      }
+    } finally {
+      if (live.current) setBusy("");
+    }
+  };
+
   if (error && !state) {
     return (
       <div className="admin">
@@ -223,6 +261,14 @@ export function SetupPage() {
           Allow this server to download optional components
         </label>
       </div>
+
+      {state.artwork_lookup && (
+        <OnlineIntegrations
+          al={state.artwork_lookup}
+          busy={busy === LOOKUP}
+          onPatch={patchLookup}
+        />
+      )}
 
       <div className="setting-block">
         <h3>Components</h3>
@@ -381,4 +427,141 @@ function installTitle(state: Setup, c: SetupComponent): string | undefined {
     return "Downloading is turned off. Turn it on above to install from here.";
   }
   return undefined;
+}
+
+// OnlineIntegrations is Settings > Setup's second network switch: online
+// artwork lookup (TC-0228). Off by default. A global admin turns it on,
+// chooses which fields lookups may fill (the ceiling: a dialog offers only
+// these, and a user may untick, never widen), and how long lookup results
+// wait for a decision. The section says exactly which hosts are contacted
+// and what is sent, as the Downloading section does for its own switch.
+function OnlineIntegrations({
+  al,
+  busy,
+  onPatch,
+}: {
+  al: ArtworkLookupState;
+  busy: boolean;
+  onPatch: (p: ArtworkLookupPatch) => void;
+}) {
+  const [days, setDays] = useState(String(al.keep_days));
+  // Follow the server's value when it changes under the field (a save
+  // here, or a revert after a failed one).
+  useEffect(() => setDays(String(al.keep_days)), [al.keep_days]);
+  // Tools › Album art links here as #/settings/setup?section=online-integrations
+  // (shown to a global admin while lookups are off): scroll to this block
+  // once it has rendered.
+  const block = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (/[?&]section=online-integrations\b/.test(window.location.hash)) {
+      block.current?.scrollIntoView({ block: "start" });
+    }
+  }, []);
+  const n = Number(days);
+  const daysValid = Number.isInteger(n) && n >= 1 && n <= 90;
+  const saveDays = () => {
+    if (daysValid && n !== al.keep_days) onPatch({ keep_days: n });
+  };
+  const toggleFill = (f: ArtworkFillField, on: boolean) =>
+    onPatch({ fill: FILL_ORDER.filter((x) => (x === f ? on : al.fill.includes(x))) });
+  const fields = FILL_ORDER.filter((f) => al.fields.includes(f));
+
+  return (
+    <div className="setting-block" id="online-integrations" ref={block}>
+      <h3>Online integrations</h3>
+      <p className="hint">
+        Online artwork lookup finds album artwork for audio files in public
+        music catalogs and writes it into the file, filling a missing album
+        name, genre and year as it goes. It is off unless you turn it on
+        here. While off, no request is made. While on, a lookup happens only
+        when someone with write access to a library asks for one (Artwork
+        Lookup… in a file's Tools menu, or on a selection of audio files), and
+        nothing runs on its own.
+      </p>
+      <label className="ack">
+        <input
+          type="checkbox"
+          checked={al.enabled}
+          disabled={busy}
+          onChange={(e) => onPatch({ enabled: e.target.checked })}
+        />{" "}
+        Allow online artwork lookup
+      </label>
+
+      <div className="setup-sub">
+        <div className="setup-sub-label">Lookups may fill</div>
+        {fields.map((f) => (
+          <label key={f} className="ack">
+            <input
+              type="checkbox"
+              checked={al.fill.includes(f)}
+              disabled={busy}
+              onChange={(e) => toggleFill(f, e.target.checked)}
+            />{" "}
+            {FILL_LABELS[f]}
+          </label>
+        ))}
+        <p className="hint">
+          The picture is always written. Album name, genre and year are filled
+          only where the file has none or a placeholder, unless the person
+          looking one file up ticks "replace". Catalog ids go into their own
+          tags (never the comment), so the next lookup of the file is exact.
+          Title, artist, album artist, track number, comment, rating and
+          keywords are never written.
+        </p>
+      </div>
+
+      <div className="setup-sub">
+        <label className="setup-days">
+          Keep artwork lookup results for{" "}
+          <input
+            type="number"
+            min={1}
+            max={90}
+            value={days}
+            disabled={busy}
+            onChange={(e) => setDays(e.target.value)}
+            onBlur={saveDays}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") saveDays();
+            }}
+          />{" "}
+          days
+        </label>
+        {!daysValid && <div className="error-text">Between 1 and 90 days.</div>}
+        <p className="hint">
+          How long a lookup's candidates wait for a decision on{" "}
+          <a href="#/tools/artwork">Tools › Album art</a> before they expire,
+          and how long a file is not looked up again by a run over many files.
+        </p>
+      </div>
+
+      <div className="setup-sub">
+        <div className="setup-sub-label">What is sent, and to whom</div>
+        <p className="hint">
+          Sent: {al.sent.map(sentLabel).join(", ")} of the files looked up,
+          from this server's IP address. No file name or path, no other tags,
+          no server or user name. Contacted, and nothing else:
+        </p>
+        <ul className="setup-hosts">
+          {al.hosts.map((h) => (
+            <li key={h}>
+              <code>{h}</code>
+            </li>
+          ))}
+        </ul>
+        <p className="hint">
+          The candidates' small covers are loaded by your browser from the
+          catalogs' image hosts; the server downloads the full picture only
+          for the one applied. Requests stay within each catalog's published
+          rate limit, and a catalog that refuses stops the lookup cleanly.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// sentLabel names a `sent` entry in a person's words.
+function sentLabel(s: string): string {
+  return s === "catalog_id" ? "a release's catalog id" : s;
 }

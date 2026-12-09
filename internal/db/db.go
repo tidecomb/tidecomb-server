@@ -110,6 +110,9 @@ func (s *Store) ensureSchema(ctx context.Context) error {
 	if err := s.reconcileUploadSessions(ctx); err != nil {
 		return err
 	}
+	if err := s.reconcileArtworkLookups(ctx); err != nil {
+		return err
+	}
 	if err := s.reconcileLibraryDaily(ctx); err != nil {
 		return err
 	}
@@ -406,6 +409,22 @@ func (s *Store) reconcileUsers(ctx context.Context) error {
 		return nil // created with the full shape by controlPlaneSchemaSQL
 	}
 	return s.addMissingColumns(ctx, "users", have, lateUserColumns)
+}
+
+// reconcileArtworkLookups adds artwork_lookups columns that reached the
+// schema after the table did.
+func (s *Store) reconcileArtworkLookups(ctx context.Context) error {
+	have, exists, err := s.tableColumns(ctx, "artwork_lookups")
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil // created with the full shape by controlPlaneSchemaSQL
+	}
+	return s.addMissingColumns(ctx, "artwork_lookups", have, []struct{ name, def string }{
+		{"fill", "TEXT NOT NULL DEFAULT ''"},
+		{"error", "TEXT NOT NULL DEFAULT ''"},
+	})
 }
 
 // reconcileUploadSessions adds upload_sessions columns that reached the

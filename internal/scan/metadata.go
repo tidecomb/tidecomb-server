@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tidecomb/tidecomb-server/internal/catalogid"
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/dateset"
 	"github.com/tidecomb/tidecomb-server/internal/db"
@@ -1082,7 +1083,9 @@ func extractAV(lib config.Library, j pendingFile, probe, audio bool, opts Extrac
 	fs.putInt("width", t.Width)
 	fs.putInt("height", t.Height)
 	if audio {
-		fs.putSub("audio", audioSubdoc(t), "video", "photo")
+		sub := audioSubdoc(t)
+		putCatalogIDs(sub, catalogid.FromFreeform(tags.Freeform).Or(catalogid.FromProbe(t.Tags)))
+		fs.putSub("audio", sub, "video", "photo")
 	} else {
 		fs.putSub("video", videoSubdoc(t), "audio", "photo")
 		lat, lon, alt, acc := videoLocation(t)
@@ -1277,6 +1280,20 @@ func audioSubdoc(t mediainfo.Tech) map[string]any {
 	return m
 }
 
+// putCatalogIDs records the file's catalog ids in its audio subdocument.
+// m4a's come from internal/mp4tags' freeform atoms first (the native reader,
+// as for every other MP4 tag), then ffprobe's tags, which carry mp3 TXXX
+// frames and Vorbis comments (and MP4 freeform names too). An invalid value
+// is never recorded (catalogid.FromProbe/FromFreeform).
+func putCatalogIDs(sub map[string]any, ids catalogid.IDs) {
+	if ids.MusicBrainzReleaseGroup != "" {
+		sub[catalogid.FieldMusicBrainzReleaseGroup] = ids.MusicBrainzReleaseGroup
+	}
+	if ids.ITunesCollection != "" {
+		sub[catalogid.FieldITunesCollection] = ids.ITunesCollection
+	}
+}
+
 // fillTagsFromProbe supplements missing descriptive tags from ffprobe's
 // container tags (tech.Tags). For MP4s these include the QuickTime 'keys'
 // metadata that internal/mp4tags cannot read, so this is how ffmpeg-tagged
@@ -1303,7 +1320,9 @@ func fillTagsFromProbe(t *mp4tags.Tags, tech *mediainfo.Tech) {
 	pick(&t.Album, "album")
 	pick(&t.AlbumArtist, "album_artist", "albumartist")
 	pick(&t.Genre, "genre")
-	pick(&t.Comment, "comment")
+	// Some ffmpeg builds suffix an ID3 comment with its language; kid3 writes
+	// "eng". Without these an mp3's comment goes missing after a tag write.
+	pick(&t.Comment, "comment", "comment-eng", "comment-xxx")
 	pick(&t.Date, "date", "year")
 	// Star ratings for the non-MP4 containers: Vorbis comments (flac/ogg)
 	// and Matroska tags both spell it RATING, and ffprobe surfaces both.

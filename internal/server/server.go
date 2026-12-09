@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/tidecomb/tidecomb-server/internal/artlookup"
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/discovery"
@@ -313,6 +314,25 @@ type Server struct {
 	metrics      *metrics.Registry
 	metricsToken string
 	sourceURL    string
+	// artlookup is the catalogs client for online artwork lookup. Handlers
+	// reach it only through artworkLookup (artworklookup.go), which refuses
+	// while a global admin has not turned the feature on.
+	artlookup *artlookup.Client
+	// artRefKey signs the candidate references a one-file lookup hands out
+	// (artworkapply.go): random per process, so a restart retires them.
+	artRefKey []byte
+	// artworkWriteHook, when set (tests only), runs after each write an
+	// artwork apply makes and before its guard re-reads the record, so a
+	// test can change the file behind the write's back and see the guard trip.
+	artworkWriteHook func(step string, t *writeTarget)
+	// artworkRuns is the one artwork run at a time, a bulk lookup or an
+	// Apply chosen (artworkjob.go, TC-0228 stage 5).
+	artworkRuns *artworkRuns
+	// artworkSources and artworkPicture, when set (tests only), replace
+	// the catalogs a lookup asks and the picture download, so a test runs
+	// many groups without the network or the process-wide 3 s pacing.
+	artworkSources func() []artlookup.Source
+	artworkPicture func(ctx context.Context, url string) (artlookup.Picture, error)
 
 	// announce is the deployment's ceiling plus the resolved instance/host/
 	// port/TXT to advertise; announceCloser is the live responder handle
@@ -509,6 +529,7 @@ func newServer(o Options) (*Server, http.Handler) {
 		encodeApply:      newEncodeApplyBatch(),
 		qc:               newQualityChecker(),
 		cuts:             newCutter(),
+		artworkRuns:      newArtworkRuns(),
 
 		fallbackFlagMode:   o.Transcode.Mode,
 		transcodeMaxWidth:  o.Transcode.MaxWidth,
@@ -528,6 +549,8 @@ func newServer(o Options) (*Server, http.Handler) {
 	if s.sourceURL == "" {
 		s.sourceURL = DefaultSourceURL
 	}
+	s.artlookup = artlookup.New(artlookup.Config{Version: APIVersion, SourceURL: s.sourceURL})
+	s.artRefKey = newRefKey()
 	s.metrics = metrics.New(APIVersion, runtime.Version())
 	s.renders = newRenderGate(DefaultConvertWorkers(), s.metrics)
 	s.metrics.SetSnapshotSource(newMetricsSource(s).snapshot)
@@ -546,6 +569,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	s.cuts.onDone = s.recordJob
 	s.similarRuns.onDone = s.recordJob
 	s.scanAll.onDone = s.recordJob
+	s.artworkRuns.onDone = s.recordJob
 	if host, err := os.Hostname(); err == nil {
 		s.hostName = discovery.InstanceName(host)
 	} else {
@@ -586,6 +610,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("DELETE /api/libraries/{id}", s.adminOnly(s.handleLibraryDelete))
 	mux.Handle("POST /api/libraries/scan", s.auth(s.handleScanAll))
 	mux.Handle("GET /api/libraries/scan", s.auth(s.handleScanAllStatus))
+	mux.Handle("GET /api/libraries/damaged", s.auth(s.handleDamagedFiles))
 	mux.Handle("POST /api/libraries/{id}/scan", s.auth(s.handleLibraryScan))
 	mux.Handle("GET /api/libraries/{id}/scan", s.auth(s.handleLibraryScanStatus))
 	mux.Handle("GET /api/libraries/{id}/activity", s.auth(s.handleLibraryActivity))
@@ -671,6 +696,24 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("PUT /api/files/{id}/thumbnail", s.auth(s.handleThumbnailPick))
 	mux.Handle("GET /api/files/{id}/thumbnail/preview", s.auth(s.handleThumbnailPreview))
 	mux.Handle("PUT /api/files/{id}/artwork", s.auth(s.handleArtworkSet))
+	// Online artwork lookup for one file (TC-0228): write access, then the
+	// lookup gate (409 while off). See artworkapply.go.
+	mux.Handle("GET /api/files/{id}/artwork/candidates", s.auth(s.handleArtworkCandidates))
+	mux.Handle("POST /api/files/{id}/artwork/apply", s.auth(s.handleArtworkApply))
+	// Online artwork lookup over a selection, and the Album art page's
+	// results (TC-0228 stage 5). Write access per library is checked in the
+	// handlers; starting and applying also pass the lookup gate (409 while
+	// off). See artworkrun.go and artworkresults.go.
+	mux.Handle("POST /api/artwork/lookups/summary", s.auth(s.handleArtworkLookupSummary))
+	mux.Handle("POST /api/artwork/lookups", s.auth(s.handleArtworkLookupStart))
+	mux.Handle("GET /api/artwork/lookups", s.auth(s.handleArtworkLookupStatus))
+	mux.Handle("DELETE /api/artwork/lookups", s.auth(s.handleArtworkLookupCancel))
+	mux.Handle("GET /api/artwork/results", s.auth(s.handleArtworkResults))
+	mux.Handle("GET /api/artwork/results/count", s.auth(s.handleArtworkResultsCount))
+	mux.Handle("POST /api/artwork/results/apply", s.auth(s.handleArtworkResultsApply))
+	mux.Handle("POST /api/artwork/results/skip", s.auth(s.handleArtworkResultsSkip))
+	mux.Handle("POST /api/artwork/results/search", s.auth(s.handleArtworkResultsSearch))
+	mux.Handle("DELETE /api/artwork/results", s.auth(s.handleArtworkResultsClear))
 	mux.Handle("GET /api/files/{id}/keyframes", s.auth(s.handleKeyframes))
 	mux.Handle("GET /api/files/{id}/waveform", s.auth(s.handleWaveform))
 	mux.Handle("POST /api/files/{id}/cut", s.auth(s.handleCut))
@@ -715,6 +758,9 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/server-info", s.adminOnly(s.handleServerInfo))
 	mux.Handle("GET /api/setup", s.adminOnly(s.handleSetup))
 	mux.Handle("PATCH /api/setup", s.adminOnly(s.handleSetupUpdate))
+	// Any signed-in user: whether online artwork lookup is on, what it may
+	// fill, and where it sends what (TC-0228). See artworklookup.go.
+	mux.Handle("GET /api/integrations", s.auth(s.handleIntegrations))
 	mux.Handle("POST /api/setup/{name}/install", s.adminOnly(s.handleSetupInstall))
 	mux.Handle("DELETE /api/setup/{name}", s.adminOnly(s.handleSetupRemove))
 	mux.Handle("GET /api/server-log", s.adminOnly(s.handleServerLog))

@@ -255,6 +255,15 @@ var capabilities = []string{
 	// fix is made on a copy and renamed over the original. Advertised so a
 	// client can hide "Repair file…" on an older server.
 	"files.repair",
+	// Online artwork lookup (TC-0228): the server has the feature, not that
+	// it is on. Whether a global admin turned it on, which fields it may
+	// fill, and which hosts it reaches are on GET /api/integrations (any
+	// signed-in user), never here: this endpoint is unauthenticated. The
+	// lookup routes themselves arrive in later stages and answer 409 while
+	// the feature is off. Advertised now so a client can show the feature's
+	// explanation (and Settings › Setup its switch) only on a server that
+	// has it.
+	"artwork.lookup",
 }
 
 // versionInfo is the GET /api/version handshake payload.

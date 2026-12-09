@@ -20,6 +20,9 @@ import {
   UserDirEntry,
 } from "./api";
 import { BulkEditModal } from "./bulkedit";
+import { routeLookup } from "./artworklookup";
+import { ArtworkLookupDialog, useArtworkLookup, useArtworkRefresh } from "./artworklookupdialog";
+import { ArtworkLookupManyDialog } from "./artworklookupmany";
 import {
   availableColumns,
   COLUMN_DEFS,
@@ -1735,6 +1738,7 @@ const shareIcon = (
 // its member files (in order, with reorder/remove for editors).
 export function CollectionView({
   id,
+  session,
   libs,
   onChanged,
   onCollectionInfo,
@@ -1756,6 +1760,7 @@ export function CollectionView({
 }) {
   const [coll, setColl] = useState<Collection>();
   const [items, setItems] = useState<MediaFile[]>([]);
+  useArtworkRefresh(items, (fresh) => setItems((prev) => prev.map((f) => fresh.get(f.id) ?? f)));
   const [error, setError] = useState("");
   const [showEdit, setShowEdit] = useState(false);
   const [showShare, setShowShare] = useState(false);
@@ -1766,6 +1771,19 @@ export function CollectionView({
   const [selIds, setSelIds] = useState<Set<string>>(new Set());
   const [bulkSelector, setBulkSelector] = useState<Selector | null>(null);
   const [addToColl, setAddToColl] = useState<{ fileIds: string[]; kinds: string[] } | null>(null);
+  // "Artwork Lookup…" (TC-0228): one audio file opens the one-file dialog,
+  // more the bulk run; offered only while lookups are on, to a caller who
+  // can write a library (each file's library is checked by the server).
+  const [artOne, setArtOne] = useState<MediaFile | null>(null);
+  const [artManySel, setArtManySel] = useState<Selector | null>(null);
+  const artworkLookup = useArtworkLookup(
+    session.admin || Object.values(session.roles ?? {}).includes("admin")
+  );
+  const artRoute = routeLookup({ mode: "ids", ids: [...selIds] }, items);
+  const openArtworkLookup = () => {
+    if (artRoute.kind === "one") setArtOne(artRoute.file);
+    else if (artRoute.kind === "many") setArtManySel({ ids: [...selIds] });
+  };
 
   const loadItems = () =>
     api
@@ -2000,6 +2018,7 @@ export function CollectionView({
             onEdit={openBulk}
             onAddToCollection={openAddToColl}
             onRemove={bulkRemove}
+            onArtworkLookup={artworkLookup && artRoute.kind !== "none" ? openArtworkLookup : undefined}
             onClear={() => setSelIds(new Set())}
           />
         )}
@@ -2113,6 +2132,28 @@ export function CollectionView({
             // collection so the next thing to do — Share it — is a click
             // away.
             window.location.hash = `#/collections/${c.id}`;
+          }}
+        />
+      )}
+      {artOne && artworkLookup && (
+        <ArtworkLookupDialog
+          file={artOne}
+          state={artworkLookup}
+          username={session.username}
+          onClose={() => setArtOne(null)}
+          onApplied={(f) => setItems((prev) => prev.map((x) => (x.id === f.id ? f : x)))}
+        />
+      )}
+      {artManySel && artworkLookup && (
+        <ArtworkLookupManyDialog
+          selector={artManySel}
+          state={artworkLookup}
+          username={session.username}
+          onClose={() => setArtManySel(null)}
+          onDone={() => {
+            setArtManySel(null);
+            setSelIds(new Set());
+            loadItems();
           }}
         />
       )}
