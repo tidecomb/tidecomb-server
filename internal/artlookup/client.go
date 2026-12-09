@@ -343,6 +343,7 @@ var errNotFound = errors.New("not found")
 // refusal (403, 429, 503) holds that host's limiter for the backoff and
 // retries; still refused after the last step, it returns a RateLimitError.
 func (c *Client) get(ctx context.Context, rawURL, accept string, limit int64) ([]byte, error) {
+	faults := 0
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 		if err != nil {
@@ -373,8 +374,16 @@ func (c *Client) get(ctx context.Context, rawURL, accept string, limit int64) ([
 			}
 			group, _ := hostGroup(host)
 			c.lim.by[group].hold(c.lim.clk, d)
+		case http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout:
+			if faults >= len(serverRetries) {
+				return nil, &StatusError{Host: host, Code: resp.StatusCode}
+			}
+			group, _ := hostGroup(host)
+			c.lim.by[group].hold(c.lim.clk, serverRetries[faults])
+			faults++
+			attempt-- // not a refusal: the rate-limit backoff is untouched
 		default:
-			return nil, fmt.Errorf("%s answered %d", host, resp.StatusCode)
+			return nil, &StatusError{Host: host, Code: resp.StatusCode}
 		}
 	}
 }

@@ -103,6 +103,8 @@ type Result struct {
 	// Errors from sources that failed other than by rate limit or
 	// cancellation; the other sources were still asked.
 	Errors []string `json:"errors,omitempty"`
+	// Detail is Errors with hosts and URLs, for the log.
+	Detail []string `json:"-"`
 }
 
 // Best is the top candidate, or nil.
@@ -223,7 +225,7 @@ func (l *Lookup) byID(ctx context.Context, q Query, res *Result) error {
 			return err
 		}
 		if err != nil {
-			res.Errors = append(res.Errors, s.Name()+": "+err.Error())
+			res.failed(s.Name(), err)
 			continue
 		}
 		if c != nil {
@@ -240,7 +242,7 @@ func (l *Lookup) albums(ctx context.Context, q Query, res *Result) error {
 			return err
 		}
 		if err != nil {
-			res.Errors = append(res.Errors, s.Name()+": "+err.Error())
+			res.failed(s.Name(), err)
 		}
 		res.Candidates = append(res.Candidates, c...)
 		if len(c) > 0 && c[0].Score >= ScoreEdition {
@@ -257,7 +259,7 @@ func (l *Lookup) songs(ctx context.Context, q Query, res *Result) error {
 			return err
 		}
 		if err != nil {
-			res.Errors = append(res.Errors, s.Name()+": "+err.Error())
+			res.failed(s.Name(), err)
 		}
 		res.Candidates = append(res.Candidates, c...)
 		if len(c) > 0 && c[0].Score >= ScoreSingle {

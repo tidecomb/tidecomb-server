@@ -36,6 +36,7 @@ import {
   fillOf,
   isPlaceholderAlbum,
   newCandidates,
+  searchNote,
   SearchTerms,
   SOURCE_LABELS,
   FILL_ORDER,
@@ -346,7 +347,7 @@ export function ArtworkLookupDialog({
       setStep("list");
     }
     const note = added.length ? `Added ${added.length} cover${added.length === 1 ? "" : "s"} at the end.` : "No new covers found.";
-    return [note, ...(found.errors ?? [])].join(" ");
+    return searchNote(added.length, note, found.errors);
   };
 
   const toggleFill = (f: ArtworkFillField, on: boolean) =>

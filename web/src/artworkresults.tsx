@@ -54,6 +54,7 @@ import {
   NO_COVER,
   rowOffersSkip,
   runOutcome,
+  searchNote,
   SearchTerms,
   SOURCE_LABELS,
   splitPicks,
@@ -332,7 +333,7 @@ function AlbumArtResults({
       notifyArtworkResults();
     }
     const found = res.added ? `Added ${res.added} cover${res.added === 1 ? "" : "s"} at the end.` : "No new covers found.";
-    return [found, ...(res.errors ?? [])].join(" ");
+    return searchNote(res.added, found, res.errors);
   };
 
   const act = async (f: () => Promise<string>) => {
@@ -652,7 +653,9 @@ function ResultRow({
         <div className="art-strip" role="list">
           {r.candidates.length === 0 ? (
             <div className="path-dim art-nothing">
-              {r.error ? `The lookup failed: ${r.error}.` : "Nothing found."} Try Custom search.
+              {r.error
+                ? `${r.error}. Run Artwork Lookup on it again in a little while, or try Custom search.`
+                : "Nothing found. Try Custom search."}
             </div>
           ) : (
             r.candidates.map((c, i) => {

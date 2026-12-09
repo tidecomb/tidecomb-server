@@ -171,8 +171,8 @@ for example to add a second artist the release is credited to. Choose iTunes,
 or MusicBrainz for an album search. Covers it finds are added after the ones
 already there, and none is applied until you pick it.
 
-A lookup that a catalog could not answer is listed under **Nothing found** with
-the reason, so you can search it by hand; the next run asks again by itself. In a
+A catalog's passing server errors are retried a couple of times. A lookup that
+still could not be answered is listed under **Nothing found** with the reason, so you can search it by hand; the next run asks again by itself. In a
 run over several tracks, an album with no confident match is also searched by
 song title, and what that finds always waits for you to choose.
 

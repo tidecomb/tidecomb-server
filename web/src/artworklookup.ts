@@ -764,3 +764,11 @@ export function cleanSearchText(s: string): string {
 export function newCandidates<T extends { source: string; id?: string }>(have: T[], found: T[]): T[] {
   return found.filter((f) => !have.some((h) => h.source === f.source && h.id === f.id));
 }
+
+// searchNote is the line under a custom search. A catalog's failure with
+// nothing added must not read as "there is no such cover".
+export function searchNote(added: number, found: string, errors?: string[]): string {
+  if (!errors?.length) return found;
+  const failed = `${errors.join("; ")}.`;
+  return added ? `${found} ${failed}` : `${failed} Try again in a little while.`;
+}

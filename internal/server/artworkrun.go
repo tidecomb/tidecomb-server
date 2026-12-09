@@ -612,7 +612,7 @@ loop:
 			// why and can be searched by hand, and the next run asks again.
 			row.State, row.Error = db.ArtworkStateNothing, strings.Join(res.Errors, "; ")
 			tally.Failed++
-			slog.Warn("artwork lookup failed", "run", tally.Run, "file", fileIDs[0], "err", row.Error)
+			slog.Warn("artwork lookup failed", "run", tally.Run, "file", fileIDs[0], "err", strings.Join(res.Detail, "; "))
 			for _, f := range fileIDs {
 				s.artworkRuns.notApplied(f, "lookup failed: "+row.Error)
 			}

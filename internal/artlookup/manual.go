@@ -31,7 +31,7 @@ func (l *Lookup) Manual(ctx context.Context, source, artist, album, title string
 		}
 		res := Result{Candidates: rank(c)}
 		if err != nil {
-			res.Errors = []string{s.Name() + ": " + err.Error()}
+			res.failed(s.Name(), err)
 		}
 		return res, nil
 	}

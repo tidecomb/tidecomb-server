@@ -98,7 +98,7 @@ func TestArtworkFailedLookupLeavesARow(t *testing.T) {
 		e.start(body)
 		e.wait()
 		page := e.results("?state=nothing")
-		if page.Total != 1 || !strings.Contains(page.Rows[0].Error, "boom") {
+		if page.Total != 1 || !strings.Contains(page.Rows[0].Error, "iTunes could not answer") {
 			t.Fatalf("run %d: %+v", run, page)
 		}
 		if len(e.src.asked) != run {
