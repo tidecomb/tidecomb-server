@@ -1874,6 +1874,8 @@ export type ArtworkResultFile = {
   itunes_collection_id?: string;
 };
 export type ArtworkResult = {
+  // Why the catalogs could not answer, on a "nothing" row.
+  error?: string;
   id: number;
   library: string;
   state: "review" | "applied" | "nothing" | "skipped";

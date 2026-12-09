@@ -389,7 +389,7 @@ func (s *Server) handleArtworkCandidates(w http.ResponseWriter, r *http.Request)
 			}
 			return
 		}
-	} else if row != nil && r.URL.Query().Get("fresh") != "1" {
+	} else if row != nil && row.Error == "" && r.URL.Query().Get("fresh") != "1" {
 		res = artlookup.Result{Candidates: rowCandidates(*row)}
 		from = &artworkRowRef{ID: row.ID, State: row.State, Applied: row.Applied, LookedUpAt: row.LookedUpAt, ExpiresAt: row.ExpiresAt}
 	} else {

@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/tidecomb/tidecomb-server/internal/artlookup"
@@ -79,5 +81,36 @@ func TestArtworkCustomSearchRow(t *testing.T) {
 	}
 	if len(one.Candidates) == 0 || one.Candidates[0].Ref == "" || one.Result != nil {
 		t.Errorf("one file: %s", w.Body)
+	}
+}
+
+// TestArtworkFailedLookupLeavesARow: a lookup the catalogs could not answer is
+// listed with why, so it can be searched by hand, and the next run asks again.
+func TestArtworkFailedLookupLeavesARow(t *testing.T) {
+	requireKid3(t)
+	e := newRunEnv(t)
+	e.enable("")
+	id, _ := e.add("a.mp3", singleTags())
+	e.src.answers["Test Song"] = fakeAnswer{err: errors.New("boom")}
+	body := `{"selector":` + idsSelector(id) + `,"accept":"exact"}`
+
+	for run := 1; run <= 2; run++ {
+		e.start(body)
+		e.wait()
+		page := e.results("?state=nothing")
+		if page.Total != 1 || !strings.Contains(page.Rows[0].Error, "boom") {
+			t.Fatalf("run %d: %+v", run, page)
+		}
+		if len(e.src.asked) != run {
+			t.Fatalf("run %d: asked %d times", run, len(e.src.asked))
+		}
+	}
+
+	e.src.answers["Typed Title"] = fakeAnswer{cands: []artlookup.Candidate{{Source: artlookup.SourceITunes, ID: "7", ImageURL: "https://x/7"}}}
+	w := jsonRequest(t, e.h, "POST", "/api/artwork/results/search",
+		fmt.Sprintf(`{"row":%d,"artist":"a","title":"Typed Title"}`, e.results("?state=nothing").Rows[0].ID), "secret")
+	var got artworkRowSearchResult
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Row.State != db.ArtworkStateReview || got.Row.Error != "" {
+		t.Fatalf("after a search: %d %s", w.Code, w.Body)
 	}
 }

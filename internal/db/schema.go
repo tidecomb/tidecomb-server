@@ -537,7 +537,8 @@ CREATE TABLE IF NOT EXISTS artwork_lookups (
   run          TEXT NOT NULL DEFAULT '',
   looked_up_at INTEGER NOT NULL,           -- unix seconds
   expires_at   INTEGER NOT NULL,           -- unix seconds
-  fill         TEXT NOT NULL DEFAULT ''    -- the run's fill choice: '' not recorded, 'none', or a comma list
+  fill         TEXT NOT NULL DEFAULT '',   -- the run's fill choice: '' not recorded, 'none', or a comma list
+  error        TEXT NOT NULL DEFAULT ''    -- why the catalogs could not answer (state 'nothing'); the next run asks again
 );
 CREATE INDEX IF NOT EXISTS idx_artlookups_state ON artwork_lookups(state, library, expires_at);
 CREATE INDEX IF NOT EXISTS idx_artlookups_exp   ON artwork_lookups(expires_at);

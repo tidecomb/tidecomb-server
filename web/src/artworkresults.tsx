@@ -651,7 +651,9 @@ function ResultRow({
         </div>
         <div className="art-strip" role="list">
           {r.candidates.length === 0 ? (
-            <div className="path-dim art-nothing">Nothing found.</div>
+            <div className="path-dim art-nothing">
+              {r.error ? `The lookup failed: ${r.error}.` : "Nothing found."} Try Custom search.
+            </div>
           ) : (
             r.candidates.map((c, i) => {
               // The auto-chosen (or since chosen) candidate: the one written.

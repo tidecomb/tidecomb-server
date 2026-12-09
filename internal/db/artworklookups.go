@@ -49,6 +49,10 @@ type ArtworkLookup struct {
 	// one-file Search again, or a row from before it was kept), empty for
 	// the picture only.
 	Fill []string
+	// Error is set on a row the catalogs could not answer (state nothing):
+	// it is there to be seen and searched by hand, and does not count as
+	// looked up.
+	Error string
 	// FileIDs are the files the row covers that are still indexed (on
 	// write: the files it is to cover).
 	FileIDs []string
@@ -95,10 +99,10 @@ func (s *Store) PutArtworkLookup(ctx context.Context, l ArtworkLookup) (int64, e
 	}
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO artwork_lookups(library, group_key, artist, album, title, state, tier,
-		  candidates, applied, run, looked_up_at, expires_at, fill)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		  candidates, applied, run, looked_up_at, expires_at, fill, error)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		l.Library, l.GroupKey, l.Artist, l.Album, l.Title, l.State, l.Tier,
-		l.Candidates, l.Applied, l.Run, l.LookedUpAt, l.ExpiresAt, encodeRowFill(l.Fill))
+		l.Candidates, l.Applied, l.Run, l.LookedUpAt, l.ExpiresAt, encodeRowFill(l.Fill), l.Error)
 	if err != nil {
 		return 0, err
 	}
@@ -167,7 +171,7 @@ const liveArtworkRow = `l.expires_at > ? AND EXISTS (SELECT 1 FROM artwork_looku
 	JOIN files f ON f.id = af.file_id WHERE af.lookup_id = l.id)`
 
 const artworkLookupColumns = `l.id, l.library, l.group_key, l.artist, l.album, l.title, l.state, l.tier,
-	l.candidates, l.applied, l.run, l.looked_up_at, l.expires_at, l.fill`
+	l.candidates, l.applied, l.run, l.looked_up_at, l.expires_at, l.fill, l.error`
 
 // ArtworkLookupFilter narrows ListArtworkLookups.
 type ArtworkLookupFilter struct {
@@ -272,7 +276,7 @@ func (s *Store) ArtworkLookedUp(ctx context.Context, fileIDs []string, now int64
 		args := append(anyArgs(chunk), now)
 		rows, err := s.db.QueryContext(ctx, `SELECT m.file_id, l.id, l.state FROM artwork_lookup_files m
 			JOIN artwork_lookups l ON l.id = m.lookup_id
-			WHERE m.file_id IN (`+placeholders(len(chunk))+`) AND l.expires_at > ?`, args...)
+			WHERE m.file_id IN (`+placeholders(len(chunk))+`) AND l.expires_at > ? AND l.error = ''`, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -304,7 +308,7 @@ func (s *Store) queryArtworkLookups(ctx context.Context, q string, args ...any) 
 		var l ArtworkLookup
 		var fill string
 		if err := rows.Scan(&l.ID, &l.Library, &l.GroupKey, &l.Artist, &l.Album, &l.Title, &l.State, &l.Tier,
-			&l.Candidates, &l.Applied, &l.Run, &l.LookedUpAt, &l.ExpiresAt, &fill); err != nil {
+			&l.Candidates, &l.Applied, &l.Run, &l.LookedUpAt, &l.ExpiresAt, &fill, &l.Error); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -382,8 +386,10 @@ func (s *Store) UpdateArtworkCandidates(ctx context.Context, id int64, update fu
 		return err
 	}
 	candidates, state = update(candidates, state)
-	if _, err := tx.ExecContext(ctx, "UPDATE artwork_lookups SET candidates = ?, state = ? WHERE id = ?",
-		candidates, state, id); err != nil {
+	// A row that gains a candidate is no longer a failed lookup.
+	if _, err := tx.ExecContext(ctx, `UPDATE artwork_lookups SET candidates = ?, state = ?,
+		error = CASE WHEN ? = 'nothing' THEN error ELSE '' END WHERE id = ?`,
+		candidates, state, state, id); err != nil {
 		return err
 	}
 	return tx.Commit()

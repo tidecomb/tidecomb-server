@@ -6112,6 +6112,7 @@ components:
               genre: { type: string }
               year: { type: string }
         applied: { type: integer, description: "Index of the candidate applied, -1 when none." }
+        error: { type: string, description: "Why the catalogs could not answer, on a `nothing` row. Such a row does not count as looked up: the next run asks again." }
         run: { type: string }
         looked_up_at: { type: integer }
         expires_at: { type: integer }

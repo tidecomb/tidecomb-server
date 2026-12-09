@@ -584,17 +584,6 @@ loop:
 		}
 		tally.LookedUp += len(targets)
 
-		if len(res.Candidates) == 0 && len(res.Errors) > 0 {
-			// The catalogs failed, which is not "nothing found": no row, so
-			// the next run asks again.
-			tally.Failed++
-			for _, f := range fileIDs {
-				s.artworkRuns.notApplied(f, "lookup failed: "+strings.Join(res.Errors, "; "))
-			}
-			publish(gi + 1)
-			continue
-		}
-
 		row := db.ArtworkLookup{
 			Library: g.library, GroupKey: g.key, Artist: g.query.Artist, Tier: string(tier), Applied: -1,
 			Run: tally.Run, FileIDs: fileIDs,
@@ -618,6 +607,15 @@ loop:
 		// unapplied is the rest of a group only partly written.
 		var unapplied []string
 		switch pick := res.Pick(tier); {
+		case len(cands) == 0 && len(res.Errors) > 0:
+			// The catalogs failed, which is not "nothing found": the row says
+			// why and can be searched by hand, and the next run asks again.
+			row.State, row.Error = db.ArtworkStateNothing, strings.Join(res.Errors, "; ")
+			tally.Failed++
+			slog.Warn("artwork lookup failed", "run", tally.Run, "file", fileIDs[0], "err", row.Error)
+			for _, f := range fileIDs {
+				s.artworkRuns.notApplied(f, "lookup failed: "+row.Error)
+			}
 		case len(cands) == 0:
 			row.State = db.ArtworkStateNothing
 			tally.Nothing++

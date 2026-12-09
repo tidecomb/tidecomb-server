@@ -423,6 +423,7 @@ func (s *Store) reconcileArtworkLookups(ctx context.Context) error {
 	}
 	return s.addMissingColumns(ctx, "artwork_lookups", have, []struct{ name, def string }{
 		{"fill", "TEXT NOT NULL DEFAULT ''"},
+		{"error", "TEXT NOT NULL DEFAULT ''"},
 	})
 }
 

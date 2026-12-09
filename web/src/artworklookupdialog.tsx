@@ -341,7 +341,9 @@ export function ArtworkLookupDialog({
     const found = await api.artworkCandidates(file.id, false, { ...terms } as Record<string, string>);
     const added = newCandidates(answer?.candidates ?? [], found.candidates);
     if (live.current) {
-      setAnswer((a) => a && { ...a, skipped: false, candidates: [...a.candidates, ...added] });
+      setAnswer((a) => (a ? { ...a, skipped: false, candidates: [...a.candidates, ...added] } : found));
+      setFailure(undefined);
+      setStep("list");
     }
     const note = added.length ? `Added ${added.length} cover${added.length === 1 ? "" : "s"} at the end.` : "No new covers found.";
     return [note, ...(found.errors ?? [])].join(" ");
@@ -437,6 +439,14 @@ export function ArtworkLookupDialog({
           {failure && (
             <div className="bulk-note warn">
               {failure.message}
+              {step === "options" && !searching && (
+                <>
+                  {" "}
+                  <button className="linklike" onClick={() => setSearching(true)}>
+                    Custom search
+                  </button>
+                </>
+              )}
               {failure.lookUpAgain && (
                 <>
                   {" "}
@@ -446,6 +456,19 @@ export function ArtworkLookupDialog({
                 </>
               )}
             </div>
+          )}
+
+          {/* One place for both steps, so typed text survives the move from a
+              failed lookup to its results. */}
+          {searching && (step === "list" || step === "options") && (
+            <ArtworkSearchForm
+              single={!file.album || isPlaceholderAlbum(file.album)}
+              artist={file.artist ?? ""}
+              album={file.album ?? ""}
+              title={file.title ?? ""}
+              disabled={false}
+              onSearch={search}
+            />
           )}
 
           {step === "done" && applied && answer && (
@@ -477,16 +500,6 @@ export function ArtworkLookupDialog({
                   Search again
                 </button>
               </div>
-              {searching && (
-                <ArtworkSearchForm
-                  single={!file.album || isPlaceholderAlbum(file.album)}
-                  artist={file.artist ?? ""}
-                  album={file.album ?? ""}
-                  title={file.title ?? ""}
-                  disabled={false}
-                  onSearch={search}
-                />
-              )}
               {answer.skipped && (
                 <div className="bulk-note">
                   Nothing was sent: the file has no artist (or, without an album, no title) and no

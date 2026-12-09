@@ -105,6 +105,8 @@ type artworkResultView struct {
 	// Fill is what the lookup was asked to fill, which narrows an Apply
 	// chosen; null when not recorded.
 	Fill []string `json:"fill"`
+	// Error says why the catalogs could not answer, on a row in nothing.
+	Error string `json:"error,omitempty"`
 }
 
 func rowCandidates(l db.ArtworkLookup) []artlookup.Candidate {
@@ -142,7 +144,7 @@ func (s *Server) resultViews(ctx context.Context, rows []db.ArtworkLookup) ([]ar
 		v := artworkResultView{
 			ID: l.ID, Library: l.Library, State: l.State, Tier: l.Tier, Artist: l.Artist, Album: l.Album,
 			Title: l.Title, Single: l.Album == "", Applied: l.Applied, Run: l.Run,
-			LookedUpAt: l.LookedUpAt, ExpiresAt: l.ExpiresAt, Fill: l.Fill,
+			LookedUpAt: l.LookedUpAt, ExpiresAt: l.ExpiresAt, Fill: l.Fill, Error: l.Error,
 			Candidates: []artworkResultCandidate{}, Files: []artworkResultFile{},
 		}
 		for _, c := range rowCandidates(l) {

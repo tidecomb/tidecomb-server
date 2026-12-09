@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -38,6 +39,8 @@ type Candidate struct {
 	WriteAlbum string `json:"write_album"`
 	Genre      string `json:"genre,omitempty"`
 	Year       string `json:"year,omitempty"`
+	// byTitle: found by song title in an album group's lookup.
+	byTitle bool
 }
 
 // Query is what is known about the file or group being looked up. Only these
@@ -110,9 +113,10 @@ func (r Result) Best() *Candidate {
 	return &r.Candidates[0]
 }
 
-// Pick is the candidate the tier applies without asking, or nil.
+// Pick is the candidate the tier applies without asking, or nil. One that
+// Group found by song title for an album it could not match is never it.
 func (r Result) Pick(t Tier) *Candidate {
-	if b := r.Best(); b != nil && t.Accepts(b.Score) {
+	if b := r.Best(); b != nil && !b.byTitle && t.Accepts(b.Score) {
 		return b
 	}
 	return nil
@@ -132,7 +136,9 @@ func stopErr(ctx context.Context, err error) bool {
 // first; only when none resolves does it search by text: an album group by
 // artist + album, each source in turn until one has a confident match (at
 // least ScoreEdition: iTunes first, MusicBrainz only when iTunes has none);
-// a single (placeholder album) by artist + title.
+// a single (placeholder album) by artist + title. An album group with no
+// confident match is searched by title too, since the album tag may be what
+// is wrong; what that finds waits for a choice (see Pick).
 func (l *Lookup) Group(ctx context.Context, q Query) (Result, error) {
 	var res Result
 	if err := l.byID(ctx, q, &res); err != nil {
@@ -150,6 +156,14 @@ func (l *Lookup) Group(ctx context.Context, q Query) (Result, error) {
 		err = l.songs(ctx, q, &res)
 	} else {
 		err = l.albums(ctx, q, &res)
+		confident := slices.ContainsFunc(res.Candidates, func(c Candidate) bool { return c.Score >= ScoreEdition })
+		if err == nil && !confident && strings.TrimSpace(q.Title) != "" {
+			n := len(res.Candidates)
+			err = l.songs(ctx, q, &res)
+			for i := n; i < len(res.Candidates); i++ {
+				res.Candidates[i].byTitle = true
+			}
+		}
 	}
 	if err != nil {
 		return Result{}, err
