@@ -31,7 +31,8 @@
 //     page name these hosts.
 //
 //   - What is sent is the artist, album and title text of what is being
-//     looked up, or a catalog id (an iTunes collection id, all digits, or a
+//     looked up (from its tags, or typed by the user for a custom search,
+//     Lookup.Manual, which asks the one source named), or a catalog id (an iTunes collection id, all digits, or a
 //     MusicBrainz release-group id, a UUID; anything else is not sent), and
 //     nothing else: no server id or name, no user, no path, no cookie (the
 //     client has no jar), no Referer. The guard replaces every header with

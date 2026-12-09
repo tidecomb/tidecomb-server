@@ -2127,10 +2127,11 @@ export const api = {
     request<{ artwork_lookup: ArtworkLookupState }>("/api/integrations"),
   // Without fresh, a file with a live results row is answered from it (no
   // catalog is asked, `result` set); fresh asks the catalogs and replaces it.
-  artworkCandidates: (id: string, fresh = false) =>
-    request<ArtworkCandidates>(
-      `/api/files/${encodeURIComponent(id)}/artwork/candidates${fresh ? "?fresh=1" : ""}`
-    ),
+  // With terms it is a custom search: only what that text found.
+  artworkCandidates: (id: string, fresh = false, terms?: Record<string, string>) => {
+    const q = terms ? new URLSearchParams(terms).toString() : fresh ? "fresh=1" : "";
+    return request<ArtworkCandidates>(`/api/files/${encodeURIComponent(id)}/artwork/candidates${q && "?" + q}`);
+  },
   artworkApply: (
     id: string,
     body: { ref: string; fill: ArtworkFillField[]; replace: string[] }
@@ -2155,6 +2156,10 @@ export const api = {
     fill: ArtworkFillField[];
     replace: string[];
   }) => post<ArtworkRun>("/api/artwork/results/apply", body),
+  artworkResultsSearch: (
+    row: number,
+    terms: { source: string; artist: string; album?: string; title?: string }
+  ) => post<{ row: ArtworkResult; added: number; errors?: string[] }>("/api/artwork/results/search", { row, ...terms }),
   artworkResultsSkip: (ids: number[]) => post<{ skipped: number }>("/api/artwork/results/skip", { ids }),
   artworkResultsClear: (by: { ids: number[] } | { state: string }) =>
     request<{ removed: number }>(

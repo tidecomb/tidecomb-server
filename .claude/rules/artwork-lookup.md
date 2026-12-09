@@ -50,6 +50,13 @@ one row (a newer lookup replaces it), anyone who can write the library sees and 
 Each row keeps its run's `fill` (`''` = not recorded) and Apply chosen is narrowed to it, except fields named in `replace` (`rowWants`, mirrored by `rowFill`; `trackChanges` mirrors `changes`). A group only partly written is split: the files missed get their own row, never `applied`. A bulk run leaves out files that have a row unless "Look these up again" (the summary's `looked_up_rows` says where they are); a one-file lookup answers from the row unless
 `?fresh=1`. Clear by tab is `?state=` across every library the caller writes (not the page's library filter).
 
+**Custom search** (`artworksearch.go`, `Lookup.Manual`, `artworksearch.tsx`): typed text, one named source, never written
+to a file and never auto-applied. On a row it only **appends** (apply refers to candidates by index) and dedupes by
+release, not by name, so the other catalog's cover of the same album stays. MusicBrainz is album-only.
+
+**Decisions on Album art.** One pick per row (a cover, or "None of these" = `NO_COVER`) and one button; rows have no
+Apply or Skip of their own. A reload drops only picks their row has no use for (`keptPicks`): never clear them all.
+
 **Web** (also governed by `frontend.md`). Entries: the file page's Tools › Artwork Lookup… (`artworklookupdialog.tsx`)
 and the selection bar's Artwork Lookup…, routed by `routeLookup` (exactly one audio file opens the one-file dialog, more
 open the bulk run, `artworklookupmany.tsx`). Both are **absent** unless `/api/version` lists `artwork.lookup` and

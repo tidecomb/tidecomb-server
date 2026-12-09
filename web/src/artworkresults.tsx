@@ -3,9 +3,12 @@
 // Duplicates' layout (the dup-group cards and the always-there
 // selection-bar), not a contact sheet: one wide row per lookup (an album
 // group or a single), what the files have now on the left, the candidates
-// as a horizontal strip of covers on the right. Clicking a cover chooses it
-// for that row; Apply chosen applies every chosen row as one small job in
-// the artwork slot. Rows belong to files, not to a user or a run: anyone who
+// as a horizontal strip of covers on the right. A row's pick is one cover or,
+// while it waits for a decision, "None of these"; the one button in the bar
+// applies every picked cover as one small job in the artwork slot and skips
+// the rest of the picks. Rows have no Apply or Skip of their own, and a pick
+// stays until its row has no use for it (keptPicks). Custom search adds
+// covers to a row from text the user types. Rows belong to files, not to a user or a run: anyone who
 // can write the library sees and decides them.
 //
 // While lookups are off the page still shows (it is how anyone discovers
@@ -47,11 +50,18 @@ import {
   rowChanges,
   rowFill,
   trackChanges,
+  keptPicks,
+  NO_COVER,
   rowOffersSkip,
   runOutcome,
+  SearchTerms,
+  SOURCE_LABELS,
+  splitPicks,
+  submitLabel,
   tabOffersClear,
 } from "./artworklookup";
 import { notifyArtworkResults } from "./artworklookupdialog";
+import { ArtworkSearchForm } from "./artworksearch";
 import { GridThumb } from "./components";
 import { paramsToHash } from "./routes";
 
@@ -181,7 +191,7 @@ function AlbumArtResults({
   const [counts, setCounts] = useState<Partial<Record<ResultState, number>>>({});
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  // row id -> chosen candidate index
+  // row id -> chosen candidate index, or NO_COVER
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [applying, setApplying] = useState<ArtworkRun>();
   const [busy, setBusy] = useState(false);
@@ -218,6 +228,7 @@ function AlbumArtResults({
       ]);
       if (!live.current) return;
       setPage(p);
+      setChosen((prev) => keptPicks(prev, p.rows));
       setCounts(Object.fromEntries(RESULT_TABS.map((t, i) => [t.state, tabs[i].total])));
       setError("");
     } catch (e) {
@@ -226,13 +237,11 @@ function AlbumArtResults({
   }, [tab, library, run, only, offset]);
 
   useEffect(() => {
-    setChosen({});
     load();
   }, [load]);
 
   // A decision changes the rows and the sidebar's count.
   const afterDecision = async () => {
-    setChosen({});
     await load();
     notifyArtworkResults();
   };
@@ -247,7 +256,7 @@ function AlbumArtResults({
       .catch(() => {});
   }, []);
 
-  const watch = (runId?: string) => {
+  const watch = (runId?: string, note = "") => {
     polling.current = window.setInterval(async () => {
       try {
         const j = await api.artworkLookupStatus();
@@ -258,7 +267,7 @@ function AlbumArtResults({
           if (j.run === runId && j.result) {
             const o = runOutcome(j.result, j.error ? "failed" : "completed", j.error);
             if (o.warn) setError(o.headline);
-            else setMsg(o.headline);
+            setMsg([o.warn ? "" : o.headline, note].filter(Boolean).join(" "));
           }
           await afterDecision();
           return;
@@ -274,22 +283,56 @@ function AlbumArtResults({
     }, POLL_MS);
   };
 
-  const apply = async (choices: { row: number; candidate: number }[]) => {
-    if (choices.length === 0) return;
+  // The one button: apply the picked covers, then skip the "None of these"
+  // rows. A refused apply skips nothing, so every pick is still there.
+  const submit = async () => {
+    const picks = splitPicks(chosen);
     setError("");
     setMsg("");
+    setBusy(true);
     try {
-      const j = await api.artworkResultsApply({
-        choices,
-        fill: FILL_ORDER.filter((f) => state.fill.includes(f)),
-        replace,
-      });
+      const j = picks.apply.length
+        ? await api.artworkResultsApply({
+            choices: picks.apply,
+            fill: FILL_ORDER.filter((f) => state.fill.includes(f)),
+            replace,
+          })
+        : undefined;
+      let note = "";
+      try {
+        if (picks.skip.length) note = `Skipped ${(await api.artworkResultsSkip(picks.skip)).skipped}.`;
+      } catch (e) {
+        if (live.current) setError(String((e as Error).message ?? e));
+      }
       if (!live.current) return;
-      setApplying(j);
-      watch(j.run);
+      if (j) {
+        setApplying(j);
+        watch(j.run, note);
+      } else {
+        setMsg(note);
+        await afterDecision();
+      }
     } catch (e) {
       if (live.current) setError(String((e as Error).message ?? e));
+    } finally {
+      if (live.current) setBusy(false);
     }
+  };
+
+  // A custom search changes one row, replaced in place: it stays on screen
+  // even when it now belongs to another tab, and nothing else moves.
+  const search = async (id: number, terms: SearchTerms) => {
+    const res = await api.artworkResultsSearch(id, terms);
+    if (live.current) {
+      setPage((p) => p && { ...p, rows: p.rows.map((x) => (x.id === id ? res.row : x)) });
+      const tabs = await Promise.all(
+        RESULT_TABS.map((t) => api.artworkResults({ state: t.state, library, run, rows: only, limit: 1 }))
+      );
+      if (live.current) setCounts(Object.fromEntries(RESULT_TABS.map((t, i) => [t.state, tabs[i].total])));
+      notifyArtworkResults();
+    }
+    const found = res.added ? `Added ${res.added} cover${res.added === 1 ? "" : "s"} at the end.` : "No new covers found.";
+    return [found, ...(res.errors ?? [])].join(" ");
   };
 
   const act = async (f: () => Promise<string>) => {
@@ -306,11 +349,6 @@ function AlbumArtResults({
       if (live.current) setBusy(false);
     }
   };
-  const skip = (ids: number[]) =>
-    act(async () => {
-      const r = await api.artworkResultsSkip(ids);
-      return `Skipped ${r.skipped}.`;
-    });
   const clearRows = (ids: number[]) =>
     act(async () => {
       const r = await api.artworkResultsClear({ ids });
@@ -333,7 +371,7 @@ function AlbumArtResults({
   const writable = libs.filter((l) => session.admin || session.roles?.[l.id] === "admin");
   const libName = (id: string) => libs.find((l) => l.id === id)?.name ?? id;
   const rows = page?.rows ?? [];
-  const choices = Object.entries(chosen).map(([row, candidate]) => ({ row: Number(row), candidate }));
+  const picks = splitPicks(chosen);
   const now = Math.floor(Date.now() / 1000);
   const total = page?.total ?? 0;
   const disabled = busy || !!applying;
@@ -384,8 +422,8 @@ function AlbumArtResults({
           </span>
         )}
         <span className="album-art-bar-end">
-          <button onClick={() => apply(choices)} disabled={disabled || choices.length === 0}>
-            Apply chosen{choices.length ? ` (${choices.length})` : ""}
+          <button onClick={submit} disabled={disabled || picks.apply.length + picks.skip.length === 0}>
+            {submitLabel(picks.apply.length, picks.skip.length)}
           </button>
           {tabOffersClear(tab) && (counts[tab] ?? 0) > 0 && (
             <button onClick={clearTab} disabled={disabled}>
@@ -420,7 +458,7 @@ function AlbumArtResults({
       {msg && <div className="bulk-note">{msg}</div>}
       {applying && (
         <div className="bulk-note">
-          Applying {applying.done ?? 0} of {applying.total ?? choices.length}…
+          Applying {applying.done ?? 0} of {applying.total ?? picks.apply.length}…
         </div>
       )}
       {slotBusy && !applying && (
@@ -472,8 +510,7 @@ function AlbumArtResults({
               return next;
             })
           }
-          onApply={() => chosen[r.id] !== undefined && apply([{ row: r.id, candidate: chosen[r.id] }])}
-          onSkip={() => skip([r.id])}
+          onSearch={(terms) => search(r.id, terms)}
           onClear={() => clearRows([r.id])}
         />
       ))}
@@ -505,8 +542,7 @@ function ResultRow({
   disabled,
   onChoose,
   onDeselect,
-  onApply,
-  onSkip,
+  onSearch,
   onClear,
 }: {
   r: ArtworkResult;
@@ -518,14 +554,14 @@ function ResultRow({
   disabled: boolean;
   onChoose: (i: number) => void;
   onDeselect: () => void;
-  onApply: () => void;
-  onSkip: () => void;
+  onSearch: (terms: SearchTerms) => Promise<string>;
   onClear: () => void;
 }) {
   // The candidate the left side previews: the user's choice, else the
   // applied one, else the best.
   const shown = chosen ?? (r.applied >= 0 ? r.applied : 0);
-  const cand = r.candidates[shown];
+  const cand = chosen === NO_COVER ? undefined : r.candidates[shown];
+  const [searching, setSearching] = useState(false);
   const writes = rowFill(fill, r.fill, replace);
   const changes = cand ? rowChanges(r.files, cand, writes, replace) : [];
   const [open, setOpen] = useState(false);
@@ -556,20 +592,14 @@ function ResultRow({
               Deselect
             </button>
           )}
-          {r.candidates.length > 0 && (
-            <button
-              onClick={onApply}
-              disabled={disabled || chosen === undefined}
-              title={chosen === undefined ? "Select a cover first" : undefined}
-            >
-              Apply
-            </button>
-          )}
-          {rowOffersSkip(r.state) && (
-            <button onClick={onSkip} disabled={disabled}>
-              Skip
-            </button>
-          )}
+          <button
+            className="linklike"
+            onClick={() => setSearching(!searching)}
+            aria-expanded={searching}
+            title="Search a catalog with your own artist and album or song"
+          >
+            Custom search {searching ? "▾" : "▸"}
+          </button>
           <button
             className="linklike"
             onClick={onClear}
@@ -595,6 +625,7 @@ function ResultRow({
                 {r.files.filter((f) => f.has_cover).length} of {r.files.length} have artwork now
               </div>
             )}
+            {chosen === NO_COVER && <div className="hint">Will be skipped; nothing is changed.</div>}
             {changes.length > 0 ? (
               <ul className="artwork-changes">
                 {changes.map((c) => (
@@ -648,6 +679,7 @@ function ResultRow({
                     <span className="art-cand-caption">
                       {[KIND_LABELS[c.kind] ?? c.kind, c.year].filter(Boolean).join(" · ")}
                     </span>
+                    <span className="art-cand-caption">{SOURCE_LABELS[c.source] ?? c.source}</span>
                     <span className="art-cand-caption">
                       {c.score.toFixed(2)}
                       {applied ? " ✓ applied" : ""}
@@ -656,8 +688,31 @@ function ResultRow({
               );
             })
           )}
+          {rowOffersSkip(r.state) && r.candidates.length > 0 && (
+            <button
+              role="listitem"
+              className={"art-cand art-none" + (chosen === NO_COVER ? " chosen" : "")}
+              onClick={() => onChoose(NO_COVER)}
+              disabled={disabled}
+              title="Skip this one: it moves to the Skipped tab"
+              aria-pressed={chosen === NO_COVER}
+            >
+              <span className="art-cand-cover">None of these</span>
+              <span className="art-cand-caption">skip</span>
+            </button>
+          )}
         </div>
       </div>
+      {searching && (
+        <ArtworkSearchForm
+          single={r.single}
+          artist={r.artist || r.files[0]?.artist || ""}
+          album={r.album || r.files[0]?.album || ""}
+          title={r.title || r.files[0]?.title || ""}
+          disabled={disabled}
+          onSearch={onSearch}
+        />
+      )}
       {open && (
         <div className="art-tracks">
           {cand && (

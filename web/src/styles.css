@@ -3387,6 +3387,11 @@ table.files td.lib-open { text-align: center; padding-left: 16px; padding-right:
 }
 .art-cand-cover img { width: 100%; height: 100%; object-fit: cover; }
 .art-cand-cover .noimg { font-size: 11px; color: var(--text-dim); }
+.art-none .art-cand-cover { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px; font-size: 12px; color: var(--text-dim); }
+.art-search { border-top: 1px solid var(--border); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.artwork-lookup .art-search { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; }
+.art-search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.art-search-row input:not([type]) { flex: 1 1 180px; min-width: 0; }
 .art-cand-caption { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .album-art-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px 0; }
 @media (max-width: 720px) {

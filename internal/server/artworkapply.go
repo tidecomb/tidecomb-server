@@ -17,6 +17,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/artlookup"
 	"github.com/tidecomb/tidecomb-server/internal/catalogid"
+	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/scan"
 	"github.com/tidecomb/tidecomb-server/internal/search"
 	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
@@ -64,6 +65,13 @@ type candidateRef struct {
 	Album    string `json:"a,omitempty"` // Candidate.WriteAlbum
 	Genre    string `json:"g,omitempty"`
 	Year     string `json:"y,omitempty"`
+	// How the candidate is shown, for a results row it is not already on
+	// (one found by a custom search).
+	Name   string  `json:"n,omitempty"` // the catalog's album name
+	Artist string  `json:"r,omitempty"`
+	Kind   string  `json:"k,omitempty"`
+	Thumb  string  `json:"h,omitempty"`
+	Score  float64 `json:"c,omitempty"`
 }
 
 const candidateRefTTL = 24 * time.Hour
@@ -320,6 +328,8 @@ func lookupFailed(w http.ResponseWriter, err error) {
 // every gate apply would refuse it at (coverWritable), so no request is
 // spent on a file that cannot take the result.
 // has_cover is ignored: one file always looks up.
+// With ?artist= it is a custom search (artworksearch.go): only what that
+// search found, and the file's results row is neither read nor written.
 func (s *Server) handleArtworkCandidates(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	f := s.fileByID(w, r)
@@ -334,6 +344,14 @@ func (s *Server) handleArtworkCandidates(w http.ResponseWriter, r *http.Request)
 	client, fill, ok := s.artworkLookup(w, r, nil)
 	if !ok {
 		return
+	}
+	var custom *artworkSearchTerms
+	if q := r.URL.Query(); q.Has("artist") {
+		custom = &artworkSearchTerms{Source: q.Get("source"), Artist: q.Get("artist"), Album: q.Get("album"), Title: q.Get("title")}
+		if e := custom.check(); e != nil {
+			s.fail(w, e)
+			return
+		}
 	}
 	// Every gate apply would fail is checked before a request is spent:
 	// the kind and format, kid3, offline, trash, mount, two pictures.
@@ -353,14 +371,25 @@ func (s *Server) handleArtworkCandidates(w http.ResponseWriter, r *http.Request)
 
 	// A file with a results row is answered from it (Revision §5: no
 	// re-asking within the retention), unless the user asks again.
-	row, err := s.store.ArtworkLookupForFile(ctx, f.ID, time.Now().Unix())
-	if err != nil {
-		s.internalError(w, err)
-		return
+	var row *db.ArtworkLookup
+	if custom == nil {
+		row, err = s.store.ArtworkLookupForFile(ctx, f.ID, time.Now().Unix())
+		if err != nil {
+			s.internalError(w, err)
+			return
+		}
 	}
 	var res artlookup.Result
 	var from *artworkRowRef
-	if row != nil && r.URL.Query().Get("fresh") != "1" {
+	if custom != nil {
+		res, err = s.newArtLookup(client).Manual(ctx, custom.Source, custom.Artist, custom.Album, custom.Title)
+		if err != nil {
+			if ctx.Err() == nil {
+				lookupFailed(w, err)
+			}
+			return
+		}
+	} else if row != nil && r.URL.Query().Get("fresh") != "1" {
 		res = artlookup.Result{Candidates: rowCandidates(*row)}
 		from = &artworkRowRef{ID: row.ID, State: row.State, Applied: row.Applied, LookedUpAt: row.LookedUpAt, ExpiresAt: row.ExpiresAt}
 	} else {
@@ -388,7 +417,8 @@ func (s *Server) handleArtworkCandidates(w http.ResponseWriter, r *http.Request)
 		Skipped: res.Skipped, Errors: res.Errors, Result: from}
 	for _, c := range res.Candidates {
 		ref := candidateRef{File: f.ID, Issued: now, Source: c.Source, ID: c.ID, ImageURL: c.ImageURL,
-			Album: c.WriteAlbum, Genre: c.Genre, Year: c.Year}
+			Album: c.WriteAlbum, Genre: c.Genre, Year: c.Year,
+			Name: c.Album, Artist: c.Artist, Kind: c.Kind, Thumb: c.ThumbURL, Score: c.Score}
 		out.Candidates = append(out.Candidates, artworkCandidateView{
 			Ref: s.signRef(ref), Candidate: c, Tier: tierOf(c.Score),
 			Changes: changes(cur, ref, fill, idsWritable),

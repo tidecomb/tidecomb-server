@@ -712,6 +712,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/artwork/results/count", s.auth(s.handleArtworkResultsCount))
 	mux.Handle("POST /api/artwork/results/apply", s.auth(s.handleArtworkResultsApply))
 	mux.Handle("POST /api/artwork/results/skip", s.auth(s.handleArtworkResultsSkip))
+	mux.Handle("POST /api/artwork/results/search", s.auth(s.handleArtworkResultsSearch))
 	mux.Handle("DELETE /api/artwork/results", s.auth(s.handleArtworkResultsClear))
 	mux.Handle("GET /api/files/{id}/keyframes", s.auth(s.handleKeyframes))
 	mux.Handle("GET /api/files/{id}/waveform", s.auth(s.handleWaveform))

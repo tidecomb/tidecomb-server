@@ -361,6 +361,34 @@ func (s *Store) SetArtworkLookupState(ctx context.Context, id int64, state strin
 	return err
 }
 
+// ErrNoArtworkLookup reports a row that is not there.
+var ErrNoArtworkLookup = errors.New("no such artwork lookup row")
+
+// UpdateArtworkCandidates rewrites a row's candidates and state from what
+// they are now, in one transaction, so two searches on a row cannot lose each
+// other's additions.
+func (s *Store) UpdateArtworkCandidates(ctx context.Context, id int64, update func(candidates, state string) (string, string)) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var candidates, state string
+	err = tx.QueryRowContext(ctx, "SELECT candidates, state FROM artwork_lookups WHERE id = ?", id).Scan(&candidates, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoArtworkLookup
+	}
+	if err != nil {
+		return err
+	}
+	candidates, state = update(candidates, state)
+	if _, err := tx.ExecContext(ctx, "UPDATE artwork_lookups SET candidates = ?, state = ? WHERE id = ?",
+		candidates, state, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // DeleteArtworkLookups removes rows (Clear), returning how many went.
 func (s *Store) DeleteArtworkLookups(ctx context.Context, ids []int64) (int64, error) {
 	if len(ids) == 0 {

@@ -91,8 +91,8 @@ What that buys you in practice:
   - **Downloads** of optional components: fetches a URL and checksum pinned in
     this repo's own source, once, when an admin presses Install.
   - **Online artwork lookup** for audio: when a user with write access to a
-    library runs a lookup, sends the artist, album and title text (or a
-    release's catalog id) to Apple's iTunes Search API and to MusicBrainz and
+    library runs a lookup, sends the artist, album and title text, from the
+    tags or typed into a custom search (or a release's catalog id) to Apple's iTunes Search API and to MusicBrainz and
     the Cover Art Archive, and nowhere else (`itunes.apple.com`,
     `*.mzstatic.com`, `musicbrainz.org`, `coverartarchive.org`, `archive.org`
     and `*.archive.org`). See [Online artwork lookup](docs/user/artwork-lookup.md).

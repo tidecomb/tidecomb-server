@@ -484,7 +484,7 @@ export const RESULT_TABS: { state: ResultState; label: string }[] = [
 // tabOffersClear: "Clear all" is offered on every tab but To review.
 // Clearing review rows wholesale would throw away the decisions the page
 // exists for (and the next run would ask the catalogs again); a single
-// review row can still be cleared, and Skip is the way to dismiss one.
+// review row can still be cleared, and "None of these" is the way to dismiss one.
 export function tabOffersClear(state: ResultState): boolean {
   return state !== "review";
 }
@@ -679,4 +679,85 @@ export function saveReplace(store: Pick<Storage, "setItem"> | undefined, key: st
 // lookups fill (the server refuses a replace outside fill).
 export function replaceFor(ticked: ReplaceField[], fill: ArtworkFillField[]): ReplaceField[] {
   return REPLACE_FIELDS.filter((f) => ticked.includes(f) && fill.includes(f));
+}
+
+// --- decisions on Album art -------------------------------------------------
+
+export const SOURCE_LABELS: Record<string, string> = { itunes: "iTunes", musicbrainz: "MusicBrainz" };
+
+// NO_COVER is the "None of these" pick: the row is skipped.
+export const NO_COVER = -1;
+
+// splitPicks sorts the picks (row id -> candidate index or NO_COVER) into
+// what is applied and what is skipped.
+export function splitPicks(picks: Record<number, number>): {
+  apply: { row: number; candidate: number }[];
+  skip: number[];
+} {
+  const apply: { row: number; candidate: number }[] = [];
+  const skip: number[] = [];
+  for (const [row, candidate] of Object.entries(picks)) {
+    if (candidate === NO_COVER) skip.push(Number(row));
+    else apply.push({ row: Number(row), candidate });
+  }
+  return { apply, skip };
+}
+
+// submitLabel says what the one button will do.
+export function submitLabel(apply: number, skip: number): string {
+  if (apply && skip) return `Apply ${apply}, skip ${skip}`;
+  if (apply) return `Apply ${apply}`;
+  if (skip) return `Skip ${skip}`;
+  return "Apply chosen";
+}
+
+// keptPicks drops only the picks the listed rows have no use for any more: a
+// row that is gone, a cover now applied, a skip of a row no longer waiting.
+// Everything else survives a reload, so acting on one row never costs the
+// choices made on others.
+export function keptPicks(
+  picks: Record<number, number>,
+  rows: { id: number; state: string; applied: number; candidates: unknown[] }[]
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const r of rows) {
+    const p = picks[r.id];
+    if (p === undefined) continue;
+    if (p === NO_COVER ? r.state !== "review" : p >= r.candidates.length) continue;
+    if (r.state === "applied" && r.applied === p) continue;
+    out[r.id] = p;
+  }
+  return out;
+}
+
+// --- custom search ----------------------------------------------------------
+
+export interface SearchTerms {
+  source: "itunes" | "musicbrainz";
+  artist: string;
+  // Exactly one is sent: what is searched for.
+  album?: string;
+  title?: string;
+}
+
+// cleanSearchText drops what keeps a catalog from finding a release: featured
+// artists and mix, edit or version notes. It only pre-fills the search form,
+// where the user sees and edits it; nothing is written. Text that is all notes
+// is left as it was.
+export function cleanSearchText(s: string): string {
+  const t = s
+    .replace(
+      /\s*[([{][^)\]}]*\b(?:feat|ft|featuring|mix|remix|edit|version|remaster|remastered)(?![\p{L}\p{N}])[^)\]}]*[)\]}]/giu,
+      ""
+    )
+    .replace(/\s+-\s+[^-]*\b(?:mix|remix|edit|version|remaster|remastered)\b[^-]*$/i, "")
+    .replace(/\s+(?:feat\.?|ft\.|featuring)\s+.*$/i, "")
+    .trim();
+  return t || s.trim();
+}
+
+// newCandidates are the ones in found that have is missing, by release: the
+// same album name from the other catalog is another candidate.
+export function newCandidates<T extends { source: string; id?: string }>(have: T[], found: T[]): T[] {
+  return found.filter((f) => !have.some((h) => h.source === f.source && h.id === f.id));
 }

@@ -3068,8 +3068,17 @@ paths:
         when the candidates were found. `fresh=1` asks the catalogs anyway and
         replaces the file's row (a file in an album group's row is taken out
         of it into its own). A file with no row gets none from this route.
+
+        **Custom search**: with `artist` and exactly one of `album` and `title`,
+        only that typed text is searched, in the one `source` named, and only
+        what it found is returned. No results row is read or written. 400 for
+        bad terms, as `POST /artwork/results/search`.
       parameters:
         - { $ref: "#/components/parameters/FileId" }
+        - { name: artist, in: query, schema: { type: string, maxLength: 200 }, description: "Makes this a custom search." }
+        - { name: album, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: title, in: query, schema: { type: string, maxLength: 200 }, description: "A song title; iTunes only." }
+        - { name: source, in: query, schema: { type: string, enum: [itunes, musicbrainz], default: itunes } }
         - { name: fresh, in: query, schema: { type: string, enum: ["1"] }, description: "Ask the catalogs even when the file has a results row (Search again), replacing the row." }
       responses:
         "200":
@@ -3315,6 +3324,47 @@ paths:
         "404": { description: "A chosen row does not exist, has expired, or is in a library the caller cannot write.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "Lookups are turned off; a library is being scanned or converted; or another artwork run is in progress.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "More than 500 choices, or `fill` names a field the admin does not allow.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /artwork/results/search:
+    post:
+      tags: [media]
+      summary: Search one artwork lookup result again with typed text
+      description: |
+        Custom search for one result row: the caller's own artist and album
+        or song title in place of the files' tags, asked of one catalog,
+        synchronously. Releases the row does not already hold are **appended**
+        to its `candidates` (existing indexes do not move; at most 40), and a
+        row in `nothing` or `skipped` that gains one returns to `review`.
+        Nothing is applied and no file is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [row, artist]
+              properties:
+                row: { type: integer, format: int64 }
+                source: { type: string, enum: [itunes, musicbrainz], default: itunes }
+                artist: { type: string, maxLength: 200 }
+                album: { type: string, maxLength: 200, description: "Give exactly one of album and title." }
+                title: { type: string, maxLength: 200, description: "A song title; iTunes only." }
+      responses:
+        "200":
+          description: "The row as it is now."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [row, added]
+                properties:
+                  row: { $ref: "#/components/schemas/ArtworkResult" }
+                  added: { type: integer, description: "How many candidates were appended." }
+                  errors: { type: array, items: { type: string } }
+        "400": { description: "Bad body: unknown source, no artist, not exactly one of album and title, a song search on MusicBrainz, or text over 200 characters.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "No such result among the libraries the caller can write.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "Online artwork lookup is turned off by the server's admin.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "The catalog is refusing requests (rate limit); nothing was changed.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "The catalog could not be asked.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /artwork/results/skip:
     post:
       tags: [edit]

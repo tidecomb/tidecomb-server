@@ -34,6 +34,10 @@ import {
   Failure,
   FILL_LABELS,
   fillOf,
+  isPlaceholderAlbum,
+  newCandidates,
+  SearchTerms,
+  SOURCE_LABELS,
   FILL_ORDER,
   loadChoices,
   saveChoices,
@@ -41,6 +45,7 @@ import {
   untickedOf,
   wroteSentence,
 } from "./artworklookup";
+import { ArtworkSearchForm } from "./artworksearch";
 
 // ---- whether to offer the entry at all ----
 
@@ -214,7 +219,6 @@ const KIND_LABELS: Record<string, string> = {
   single: "Single",
   compilation: "Compilation",
 };
-const SOURCE_LABELS: Record<string, string> = { itunes: "iTunes", musicbrainz: "MusicBrainz" };
 
 function failureOf(e: unknown): Failure {
   if (e instanceof ApiError) return describeFailure(e.status, e.body, e.message);
@@ -250,6 +254,7 @@ export function ArtworkLookupDialog({
   const [failure, setFailure] = useState<Failure>();
   const [applied, setApplied] = useState<{ result: ArtworkApplyResult; index: number; auto: boolean }>();
   const [runBusy, setRunBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -328,6 +333,18 @@ export function ArtworkLookupDialog({
       setFailure(failureOf(e));
       setStep(answer ? "list" : "options");
     }
+  };
+
+  // A custom search adds to the list, so the indexes in use do not move, and
+  // never applies by itself.
+  const search = async (terms: SearchTerms) => {
+    const found = await api.artworkCandidates(file.id, false, { ...terms } as Record<string, string>);
+    const added = newCandidates(answer?.candidates ?? [], found.candidates);
+    if (live.current) {
+      setAnswer((a) => a && { ...a, skipped: false, candidates: [...a.candidates, ...added] });
+    }
+    const note = added.length ? `Added ${added.length} cover${added.length === 1 ? "" : "s"} at the end.` : "No new covers found.";
+    return [note, ...(found.errors ?? [])].join(" ");
   };
 
   const toggleFill = (f: ArtworkFillField, on: boolean) =>
@@ -448,8 +465,28 @@ export function ArtworkLookupDialog({
                       : ""}{" "}
                   {answer.file.has_cover ? "The file has artwork now; using one replaces it." : "The file has no artwork."}
                 </span>
-                <button onClick={() => lookUp(true)}>Search again</button>
+                <button onClick={() => setSearching(!searching)} aria-expanded={searching}>
+                  Custom search {searching ? "▾" : "▸"}
+                </button>
+                <button
+                  onClick={() => {
+                    setSearching(false);
+                    lookUp(true);
+                  }}
+                >
+                  Search again
+                </button>
               </div>
+              {searching && (
+                <ArtworkSearchForm
+                  single={!file.album || isPlaceholderAlbum(file.album)}
+                  artist={file.artist ?? ""}
+                  album={file.album ?? ""}
+                  title={file.title ?? ""}
+                  disabled={false}
+                  onSearch={search}
+                />
+              )}
               {answer.skipped && (
                 <div className="bulk-note">
                   Nothing was sent: the file has no artist (or, without an album, no title) and no

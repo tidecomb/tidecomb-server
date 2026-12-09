@@ -134,8 +134,10 @@ have now on the left and a strip of candidate covers on the right.
 
 - **Tabs**: To review, Applied, Nothing found, Skipped, each with its count. A
   library filter narrows the list; a link from a run shows only that run's files.
-- **Choose a cover** in a row, then **Apply chosen** applies every chosen row in
-  one go (or Apply on one row). **Deselect** takes a row's choice back.
+- **Pick one thing in each row**: a cover, or **None of these** (on rows to
+  review). Nothing happens until you press the button at the top, which says
+  what it will do, such as **Apply 2, skip 1**. Rows you picked nothing in stay
+  as they are. **Deselect** takes a row's pick back.
 - **The track count** ("2 tracks ▸") opens a list of what each track would get:
   the picture, each tag filled, replaced or kept, and the catalog id. Applying
   keeps to the fields that were ticked when the lookup ran, plus any ticked
@@ -146,7 +148,8 @@ have now on the left and a strip of candidate covers on the right.
   for you): when ticked, applying overwrites those values even when the files
   already have them, so wrong tags can be corrected. Each row shows which values
   it would fill, replace or keep.
-- **Skip** dismisses a row you do not want. **Clear** removes a row on any tab,
+- **None of these** moves a row to Skipped, so later runs leave its tracks
+  alone. **Clear** forgets a row on any tab,
   or a whole Applied, Nothing found or Skipped tab at once (across every
   library you can change); To review is cleared one row at a time.
 - **Each row expires on its own** after the number of days the admin set, and
@@ -158,10 +161,24 @@ decision (an album counts once), in libraries you can change. It is hidden at
 0 and while the feature is off, and is updated when the dashboard loads, when a
 run finishes and after a decision; it does not poll.
 
+## Custom search
+
+When none of the covers is right, **Custom search** (under a row on Album art,
+and in the one-file dialog) lets you type the artist and the album or song to
+search for. It starts from the tags with featured artists and mix or version
+notes removed, such as "(ft. Someone)" or "(Dance Mix)"; edit it as you like,
+for example to add a second artist the release is credited to. Choose iTunes,
+or MusicBrainz for an album search. Covers it finds are added after the ones
+already there, and none is applied until you pick it.
+
+The text you type is used only for that search. Applying a cover found this way
+writes what applying any cover writes; the track's artist and title are not
+changed.
+
 ## What is sent, and where
 
 A lookup sends **the artist, album and title text** of the track or album being
-looked up, or, when the file already carries one, **the release's catalog id**
+looked up (or what you type into a custom search), or, when the file already carries one, **the release's catalog id**
 (see [Catalog ids](#catalog-ids-written-into-your-files)). Nothing else: no
 file name or path, no other tags, no server name or id, no user name, no
 cookies.
@@ -173,7 +190,7 @@ catalog redirects somewhere else:
 |---|---|---|
 | `itunes.apple.com` | Apple (iTunes Search API) | searching for albums and songs |
 | `*.mzstatic.com` | Apple | the cover images |
-| `musicbrainz.org` | MetaBrainz Foundation (MusicBrainz) | searching when iTunes has no confident match |
+| `musicbrainz.org` | MetaBrainz Foundation (MusicBrainz) | searching when iTunes has no confident match, or when you choose it in a custom search |
 | `coverartarchive.org` | MetaBrainz Foundation and the Internet Archive (Cover Art Archive) | the cover images for MusicBrainz releases |
 | `archive.org`, `*.archive.org` | Internet Archive | where the Cover Art Archive keeps its images |
 

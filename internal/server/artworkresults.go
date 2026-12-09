@@ -25,6 +25,7 @@ import (
 //	GET    /api/artwork/results/count     rows in review the caller can write
 //	POST   /api/artwork/results/apply     {choices: [{row, candidate}], fill, replace}: a small run
 //	POST   /api/artwork/results/skip      {ids}
+//	POST   /api/artwork/results/search    custom search for a row (artworksearch.go)
 //	DELETE /api/artwork/results?ids=|state=   Clear
 //
 // Rows belong to files, not to a user or a run: anyone who can write a
@@ -631,7 +632,8 @@ func (s *Server) recordOneFileApply(ctx context.Context, fileID string, ref cand
 	})
 	if idx < 0 {
 		cands = append(cands, artlookup.Candidate{Source: ref.Source, ID: ref.ID, ImageURL: ref.ImageURL,
-			ThumbURL: ref.ImageURL, WriteAlbum: ref.Album, Album: ref.Album, Genre: ref.Genre, Year: ref.Year})
+			ThumbURL: ref.Thumb, WriteAlbum: ref.Album, Album: ref.Name, Genre: ref.Genre, Year: ref.Year,
+			Artist: ref.Artist, Kind: ref.Kind, Score: ref.Score})
 		idx = len(cands) - 1
 	}
 	if len(old.FileIDs) == 1 && old.FileIDs[0] == fileID && idx < len(rowCandidates(*old)) {
