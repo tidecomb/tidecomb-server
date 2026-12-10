@@ -349,8 +349,9 @@ tidecomb similar photo --max-difference 15    # match more loosely (0-40, defaul
 - Files on disk but **not yet in the index** cannot be shown (they have no
   record id); they are counted and reported so a group is never quietly
   missing a copy. Run `tidecomb scan` first for complete results.
-- Requires `czkawka_cli` on `PATH` (it is optional and installed separately). Without it the command says so and does nothing;
-  the exact-duplicate tool is unaffected.
+- Requires `czkawka_cli`. The container image and the macOS app bundle it; when you build from source it is
+  optional and must be on `PATH`. Without it the command says so and does nothing; the exact-duplicate tool is
+  unaffected.
 
 ### Tuning a slow or memory-hungry run
 

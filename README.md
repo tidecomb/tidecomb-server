@@ -19,7 +19,8 @@ files and can fall back to a live software transcode when a client can't play on
 apart is where the metadata lives (below), and that it edits it: ratings, tags,
 chapters, subtitles, cuts.
 
-What it isn't is a living-room media center: there is no TV app, no
+What it isn't is a living-room media center: there is no TV app yet (a Roku app
+is in development; Apple TV is a possibility, but not planned yet), no
 hardware-accelerated transcoding, no live TV or DVR. So running it alongside Plex
 or Jellyfin is a reasonable setup: keep one of those for the TV, and use this to
 own, search and fix the underlying files.
@@ -48,8 +49,9 @@ What that buys you in practice:
   found from the index alone, with no file reads, so the answer is instant even
   on a large library. *Similar* media — the same photo resized, a video
   re-encoded at a lower bitrate, a song ripped twice — shares no bytes, so it is
-  found by perceptual hashing through the optional
-  [Czkawka](https://github.com/qarmin/czkawka) helper. Either way you review
+  found by perceptual hashing with the bundled
+  [Czkawka](https://github.com/qarmin/czkawka) helper (optional when you build
+  from source). Either way you review
   the groups in the dashboard and move, organize or delete the extras. Plex and
   Jellyfin have nothing like it; it is a separate tool you run by hand.
   See [Finding duplicates](docs/user/usage.md#finding-duplicates).
@@ -122,16 +124,17 @@ Worth knowing before you install it:
 - **Subtitles aren't searchable.** Cue text never enters the index — only
   whether a file has a subtitle track at all is. (Playback, editing and
   deletion of text-based tracks are supported; see above.)
-- **No online metadata scraping** — no TMDB, no posters or fanart, nothing
-  for video or photos. The one exception is optional, off by default, and for
-  audio only: [online artwork lookup](docs/user/artwork-lookup.md) finds a
+- **No online metadata lookup for video or photos** — no TMDB, no posters or
+  fanart. For audio there is one optional feature, off by default:
+  [online artwork lookup](docs/user/artwork-lookup.md) finds a
   missing album cover and fills a missing album, genre or year. Picard and
   beets are far better at *acquiring* correct metadata than this will ever
   be; a good pairing is Picard or beets to acquire, this to curate, search
   and serve.
 - **No automatic camera-roll backup.** The Apple app can select and upload
   photos/videos from the camera roll manually; nothing runs unattended in the
-  background yet, and Android has no upload path at all. For hands-off backup
+  background yet, and Android has no upload path yet (manual upload is planned
+  for a later release). For hands-off backup
   today: Syncthing, a network share, or a dedicated photo server such as
   Immich.
 - No live TV or DVR, no face detection or semantic search, no watch/resume
@@ -216,11 +219,13 @@ Building from source: `task build` builds the dashboard and then the binary (run
 ## Phone and tablet apps
 
 Native clients live in separate repos — Android (Kotlin/Compose) and Apple
-(SwiftUI, one universal app for iPhone, iPad and Mac). Both are early but
-usable: log in, browse, search, direct-play video, background audio, and
-automatic discovery of servers on your network. Android additionally has
-Android Auto; the Apple app has Picture-in-Picture and a play queue. Both can
-sync collections for offline use. Neither is distributed through an app store yet.
+(SwiftUI, one universal app for iPhone, iPad and Mac). Both are solid in day-to-day
+use: log in, browse, search, direct-play video, background audio, and
+automatic discovery of servers on your network. The Apple app also has
+Picture-in-Picture and a play queue, and plays in your vehicle through CarPlay
+in its next release. Android Auto is not supported yet. Both apps can sync
+collections for offline use. Neither is distributed through an app store yet;
+a Google Play release of the Android app is coming soon.
 
 ## Status
 
