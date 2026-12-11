@@ -1746,6 +1746,7 @@ export default function App() {
               // tree and the collection list are both stale.
               touched.forEach((id) => tree.refreshLibrary(id));
               loadCollections();
+              loadLibs(); // the sidebar's file count and size (TC-0238)
             }
           }}
         />
@@ -1771,6 +1772,7 @@ export default function App() {
               // be a folder that did not exist in the tree until now.
               if (from) tree.refreshLibrary(from);
               if (destLibrary && destLibrary !== from) tree.refreshLibrary(destLibrary);
+              loadLibs(); // both libraries' counts moved (TC-0238)
             }
           }}
         />
@@ -1791,6 +1793,9 @@ export default function App() {
             // list and the folder tree are both stale the moment it lands.
             loadPage(params, 0, false);
             if (destLibrary) tree.refreshLibrary(destLibrary);
+            // The sidebar's file count and size come from the library list,
+            // which the server now keeps current on every commit (TC-0238).
+            loadLibs();
           }}
         />
       )}
