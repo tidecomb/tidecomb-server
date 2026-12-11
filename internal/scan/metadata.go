@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -1173,6 +1174,27 @@ func videoSubdoc(t mediainfo.Tech) map[string]any {
 		"duration": t.Duration, "video_codec": t.VideoCodec,
 		"audio_codec": t.AudioCodec, "bitrate": t.Bitrate,
 	})
+	// Technical detail of the real video stream (db.VideoMeta). "unknown" is
+	// ffprobe's word for absent and is never stored.
+	vf := t.VideoFormat
+	for k, v := range map[string]string{
+		"profile": t.VideoProfile, "pix_fmt": vf.PixFmt, "color_range": vf.Range,
+		"color_space": vf.Space, "color_transfer": vf.Transfer, "color_primaries": vf.Primaries,
+	} {
+		if v != "" && v != "unknown" {
+			m[k] = v
+		}
+	}
+	if t.VideoLevel > 0 {
+		m["level"] = t.VideoLevel
+	}
+	if bd := mediainfo.BitDepth(vf.PixFmt); bd > 0 {
+		m["bit_depth"] = bd
+	}
+	if t.FrameRate > 0 {
+		// Two decimals: 29.97, not 29.97002997.
+		m["frame_rate"] = math.Round(t.FrameRate*100) / 100
+	}
 	if chs := chapterDocs(t.Chapters); len(chs) > 0 {
 		m["chapters"] = chs
 	}

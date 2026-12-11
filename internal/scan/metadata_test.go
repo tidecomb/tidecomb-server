@@ -387,3 +387,81 @@ func TestAudioSubdocIncludesSubtitles(t *testing.T) {
 		t.Fatalf("audioSubdoc subtitles = %v, want one entry", withSubs["subtitles"])
 	}
 }
+
+func TestVideoSubdocDetail(t *testing.T) {
+	m := videoSubdoc(mediainfo.Tech{
+		VideoProfile: "High 10", VideoLevel: 41, FrameRate: 29.97002997,
+		VideoFormat: mediainfo.VideoFormat{PixFmt: "yuv420p10le", Range: "tv", Space: "bt709",
+			Transfer: "unknown", Primaries: ""},
+	})
+	for k, want := range map[string]any{
+		"profile": "High 10", "level": 41, "pix_fmt": "yuv420p10le", "bit_depth": 10,
+		"color_range": "tv", "color_space": "bt709", "frame_rate": 29.97,
+	} {
+		if m[k] != want {
+			t.Errorf("%s = %v, want %v", k, m[k], want)
+		}
+	}
+	for _, k := range []string{"color_transfer", "color_primaries"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("%s stored though the probe had none", k)
+		}
+	}
+	empty := videoSubdoc(mediainfo.Tech{})
+	for _, k := range []string{"profile", "level", "pix_fmt", "bit_depth", "frame_rate", "color_range"} {
+		if _, ok := empty[k]; ok {
+			t.Errorf("empty probe stored %s", k)
+		}
+	}
+}
+
+// TestExtractVideoDetail runs the real extractor over synthetic clips: a
+// High 10 clip and an HDR (PQ) clip store their profile, pixel format and
+// transfer function, and an ordinary 8-bit clip stores yuv420p / 8.
+func TestExtractVideoDetail(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		profile string
+		level   int
+		pixFmt  string
+		depth   int
+		trc     string
+	}{
+		{"plain.mp4", []string{"-profile:v", "high", "-pix_fmt", "yuv420p"}, "High", 0, "yuv420p", 8, ""},
+		{"ten.mp4", []string{"-profile:v", "high10", "-pix_fmt", "yuv420p10le"}, "High 10", 0, "yuv420p10le", 10, ""},
+		{"pq.mp4", []string{"-profile:v", "high10", "-pix_fmt", "yuv420p10le",
+			"-x264-params", "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc"}, "High 10", 0, "yuv420p10le", 10, "smpte2084"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, lib := testSetup(t)
+			ctx := context.Background()
+			path := filepath.Join(lib.Path, tc.name)
+			args := append([]string{"-v", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x64:rate=10",
+				"-c:v", "libx264"}, tc.args...)
+			if out, err := exec.Command("ffmpeg", append(args, path)...).CombinedOutput(); err != nil {
+				t.Skipf("cannot synthesize %s with this ffmpeg: %v: %s", tc.name, err, out)
+			}
+			if _, err := Scan(ctx, s, lib); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := RefreshMetadata(ctx, s, lib, MetaOptions{Workers: 2}); err != nil {
+				t.Fatal(err)
+			}
+			v := oneFile(t, s).Video
+			if v == nil {
+				t.Fatal("no video subdocument")
+			}
+			if v.Profile != tc.profile || v.PixFmt != tc.pixFmt || v.BitDepth != tc.depth || v.ColorTransfer != tc.trc {
+				t.Errorf("got profile=%q pix_fmt=%q bit_depth=%d transfer=%q, want %q %q %d %q",
+					v.Profile, v.PixFmt, v.BitDepth, v.ColorTransfer, tc.profile, tc.pixFmt, tc.depth, tc.trc)
+			}
+			if v.Level <= 0 || v.FrameRate != 10 {
+				t.Errorf("level=%d frame_rate=%v, want a level and 10 fps", v.Level, v.FrameRate)
+			}
+		})
+	}
+}

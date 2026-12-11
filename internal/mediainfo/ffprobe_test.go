@@ -281,3 +281,61 @@ func TestParseProbeNoCoverStream(t *testing.T) {
 		t.Errorf("CoverStreamIndex = %v, want nil", tech.CoverStreamIndex)
 	}
 }
+
+func TestParseProbeVideoDetail(t *testing.T) {
+	const probeJSON = `{
+	  "streams": [
+	    {"codec_type": "video", "codec_name": "hevc", "profile": "Main 10", "level": 150,
+	     "width": 3840, "height": 2160, "avg_frame_rate": "30000/1001",
+	     "pix_fmt": "yuv420p10le", "color_range": "tv", "color_space": "bt2020nc",
+	     "color_transfer": "smpte2084", "color_primaries": "bt2020"}
+	  ],
+	  "format": {"duration": "6.8"}
+	}`
+	tech, err := parseProbe([]byte(probeJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tech.VideoProfile != "Main 10" || tech.VideoLevel != 150 {
+		t.Errorf("profile/level = %q/%d", tech.VideoProfile, tech.VideoLevel)
+	}
+	if tech.FrameRate < 29.96 || tech.FrameRate > 29.98 {
+		t.Errorf("FrameRate = %v, want 29.97", tech.FrameRate)
+	}
+	if tech.VideoFormat.PixFmt != "yuv420p10le" || tech.VideoFormat.Transfer != "smpte2084" {
+		t.Errorf("VideoFormat = %+v", tech.VideoFormat)
+	}
+}
+
+// ffprobe says "unknown" and -99 for what a stream does not carry; neither
+// may reach the record.
+func TestParseProbeVideoDetailUnknown(t *testing.T) {
+	const probeJSON = `{
+	  "streams": [
+	    {"codec_type": "video", "codec_name": "mpeg4", "profile": "unknown", "level": -99,
+	     "width": 320, "height": 240, "avg_frame_rate": "0/0"}
+	  ],
+	  "format": {"duration": "1"}
+	}`
+	tech, err := parseProbe([]byte(probeJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tech.VideoProfile != "" || tech.VideoLevel != 0 || tech.FrameRate != 0 {
+		t.Errorf("unknown leaked: %q %d %v", tech.VideoProfile, tech.VideoLevel, tech.FrameRate)
+	}
+}
+
+func TestBitDepth(t *testing.T) {
+	for pf, want := range map[string]int{
+		"": 0, "unknown": 0,
+		"yuv420p": 8, "yuvj420p": 8, "nv12": 8, "rgb24": 8, "gray": 8, "yuv444p": 8, "pal8": 8,
+		"yuv420p9le": 9, "yuv420p10le": 10, "yuv422p10le": 10, "yuv444p12le": 12,
+		"yuva420p10le": 10, "gray10le": 10, "gbrp10le": 10, "yuv420p16le": 16,
+		"p010le": 10, "p210le": 10, "p012le": 12, "p016le": 16, "rgb48le": 16, "rgba64le": 16,
+	} {
+		if got := BitDepth(pf); got != want {
+			t.Errorf("BitDepth(%q) = %d, want %d", pf, got, want)
+		}
+	}
+}

@@ -418,10 +418,45 @@ func (s *Store) PutFile(ctx context.Context, f File) error {
 	// taking excluded.doc wholesale leaves the two disagreeing, and every
 	// collection membership, event row and thumbnail cache key is keyed on
 	// the column. Rewriting doc.id from files.id keeps them one value.
-	_, err = s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO files(id, doc) VALUES(?, ?)
 		 ON CONFLICT(library, path) DO UPDATE SET doc = json_set(excluded.doc, '$.id', files.id)`,
-		f.ID, string(doc))
+		f.ID, string(doc)); err != nil {
+		return err
+	}
+	if err := recountLibrary(ctx, tx, f.Library); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// recountLibrary rewrites a library's file_count and total_size from the
+// index, inside the caller's transaction. Every path that adds, removes or
+// moves an indexed file outside a scan calls it, so the numbers
+// GET /api/libraries reports move with the change instead of waiting for the
+// next scan.
+//
+// It recomputes rather than incrementing: it cannot drift (a duplicate
+// commit, a replaced row, a path collision all come out right by
+// construction) and idx_files_lib_size covers it. last_scan is deliberately
+// not touched: it stays the time of the last scan, which is what it says.
+// The scan's own UpdateLibraryStats write remains the authority; the scan
+// holds the ingest gate against upload commits for its walk, so the two
+// cannot interleave on one library.
+func recountLibrary(ctx context.Context, e execer, library string) error {
+	if library == "" {
+		return nil
+	}
+	_, err := e.ExecContext(ctx, `
+		UPDATE libraries SET
+		  file_count = (SELECT count(*) FROM files WHERE library = ?1),
+		  total_size = (SELECT COALESCE(SUM(size), 0) FROM files WHERE library = ?1)
+		WHERE id = ?1`, library)
 	return err
 }
 
@@ -562,6 +597,11 @@ func (s *Store) MoveFileTo(ctx context.Context, toLibrary, id, newPath string, s
 		return err
 	}
 	defer tx.Rollback()
+	var fromLib string
+	if err := tx.QueryRowContext(ctx, `SELECT library FROM files WHERE id = ?`, id).Scan(&fromLib); err != nil &&
+		!errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	// Free UNIQUE(library, path) if a stale record lingers at newPath in the
 	// destination library; never delete the row we are about to move.
 	if _, err := tx.ExecContext(ctx,
@@ -575,6 +615,16 @@ func (s *Store) MoveFileTo(ctx context.Context, toLibrary, id, newPath string, s
 			'meta_mtime', null, 'meta_size', null)) WHERE id = ?`,
 		toLibrary, newPath, size, mtime, id); err != nil {
 		return err
+	}
+	// A cross-library move changes both libraries' numbers; an in-library
+	// one still changes the bytes when the stat's size differs.
+	if err := recountLibrary(ctx, tx, toLibrary); err != nil {
+		return err
+	}
+	if fromLib != toLibrary {
+		if err := recountLibrary(ctx, tx, fromLib); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -654,6 +704,11 @@ func (s *Store) DeleteFile(ctx context.Context, library, id string) (bool, error
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		if err := recountLibrary(ctx, tx, library); err != nil {
+			return false, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}

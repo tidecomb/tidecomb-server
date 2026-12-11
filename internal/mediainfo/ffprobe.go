@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -47,10 +48,19 @@ type Tech struct {
 	// match them: a stream can't change bit depth mid-track, and mismatched
 	// colour tags render the re-encoded part in different colours.
 	VideoFormat VideoFormat
-	AudioCodec  string
-	Bitrate     int64 // bits/second, whole file
-	SampleRate  int   // Hz, first audio stream
-	Channels    int   // first audio stream
+	// VideoProfile and VideoLevel are the first real video stream's codec
+	// profile ("High 10", "Main") and level as ffprobe reports them (120 is
+	// HEVC 4.0, 41 is H.264 4.1); "" and 0 when the stream has none or ffprobe
+	// says "unknown" / -99. FrameRate is its average rate in frames/second, 0
+	// when unknown. All three are for display and explanation (the index keeps
+	// them in the video subdocument); nothing here decides playback.
+	VideoProfile string
+	VideoLevel   int
+	FrameRate    float64
+	AudioCodec   string
+	Bitrate      int64 // bits/second, whole file
+	SampleRate   int   // Hz, first audio stream
+	Channels     int   // first audio stream
 	// Tags are the file's descriptive tags with lower-cased keys (ID3 for
 	// mp3, Vorbis comments for flac/ogg, ilst for mp4). Container-level
 	// tags, plus the first audio stream's tags for the keys the container
@@ -165,6 +175,9 @@ type probeStream struct {
 	Channels   int               `json:"channels"`
 	Tags       map[string]string `json:"tags"`
 
+	Profile        string `json:"profile"`
+	Level          int    `json:"level"`
+	AvgFrameRate   string `json:"avg_frame_rate"`
 	PixFmt         string `json:"pix_fmt"`
 	ColorRange     string `json:"color_range"`
 	ColorSpace     string `json:"color_space"`
@@ -314,6 +327,13 @@ func parseProbe(out []byte) (*Tech, error) {
 				t.VideoCodec = s.CodecName
 				t.VideoFormat = VideoFormat{PixFmt: s.PixFmt, Range: s.ColorRange,
 					Space: s.ColorSpace, Transfer: s.ColorTransfer, Primaries: s.ColorPrimaries}
+				if s.Profile != "unknown" {
+					t.VideoProfile = s.Profile
+				}
+				if s.Level > 0 {
+					t.VideoLevel = s.Level
+				}
+				t.FrameRate = parseFrameRate(s.AvgFrameRate)
 				t.Width, t.Height = s.Width, s.Height
 				t.Rotation = streamRotation(s)
 				haveRealVideo = true
@@ -362,4 +382,50 @@ func parseProbe(out []byte) (*Tech, error) {
 		})
 	}
 	return t, nil
+}
+
+// parseFrameRate reads ffprobe's rational frame rate ("30000/1001"); 0 for a
+// missing, zero-denominator or non-positive value.
+func parseFrameRate(r string) float64 {
+	num, den, ok := strings.Cut(r, "/")
+	if !ok {
+		return 0
+	}
+	n, err1 := strconv.ParseFloat(num, 64)
+	d, err2 := strconv.ParseFloat(den, 64)
+	if err1 != nil || err2 != nil || n <= 0 || d <= 0 {
+		return 0
+	}
+	return n / d
+}
+
+var bitDepthSuffix = regexp.MustCompile(`(\d+)(le|be)$`)
+
+// BitDepth is the per-component bit depth an ffprobe pix_fmt names: 10 for
+// "yuv420p10le" and "p010le", 8 for "yuv420p", "nv12" or "rgb24". 0 for an empty
+// or "unknown" format. Derived rather than asked of ffprobe because
+// bits_per_raw_sample is absent for many streams, and the pixel format always
+// names the depth the decoder outputs.
+func BitDepth(pixFmt string) int {
+	if pixFmt == "" || pixFmt == "unknown" {
+		return 0
+	}
+	if m := bitDepthSuffix.FindStringSubmatch(pixFmt); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		switch n {
+		case 9, 10, 12, 14, 16:
+			return n
+		case 48, 64: // rgb48le, rgba64le: three or four 16-bit components
+			return 16
+		}
+	}
+	switch pixFmt {
+	case "p010le", "p010be", "p210le", "p410le":
+		return 10
+	case "p012le", "p012be":
+		return 12
+	case "p016le", "p016be", "p216le", "p416le":
+		return 16
+	}
+	return 8
 }

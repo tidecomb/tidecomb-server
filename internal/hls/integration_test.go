@@ -344,3 +344,51 @@ func TestLongGOPCopyDriftsAndReEncodeDoesNot(t *testing.T) {
 		t.Errorf("re-encode: segment 10 starts at %.3fs, want %.3fs", got, want)
 	}
 }
+
+// A High 10 H.264 file stream-copies to a segment that is still High 10, which
+// most devices show black. WithPixFmt turns the copy into an encode, and the
+// first segment comes out High / yuv420p.
+func TestHigh10SourceIsReEncodedToYUV420P(t *testing.T) {
+	requireFFmpeg(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "ten.mp4")
+	out, err := exec.Command("ffmpeg", "-y", "-v", "error",
+		"-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=12",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=12",
+		"-c:v", "libx264", "-preset", "ultrafast", "-g", "50",
+		"-pix_fmt", "yuv420p10le", "-profile:v", "high10",
+		"-c:a", "aac", "-shortest", src).CombinedOutput()
+	if err != nil {
+		t.Skipf("cannot synthesize High 10 H.264 with this ffmpeg: %v: %s", err, out)
+	}
+	probe := func(path string) string {
+		o, err := exec.Command("ffprobe", "-v", "error", "-of", "csv=p=0",
+			"-select_streams", "v:0", "-show_entries", "stream=profile,pix_fmt", path).Output()
+		if err != nil {
+			t.Fatalf("ffprobe %s: %v", path, err)
+		}
+		// One line per stream; a TS segment repeats it under its program.
+		return strings.Split(strings.TrimSpace(string(o)), "\n")[0]
+	}
+	if got := probe(src); got != "High 10,yuv420p10le" {
+		t.Fatalf("precondition: source is %q", got)
+	}
+	plan := PlanFor("h264", "aac").WithPixFmt("yuv420p10le")
+	if plan.Video != Encode {
+		t.Fatalf("plan = %+v, want the video encoded", plan)
+	}
+	s, err := New(context.Background(), Options{
+		Src: src, Dir: filepath.Join(dir, "sess"), Duration: 12, Plan: plan,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	path, err := s.Segment(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := probe(path); got != "High,yuv420p" {
+		t.Errorf("first segment is %q, want High,yuv420p", got)
+	}
+}

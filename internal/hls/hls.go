@@ -105,6 +105,10 @@ func (p Plan) EncodesVideo() bool { return p.Video == Encode }
 // applies the h264_mp4toannexb bitstream filter itself, so no explicit
 // filter is needed for the copy to be valid.
 //
+// "Almost always" is not "always": High 10 and 4:2:2/4:4:4 H.264 fail on the
+// picture. WithPixFmt sends those to the encoder, and WithRotation does the
+// same for a rotated phone video.
+//
 // ⚠️ That last sentence used to end "so no explicit filter is needed" and
 // was read as "so the copy is always valid", which is false: copying H.264
 // out of an **AVI** produced a picture-less segment until args() started
@@ -133,6 +137,32 @@ func (p Plan) WithRotation(degrees int) Plan {
 		p.Video = Encode
 	}
 	return p
+}
+
+// WithPixFmt adjusts a plan for a video whose pixel format is not 8-bit 4:2:0
+// (ffprobe's pix_fmt, e.g. "yuv420p10le", "yuv422p", "yuv444p"). A copy keeps
+// the picture exactly as the source has it, and a High 10 or 4:2:2/4:4:4 H.264
+// stream is one most devices and browsers cannot show (a Roku plays it black
+// while reporting "playing"). The reasoning behind copyVideo, that an H.264 file
+// here failed on its container and not its picture, holds only for 8-bit 4:2:0,
+// so anything else becomes an encode, which args() writes as High profile
+// yuv420p. An empty or "unknown" format keeps the copy (nothing is known to be
+// wrong), as does a plan that drops or already encodes the video.
+func (p Plan) WithPixFmt(pixFmt string) Plan {
+	if p.Video == Copy && !eightBit420(pixFmt) {
+		p.Video = Encode
+	}
+	return p
+}
+
+// eightBit420 reports whether a pix_fmt is safe to copy: 8-bit 4:2:0 (the
+// "yuvj" variant is the same samples with full-range flagged), or not known.
+func eightBit420(pixFmt string) bool {
+	switch pixFmt {
+	case "", "unknown", "yuv420p", "yuvj420p":
+		return true
+	}
+	return false
 }
 
 // PlanFor decides how to produce segments for a file carrying the given

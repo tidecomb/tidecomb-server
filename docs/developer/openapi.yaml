@@ -2576,6 +2576,12 @@ paths:
         client-specific: on both web and Apple the error event alone is
         insufficient.
 
+        An H.264 video is stream-copied only when it is 8-bit 4:2:0 and carries
+        no display rotation; High 10 (e.g. `yuv420p10le`), 4:2:2 and 4:4:4
+        pictures, and rotated ones, are re-encoded to 8-bit 4:2:0 H.264, which
+        counts against `--transcode-sessions` as an encode and is refused with
+        501 when the fallback is configured copy-only.
+
         Not cached (`no-store`): a re-scan can change a file's duration under a
         stable id, and a stale playlist would describe a timeline the segments no
         longer match.
@@ -6723,6 +6729,15 @@ components:
             audio_codec: { type: string }
             bitrate: { type: integer, format: int64 }
             chapters: { type: array, items: { $ref: "#/components/schemas/Chapter" } }
+            profile: { type: string, description: "Codec profile of the first real video stream, as ffprobe names it (`Main`, `High 10`). Raw record only: not in `MediaFile`, not a search filter. Like the fields below, absent (never `unknown`) when the file does not say, and absent on a record last extracted by a server older than the field; a re-extract (a rescan after the file changes, or a metadata refresh of the library) fills it.", example: "High 10" }
+            level: { type: integer, description: "Codec level as ffprobe gives it: 41 is H.264 4.1, 120 is HEVC 4.0, 150 is HEVC 5.0.", example: 120 }
+            pix_fmt: { type: string, description: "ffprobe pixel format.", example: "yuv420p10le" }
+            bit_depth: { type: integer, description: "Per-component bit depth derived from `pix_fmt` (8, 10, 12).", example: 10 }
+            frame_rate: { type: number, description: "Average frame rate, frames per second, to two decimals.", example: 29.97 }
+            color_range: { type: string, description: "`tv` (limited) or `pc` (full).", example: tv }
+            color_space: { type: string, description: "Matrix coefficients, e.g. `bt709`, `bt2020nc`.", example: bt709 }
+            color_transfer: { type: string, description: "Transfer function: `smpte2084` is PQ (HDR10), `arib-std-b67` is HLG; `bt709` is SDR.", example: smpte2084 }
+            color_primaries: { type: string, description: "Colour primaries, e.g. `bt709`, `bt2020`.", example: bt2020 }
         photo:
           type: object
           properties:
@@ -6996,9 +7011,9 @@ components:
           properties:
             mounted: { type: boolean, description: "Base path exists now (false = offline)." }
             writable: { type: boolean, description: "Mount is read-write (editing possible)." }
-            file_count: { type: integer, format: int64 }
-            total_size: { type: integer, format: int64 }
-            last_scan: { type: integer, format: int64, description: "Unix seconds; omitted if never scanned." }
+            file_count: { type: integer, format: int64, description: "Indexed files in this library. A stored number, not a live count: a scan sets it, and so do the changes made without one (an upload commit, a delete to trash, a move into or out of the library, saving a cut as a new file), which recount it from the index in the same transaction. A client sees an upload land by re-reading this list. A file whose size changes in place (an edit that rewrites it) leaves total_size stale until the next scan." }
+            total_size: { type: integer, format: int64, description: "Bytes of the indexed files, kept current alongside file_count (same moments, same caveat)." }
+            last_scan: { type: integer, format: int64, description: "Unix seconds of the last scan; omitted if never scanned. A scan-only fact: an upload or delete does not move it, even though it moves file_count." }
             next_scan: { type: integer, format: int64, description: "Unix seconds at which the scheduler will next scan this library. Omitted when scan_schedule resolves to \"off\", when the server was started with the scheduler disabled, or when the library has never been scanned — in that last case it runs at the next opportunity rather than at a predictable time. Derived from the last run and the schedule, not stored." }
             trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.tc-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
             trash_files: { type: integer, format: int64, description: "Cached file count of this library's trash, measured alongside trash_bytes." }
