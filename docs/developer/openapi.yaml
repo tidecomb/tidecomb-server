@@ -7011,9 +7011,9 @@ components:
           properties:
             mounted: { type: boolean, description: "Base path exists now (false = offline)." }
             writable: { type: boolean, description: "Mount is read-write (editing possible)." }
-            file_count: { type: integer, format: int64 }
-            total_size: { type: integer, format: int64 }
-            last_scan: { type: integer, format: int64, description: "Unix seconds; omitted if never scanned." }
+            file_count: { type: integer, format: int64, description: "Indexed files in this library. A stored number, not a live count: a scan sets it, and so do the changes made without one (an upload commit, a delete to trash, a move into or out of the library, saving a cut as a new file), which recount it from the index in the same transaction. A client sees an upload land by re-reading this list. A file whose size changes in place (an edit that rewrites it) leaves total_size stale until the next scan." }
+            total_size: { type: integer, format: int64, description: "Bytes of the indexed files, kept current alongside file_count (same moments, same caveat)." }
+            last_scan: { type: integer, format: int64, description: "Unix seconds of the last scan; omitted if never scanned. A scan-only fact: an upload or delete does not move it, even though it moves file_count." }
             next_scan: { type: integer, format: int64, description: "Unix seconds at which the scheduler will next scan this library. Omitted when scan_schedule resolves to \"off\", when the server was started with the scheduler disabled, or when the library has never been scanned — in that last case it runs at the next opportunity rather than at a predictable time. Derived from the last run and the schedule, not stored." }
             trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.tc-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
             trash_files: { type: integer, format: int64, description: "Cached file count of this library's trash, measured alongside trash_bytes." }

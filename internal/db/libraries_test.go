@@ -336,3 +336,59 @@ func hasColumn(t *testing.T, s *Store, table, column string) bool {
 	}
 	return false
 }
+
+// A change made without a scan keeps the library's counts current, in both
+// libraries for a cross-library move, and PutFile over an existing path
+// does not count it twice.
+func TestLibraryCountsFollowIndexChanges(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	for _, id := range []string{"a", "b"} {
+		lib := config.Library{ID: id, Name: id, Path: "/media/" + id, Type: config.MediaTypePhoto}
+		if err := s.CreateLibrary(ctx, &lib); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts := func(id string) (int64, int64) {
+		t.Helper()
+		st, err := s.LibraryStats(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range st {
+			if l.ID == id {
+				return l.FileCount, l.TotalSize
+			}
+		}
+		t.Fatalf("no library %s", id)
+		return 0, 0
+	}
+	check := func(id string, files, bytes int64) {
+		t.Helper()
+		if f, b := counts(id); f != files || b != bytes {
+			t.Fatalf("%s = %d files, %d bytes; want %d, %d", id, f, b, files, bytes)
+		}
+	}
+	for i, size := range []int64{100, 250} {
+		if err := s.PutFile(ctx, File{ID: string(rune('x' + i)), Library: "a", Path: string(rune('p'+i)) + ".jpg", Type: "photo", Size: size}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("a", 2, 350)
+	// The same path again replaces the row.
+	if err := s.PutFile(ctx, File{Library: "a", Path: "p.jpg", Type: "photo", Size: 120}); err != nil {
+		t.Fatal(err)
+	}
+	check("a", 2, 370)
+
+	if err := s.MoveFileTo(ctx, "b", "y", "q.jpg", 250, 1); err != nil {
+		t.Fatal(err)
+	}
+	check("a", 1, 120)
+	check("b", 1, 250)
+
+	if ok, err := s.DeleteFile(ctx, "b", "y"); err != nil || !ok {
+		t.Fatalf("DeleteFile: %v %v", ok, err)
+	}
+	check("b", 0, 0)
+}
