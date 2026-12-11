@@ -471,9 +471,11 @@ func (s *Server) hlsFile(w http.ResponseWriter, r *http.Request) (*search.Result
 	plan := hls.PlanFor(strv(rec.VideoCodec), strv(rec.AudioCodec))
 	if plan.Video == hls.Copy {
 		// A copy into MPEG-TS cannot carry the display rotation a phone video
-		// has, so such a file must be re-encoded (which applies it). Only a
-		// copy plan needs the question asked.
-		plan = plan.WithRotation(s.videoRotation(abs))
+		// has, and a copy of anything but 8-bit 4:2:0 (High 10, 4:2:2) is a
+		// picture most devices show black, so such a file must be re-encoded.
+		// Only a copy plan needs the question asked.
+		facts := s.videoFacts(abs)
+		plan = plan.WithRotation(facts.rotation).WithPixFmt(facts.pixFmt)
 	}
 	if mode := s.fallbackMode(r.Context()); !mode.allows(plan) {
 		err := errFallbackOff
@@ -660,28 +662,36 @@ func (s *Server) hlsSegmentError(w http.ResponseWriter, r *http.Request, rec *se
 	s.internalError(w, err)
 }
 
-// videoRotation is the display rotation of the file's video, in degrees (0 for
-// none or when the file cannot be read). It is asked for every segment of a
-// copy session, so the answer is kept until the file changes.
-func (s *Server) videoRotation(abs string) int {
+// videoProbe is what the fallback needs to know about a file's video beyond the
+// codec the index holds.
+type videoProbe struct {
+	rotation int    // display rotation in degrees
+	pixFmt   string // ffprobe pix_fmt, e.g. "yuv420p10le"; "" when unknown
+}
+
+// videoFacts probes the file's video (zero value when it cannot be read). It is
+// asked for every segment of a copy session, so the answer is kept until the
+// file changes.
+func (s *Server) videoFacts(abs string) videoProbe {
 	info, err := os.Stat(abs)
 	if err != nil {
-		return 0
+		return videoProbe{}
 	}
 	type entry struct {
 		mtime time.Time
 		size  int64
-		rot   int
+		facts videoProbe
 	}
-	if v, ok := s.rotations.Load(abs); ok {
+	if v, ok := s.probeFacts.Load(abs); ok {
 		if e := v.(entry); e.mtime.Equal(info.ModTime()) && e.size == info.Size() {
-			return e.rot
+			return e.facts
 		}
 	}
 	tech, err := mediainfo.Probe(abs)
 	if err != nil {
-		return 0
+		return videoProbe{}
 	}
-	s.rotations.Store(abs, entry{info.ModTime(), info.Size(), tech.Rotation})
-	return tech.Rotation
+	f := videoProbe{rotation: tech.Rotation, pixFmt: tech.VideoFormat.PixFmt}
+	s.probeFacts.Store(abs, entry{info.ModTime(), info.Size(), f})
+	return f
 }

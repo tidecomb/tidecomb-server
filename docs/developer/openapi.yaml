@@ -2576,6 +2576,12 @@ paths:
         client-specific: on both web and Apple the error event alone is
         insufficient.
 
+        An H.264 video is stream-copied only when it is 8-bit 4:2:0 and carries
+        no display rotation; High 10 (e.g. `yuv420p10le`), 4:2:2 and 4:4:4
+        pictures, and rotated ones, are re-encoded to 8-bit 4:2:0 H.264, which
+        counts against `--transcode-sessions` as an encode and is refused with
+        501 when the fallback is configured copy-only.
+
         Not cached (`no-store`): a re-scan can change a file's duration under a
         stable id, and a stale playlist would describe a timeline the segments no
         longer match.

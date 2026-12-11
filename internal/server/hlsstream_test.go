@@ -27,6 +27,7 @@ type fixtureVideo struct {
 	indexAudio     string
 	seconds        int     // real length of the synthesized file
 	indexDuration  float64 // what the index says; 0 means seconds
+	pixFmt         string  // what ffmpeg encodes; "" means yuv420p
 }
 
 // synthVideoFile writes a real synthetic video into the test library and
@@ -43,10 +44,16 @@ func synthVideoFile(t *testing.T, srv *Server, f fixtureVideo) string {
 		t.Fatal(err)
 	}
 	d := strconv.Itoa(f.seconds)
+	// testsrc is RGB, so without this libx264 would pick 4:4:4, which the
+	// fallback (rightly) no longer copies.
+	pix := f.pixFmt
+	if pix == "" {
+		pix = "yuv420p"
+	}
 	out, err := exec.Command("ffmpeg", "-y", "-v", "error",
 		"-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration="+d,
 		"-f", "lavfi", "-i", "sine=frequency=440:duration="+d,
-		"-c:v", f.vcodec, "-preset", "ultrafast", "-g", "50",
+		"-c:v", f.vcodec, "-pix_fmt", pix, "-preset", "ultrafast", "-g", "50",
 		"-c:a", f.acodec, "-shortest", abs).CombinedOutput()
 	if err != nil {
 		t.Skipf("cannot synthesize %s/%s with this ffmpeg: %v: %s", f.vcodec, f.acodec, err, out)
@@ -460,6 +467,26 @@ func TestCopyModeRefusesOnlyTheEncodeClass(t *testing.T) {
 	// message has to say the useful thing — that other files still work.
 	if !strings.Contains(w.Body.String(), "only transcodes files that need no video re-encoding") {
 		t.Errorf("unhelpful refusal: %s", w.Body)
+	}
+}
+
+// A 10-bit H.264 file is copy-class by codec but encode-class by picture, so
+// copy-only mode refuses it like any other encode.
+func TestCopyModeRefusesHigh10H264(t *testing.T) {
+	requireFFmpeg(t)
+	srv, h, _, _ := newTestServer(t)
+	srv.fallbackFlagMode = FallbackCopy
+	id := synthVideoFile(t, srv, fixtureVideo{
+		rel: "modes/ten.mp4", vcodec: "libx264", acodec: "aac",
+		indexVideo: "h264", indexAudio: "aac", seconds: 4, pixFmt: "yuv420p10le",
+	})
+	w := adminReq(t, h, "GET", "/api/files/"+id+"/hls/index.m3u8", "")
+	if w.Code != http.StatusNotImplemented {
+		t.Fatalf("10-bit playlist in copy mode: %d %s, want 501", w.Code, w.Body)
+	}
+	srv.fallbackFlagMode = FallbackFull
+	if w := adminReq(t, h, "GET", "/api/files/"+id+"/hls/index.m3u8", ""); w.Code != http.StatusOK {
+		t.Errorf("10-bit playlist in full mode: %d %s, want 200", w.Code, w.Body)
 	}
 }
 

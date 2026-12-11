@@ -301,3 +301,38 @@ func TestPlanWithRotation(t *testing.T) {
 		t.Errorf("a plan with no video gained one: %+v", got)
 	}
 }
+
+// Only 8-bit 4:2:0 may be copied into a segment; anything else is a picture the
+// device that fell back cannot show, so the copy becomes an encode.
+func TestPlanWithPixFmt(t *testing.T) {
+	copyPlan := PlanFor("h264", "aac")
+	for _, pf := range []string{"", "unknown", "yuv420p", "yuvj420p"} {
+		if got := copyPlan.WithPixFmt(pf); got != copyPlan {
+			t.Errorf("pix_fmt %q changed the plan: %+v", pf, got)
+		}
+	}
+	for _, pf := range []string{"yuv420p10le", "yuv420p12le", "yuv422p", "yuv422p10le", "yuv444p", "gbrp"} {
+		got := copyPlan.WithPixFmt(pf)
+		if got.Video != Encode || got.Audio != copyPlan.Audio {
+			t.Errorf("pix_fmt %q: %+v, want the video encoded and the audio as it was", pf, got)
+		}
+	}
+	// Rotation and pixel format compose in either order.
+	for _, got := range []Plan{
+		copyPlan.WithRotation(90).WithPixFmt("yuv420p"),
+		copyPlan.WithPixFmt("yuv420p10le").WithRotation(0),
+	} {
+		if got.Video != Encode {
+			t.Errorf("combined adjustment left %+v", got)
+		}
+	}
+	if got := copyPlan.WithRotation(0).WithPixFmt("yuv420p"); got != copyPlan {
+		t.Errorf("neutral facts changed the plan: %+v", got)
+	}
+	if got := PlanFor("", "aac").WithPixFmt("yuv420p10le"); got.Video != Drop {
+		t.Errorf("a plan with no video gained one: %+v", got)
+	}
+	if got := PlanFor("hevc", "aac").WithPixFmt("yuv420p"); got.Video != Encode {
+		t.Errorf("an encode plan changed: %+v", got)
+	}
+}
