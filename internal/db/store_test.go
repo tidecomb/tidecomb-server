@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -289,4 +291,34 @@ func mustSearch(t *testing.T, s *Store) []File {
 		t.Fatal(err)
 	}
 	return got
+}
+
+// The video detail fields round-trip, and a record written before they
+// existed decodes with them zero (absent), not an error.
+func TestVideoMetaDetailRoundTrip(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	full, old := NewID(), NewID()
+	seed(t, s, []File{
+		{ID: full, Library: "clips", Path: "a/ten.mp4", Type: "video", Video: &VideoMeta{
+			Duration: 5, VideoCodec: "hevc", Profile: "Main 10", Level: 150, PixFmt: "yuv420p10le",
+			BitDepth: 10, FrameRate: 23.98, ColorRange: "tv", ColorSpace: "bt2020nc",
+			ColorTransfer: "smpte2084", ColorPrimaries: "bt2020"}},
+		{ID: old, Library: "clips", Path: "a/old.mp4", Type: "video",
+			Video: &VideoMeta{Duration: 5, VideoCodec: "h264"}},
+	})
+	got, err := s.SearchFiles(ctx, "id = ?", []any{full}, "", 0, 0)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("search: %v %d", err, len(got))
+	}
+	if g, w := *got[0].Video, (VideoMeta{Duration: 5, VideoCodec: "hevc", Profile: "Main 10", Level: 150,
+		PixFmt: "yuv420p10le", BitDepth: 10, FrameRate: 23.98, ColorRange: "tv", ColorSpace: "bt2020nc",
+		ColorTransfer: "smpte2084", ColorPrimaries: "bt2020"}); !reflect.DeepEqual(g, w) {
+		t.Errorf("round trip: %+v", g)
+	}
+	got, _ = s.SearchFiles(ctx, "id = ?", []any{old}, "", 0, 0)
+	b, _ := json.Marshal(got[0].Video)
+	if strings.Contains(string(b), "pix_fmt") || strings.Contains(string(b), "profile") {
+		t.Errorf("old record grew detail fields: %s", b)
+	}
 }

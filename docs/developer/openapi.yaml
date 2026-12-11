@@ -6729,6 +6729,15 @@ components:
             audio_codec: { type: string }
             bitrate: { type: integer, format: int64 }
             chapters: { type: array, items: { $ref: "#/components/schemas/Chapter" } }
+            profile: { type: string, description: "Codec profile of the first real video stream, as ffprobe names it (`Main`, `High 10`). Raw record only: not in `MediaFile`, not a search filter. Like the fields below, absent (never `unknown`) when the file does not say, and absent on a record last extracted by a server older than the field; a re-extract (a rescan after the file changes, or a metadata refresh of the library) fills it.", example: "High 10" }
+            level: { type: integer, description: "Codec level as ffprobe gives it: 41 is H.264 4.1, 120 is HEVC 4.0, 150 is HEVC 5.0.", example: 120 }
+            pix_fmt: { type: string, description: "ffprobe pixel format.", example: "yuv420p10le" }
+            bit_depth: { type: integer, description: "Per-component bit depth derived from `pix_fmt` (8, 10, 12).", example: 10 }
+            frame_rate: { type: number, description: "Average frame rate, frames per second, to two decimals.", example: 29.97 }
+            color_range: { type: string, description: "`tv` (limited) or `pc` (full).", example: tv }
+            color_space: { type: string, description: "Matrix coefficients, e.g. `bt709`, `bt2020nc`.", example: bt709 }
+            color_transfer: { type: string, description: "Transfer function: `smpte2084` is PQ (HDR10), `arib-std-b67` is HLG; `bt709` is SDR.", example: smpte2084 }
+            color_primaries: { type: string, description: "Colour primaries, e.g. `bt709`, `bt2020`.", example: bt2020 }
         photo:
           type: object
           properties:

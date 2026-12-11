@@ -90,6 +90,23 @@ type VideoMeta struct {
 	// when present and big enough for the requested thumbnail tier. See
 	// mediainfo.Tech.CoverStreamIndex, has_cover (schema.go).
 	CoverStream *int `json:"cover_stream,omitempty"`
+
+	// Technical detail of the first real video stream, for display and for
+	// explaining a playback failure (TC-0235): what ffprobe names, written
+	// by the extractor, never searched or indexed. Each is absent (not
+	// "unknown") when the file does not say, and absent on a record last
+	// extracted before they existed; a re-extract (a rescan after the file
+	// changes, or --refresh-all) fills them. Width and height are the
+	// record's own top-level fields.
+	Profile        string  `json:"profile,omitempty"`         // "Main", "High 10"
+	Level          int     `json:"level,omitempty"`           // ffprobe's integer: 41 = H.264 4.1, 120 = HEVC 4.0
+	PixFmt         string  `json:"pix_fmt,omitempty"`         // "yuv420p10le"
+	BitDepth       int     `json:"bit_depth,omitempty"`       // derived from PixFmt
+	FrameRate      float64 `json:"frame_rate,omitempty"`      // average, frames/second
+	ColorRange     string  `json:"color_range,omitempty"`     // "tv" / "pc"
+	ColorSpace     string  `json:"color_space,omitempty"`     // "bt709", "bt2020nc"
+	ColorTransfer  string  `json:"color_transfer,omitempty"`  // "smpte2084" (PQ), "arib-std-b67" (HLG)
+	ColorPrimaries string  `json:"color_primaries,omitempty"` // "bt709", "bt2020"
 }
 
 // AudioTrack identifies one audio stream — the subset of
