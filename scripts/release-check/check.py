@@ -14,6 +14,7 @@ Each step ends as one of:
 Exits 1 on FAIL or NOT RUN. Usage: python3 -I scripts/release-check/check.py
 """
 
+import datetime
 import json
 import os
 import pathlib
@@ -76,16 +77,27 @@ def go_versions():
     return state, "\n".join(lines)
 
 
-def exiftool_pins():
-    """Three builds pin ExifTool separately."""
-    versions = {
-        "DMG": next(c["version"] for c in json.loads(read("packaging/macos/pins.json"))["components"]
-                    if c["name"] == "exiftool"),
-        "image": found(r"^ARG EXIFTOOL_VERSION=(.+)$", "Dockerfile"),
-        "Windows": found(r"^EXIFTOOL_VER=(\S+)", "packaging/windows/fetch-tools.sh"),
-    }
-    state = "OK" if len(set(versions.values())) == 1 else "FAIL"
-    return state, ", ".join(f"{k} {v}" for k, v in versions.items())
+def shared_pins():
+    """Tools that more than one build pins, each in its own file."""
+    dmg = {c["name"]: c["version"] for c in json.loads(read("packaging/macos/pins.json"))["components"]}
+
+    def image(name):
+        return found(rf"^ARG {name}_VERSION=(\S+)", "Dockerfile")
+
+    def windows(name):
+        return found(rf"^{name}_VER=(\S+)", "packaging/windows/fetch-tools.sh")
+
+    lines, state = [], "OK"
+    for tool, versions in (
+            ("ExifTool", {"DMG": dmg["exiftool"], "image": image("EXIFTOOL"), "Windows": windows("EXIFTOOL")}),
+            ("kid3", {"DMG": dmg["kid3"], "image": image("KID3"), "Windows": windows("KID3")}),
+            ("FFmpeg", {"DMG": dmg["ffmpeg"], "image": image("FFMPEG"), "Windows": windows("FFMPEG")}),
+            ("libvmaf", {"DMG": dmg["libvmaf"], "image": image("VMAF")}),
+            ("czkawka", {"DMG": dmg["czkawka"], "image": image("CZKAWKA")})):
+        if len(set(versions.values())) != 1:
+            state = "FAIL"
+        lines.append(f"{tool}: " + ", ".join(f"{k} {v}" for k, v in versions.items()))
+    return state, "\n".join(lines)
 
 
 def vulnerabilities():
@@ -135,20 +147,78 @@ def scanner_pins():
     return "REVIEW", re.sub(r"@sha256:[0-9a-f]+", "", out.stdout).strip()
 
 
+def fetched(url):
+    out = run(["curl", "-sSfL", "-m", "60", url])
+    if out.returncode:
+        raise OSError(f"{url}: {out.stderr.strip()}")
+    return out.stdout
+
+
+def image_ffmpeg():
+    """Built from source in the image, so no package update reaches it."""
+    pinned = found(r"^ARG FFMPEG_VERSION=(\S+)", "Dockerfile")
+    released = re.findall(r"ffmpeg-(\d+(?:\.\d+)+)\.tar\.xz", fetched("https://ffmpeg.org/releases/"))
+    newest = max(released, key=numbers)
+    if numbers(newest) <= numbers(pinned):
+        return "OK", f"{pinned}, current"
+    return "REVIEW", f"{pinned}; {newest} is out (https://ffmpeg.org/security.html)"
+
+
+def image_libvmaf():
+    pinned = found(r"^ARG VMAF_VERSION=(\S+)", "Dockerfile")
+    latest = json.loads(fetched("https://api.github.com/repos/Netflix/vmaf/releases/latest"))
+    newest = latest["tag_name"].lstrip("v")
+    if numbers(newest) <= numbers(pinned):
+        return "OK", f"{pinned}, current"
+    return "REVIEW", f"{pinned}; {newest} is out ({latest['published_at'][:10]})"
+
+
+def image_node():
+    """Builds the dashboard only. The tag names a line, so patches arrive by themselves."""
+    pinned = "v" + found(r"^FROM node:(\d+)", "Dockerfile")
+    lines = json.loads(fetched("https://raw.githubusercontent.com/nodejs/Release/main/schedule.json"))
+    today = datetime.date.today().isoformat()
+    end = lines.get(pinned, {}).get("end", "")
+    if end <= today:
+        return "FAIL", f"Node {pinned[1:]} no longer gets fixes (ended {end or 'unknown'})"
+    newer = [k for k, v in lines.items()
+             if v.get("lts") and v["lts"] <= today < v["end"] and numbers(k) > numbers(pinned)]
+    text = f"Node {pinned[1:]}, supported until {end}"
+    if not newer:
+        return "OK", text
+    return "REVIEW", f"{text}; newer LTS: {', '.join(k[1:] for k in sorted(newer, key=numbers))}"
+
+
+def image_ubuntu():
+    pinned = found(r"^FROM ubuntu:([\d.]+) AS runtime", "Dockerfile")
+    releases = {}
+    for block in fetched("https://changelogs.ubuntu.com/meta-release-lts").split("\n\n"):
+        fields = dict(x.split(": ", 1) for x in block.splitlines() if ": " in x)
+        if "Version" in fields:
+            releases[re.match(r"\d+\.\d+", fields["Version"]).group(0)] = fields.get("Supported") == "1"
+    if not releases.get(pinned):
+        return "FAIL", f"Ubuntu {pinned} is not a supported LTS"
+    newer = [v for v, supported in releases.items() if supported and numbers(v) > numbers(pinned)]
+    if newer:
+        return "REVIEW", f"{pinned} is supported; newer LTS: {', '.join(newer)}"
+    return "OK", f"{pinned}, the newest LTS"
+
+
 def main():
     results = []
-    for name, step in (("Go versions", go_versions), ("ExifTool pins agree", exiftool_pins),
+    for name, step in (("Go versions", go_versions), ("Shared pins agree", shared_pins),
                        ("Go vulnerabilities", vulnerabilities), ("Dependencies and secrets", dependencies),
-                       ("DMG pins", dmg_pins), ("Scanner pins", scanner_pins)):
+                       ("DMG pins", dmg_pins), ("Image FFmpeg", image_ffmpeg), ("Image libvmaf", image_libvmaf),
+                       ("Image Node", image_node), ("Image Ubuntu", image_ubuntu), ("Scanner pins", scanner_pins)):
         try:
             state, detail = step()
-        except (OSError, ValueError, subprocess.CalledProcessError, StopIteration) as err:
+        except (OSError, ValueError, KeyError, AttributeError, subprocess.CalledProcessError) as err:
             state, detail = "NOT RUN", str(err)
         results.append((state, name))
         print(f"\n== {name}: {state}")
         print("\n".join("   " + x for x in detail.splitlines()), flush=True)
     print("\n" + "\n".join(f"{state:8} {name}" for state, name in results))
-    print("Not checked here: the image's FFmpeg, libvmaf, czkawka, Node and Ubuntu; kid3 on Windows.")
+    print("Not checked here: CVEs in the image's Ubuntu packages (task security:image, on a built image).")
     sys.exit(1 if any(state in ("FAIL", "NOT RUN") for state, _ in results) else 0)
 
 
