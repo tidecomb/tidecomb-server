@@ -25,9 +25,9 @@ FFMPEG_VER=9.1   # Gyan "full": the quality check needs libvmaf, which "essentia
 FFMPEG_URL="https://github.com/GyanD/codexffmpeg/releases/download/$FFMPEG_VER/ffmpeg-$FFMPEG_VER-full_build.zip"
 FFMPEG_SHA=f9a83be8f97b8989a223a15e4af234accd0842bacf7c126af5a3aae759785e48
 
-EXIFTOOL_VER=13.64
+EXIFTOOL_VER=13.68
 EXIFTOOL_URL="https://sourceforge.net/projects/exiftool/files/exiftool-${EXIFTOOL_VER}_64.zip/download"
-EXIFTOOL_SHA=72c29c44d1e860eebcaefa71692d979af9858fe9a6d7d791a5e7f1dac77804af
+EXIFTOOL_SHA=5a8826d52ecbf52147ad97326b00b35e00168b83fa068931f11be3984295b7bf
 
 KID3_VER=3.10.2
 KID3_URL="https://prdownloads.sourceforge.net/kid3/kid3-$KID3_VER-win32-x64.zip?download"

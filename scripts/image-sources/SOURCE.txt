@@ -23,5 +23,6 @@ Licenses in this image:
                                             the Go and web code built into it
     /opt/ffmpeg/share/doc/ffmpeg-source/    FFmpeg and libvmaf
     /opt/kid3/share/doc/kid3-source/        kid3
+    /usr/share/doc/exiftool/                ExifTool
     /usr/share/doc/czkawka-cli/             czkawka_cli and its Rust crates, LibRaw
     /usr/share/doc/<package>/copyright      each Ubuntu package

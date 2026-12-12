@@ -9,6 +9,13 @@
 # Declared here because two stages use it: the binary and its notices.
 ARG CZKAWKA_VERSION=12.0.1
 
+# ExifTool is the project's own release, not Ubuntu's package: it parses every
+# photo uploaded, and 26.04's 13.50 had none of the security updates since. So
+# Ubuntu will not warn us about it: watch its releases. It is a Perl program,
+# and this archive is its source. The checksum is the one exiftool.org lists.
+ARG EXIFTOOL_VERSION=13.68
+ARG EXIFTOOL_SHA256=5924f8d1c12f1ac2327eaa0fc59516506d3ae14fdaf5e691b025a0946c2453ef
+
 # Stage 1: build the dashboard frontend
 FROM node:22-alpine AS web
 WORKDIR /src/web
@@ -299,7 +306,7 @@ ARG WHISPER_BLAS=0
 # The second line of packages is what /opt/ffmpeg links (the ffmpeg stage). The
 # soname is in several names, so a new one fails here, loudly.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libimage-exiftool-perl libdav1d7 \
+        perl libdav1d7 \
         libx264-165 libx265-215 libvpx12 libmp3lame0 libvorbis0a libvorbisenc2 libopus0 \
         libheif-examples libheif-plugin-libde265 libheif-plugin-x265 \
         heif-thumbnailer \
@@ -395,6 +402,27 @@ RUN set -eux; \
     echo "${czsha}  /usr/local/bin/czkawka_cli" | sha256sum -c -; \
     chmod +x /usr/local/bin/czkawka_cli; \
     czkawka_cli --version
+
+# ExifTool, the image's only one. The script finds its modules beside itself,
+# through the link.
+ARG EXIFTOOL_VERSION
+ARG EXIFTOOL_SHA256
+RUN set -eux; \
+    curl -fsSL -o /tmp/exiftool.tar.gz \
+      "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz"; \
+    echo "${EXIFTOOL_SHA256}  /tmp/exiftool.tar.gz" | sha256sum -c -; \
+    mkdir -p /tmp/exiftool /opt/exiftool /usr/share/doc/exiftool; \
+    tar -xzf /tmp/exiftool.tar.gz -C /tmp/exiftool --strip-components=1 --no-same-owner; \
+    cp -R /tmp/exiftool/exiftool /tmp/exiftool/lib /opt/exiftool/; \
+    cp /tmp/exiftool/README /usr/share/doc/exiftool/; \
+    printf '%s\n' \
+      "ExifTool ${EXIFTOOL_VERSION}, unmodified, under the same terms as Perl itself (see README):" \
+      "the Artistic License or the GNU General Public License, both in /usr/share/common-licenses." \
+      "Source: https://exiftool.org/ (it is a Perl program; /opt/exiftool holds it)." \
+      > /usr/share/doc/exiftool/SOURCE.txt; \
+    ln -s /opt/exiftool/exiftool /usr/local/bin/exiftool; \
+    rm -rf /tmp/exiftool /tmp/exiftool.tar.gz; \
+    test "$(exiftool -ver)" = "${EXIFTOOL_VERSION}"
 
 # The ffmpeg from stage 2b is the image's only ffmpeg/ffprobe. tidecomb runs
 # both by bare name, so it serves every feature, not just the quality check.

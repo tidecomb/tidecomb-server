@@ -118,19 +118,19 @@
   },
   {
    "name": "mpg123",
-   "version": "1.33.7",
+   "version": "1.34.1",
    "kind": "bottle",
    "license": "LGPL-2.1-only",
    "copyleft": true,
    "repo": "mpg123",
-   "sha256": "5fcd87caeb9b6e6730d7de5c7738e785c84814c641d1ba9ac578a142d2b033f5",
+   "sha256": "9f7ef75d41b996af35a01cc5ad83132a4625331d7719531701c8853e82eb5381",
    "license_files": [
     "COPYING"
    ],
    "sources": [
     {
-     "url": "https://www.mpg123.de/download/mpg123-1.33.7.tar.bz2",
-     "sha256": "31d0e35a4ca567ec9b5ebda6c3062bb4435d6d3eacd6ef0d95cadd7854dc03ee"
+     "url": "https://www.mpg123.de/download/mpg123-1.34.1.tar.bz2",
+     "sha256": "e96ff1978a60511fa2e23c06bcd056d81f57e2a11de7d3dcbbaca71975fcb0ad"
     }
    ]
   },
@@ -220,12 +220,12 @@
   },
   {
    "name": "xz",
-   "version": "5.8.4",
+   "version": "5.8.5",
    "kind": "bottle",
    "license": "0BSD (liblzma)",
    "copyleft": false,
    "repo": "xz",
-   "sha256": "d291ad2277682238329b0e4d249e5e2c948c4b10cd64dba1963d897330ad88dd",
+   "sha256": "58830f1135725271937d2a70246d6dfc63dc87212a55d0722709798f9a12686a",
    "license_files": [
     "COPYING",
     "COPYING.0BSD"
@@ -245,13 +245,13 @@
   },
   {
    "name": "openssl@4",
-   "version": "4.1.0",
+   "version": "4.1.1",
    "kind": "bottle",
    "license": "Apache-2.0",
    "copyleft": false,
    "repo": "openssl/4",
    "formula": "openssl@4",
-   "sha256": "382f63e829b116d5fb9a2b186147e489631b5bbbb06ac0089f795a3fed1085c4",
+   "sha256": "6d57611572fb35a691f9ed59e1b1c40901e5db16b7db2d644b69803583444959",
    "license_files": [
     "LICENSE.txt",
     "AUTHORS.md"
@@ -360,12 +360,12 @@
   },
   {
    "name": "exiftool",
-   "version": "13.55",
+   "version": "13.68",
    "kind": "bottle",
    "license": "Artistic-1.0-Perl OR GPL-1.0-or-later",
    "copyleft": false,
    "repo": "exiftool",
-   "sha256": "caf71016613eee3fe2ecf3c8ad6dca5e03b75af0559f9461b736bccf5088bc54",
+   "sha256": "cbbd17e0ed17b402bf4c9d8ab16b7a60fe585ec0e4679ca0744d503990234388",
    "license_files": [
     "README"
    ]
