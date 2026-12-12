@@ -314,8 +314,14 @@ func ParseName(name string) (id string, kind string, mtime int64, ok bool) {
 	return parseIDAndMtime(parts)
 }
 
+// nanoThreshold separates the two units a name's mtime can be in: images are
+// keyed by nanoseconds, the other kinds (and renders made before that) by
+// seconds. As seconds it is some 30,000 years away.
+const nanoThreshold = 1_000_000_000_000
+
 // parseIDAndMtime validates and extracts the {id}/{mtime} pair every shape
-// shares at parts[1]/parts[2], and returns kind (parts[0]).
+// shares at parts[1]/parts[2], and returns kind (parts[0]). mtime is returned
+// in seconds, which is what a record holds.
 func parseIDAndMtime(parts []string) (id string, kind string, mtime int64, ok bool) {
 	if !isHexID(parts[1]) {
 		return "", "", 0, false
@@ -323,6 +329,9 @@ func parseIDAndMtime(parts []string) (id string, kind string, mtime int64, ok bo
 	mt, err := strconv.ParseInt(parts[2], 10, 64)
 	if err != nil {
 		return "", "", 0, false
+	}
+	if mt >= nanoThreshold {
+		mt /= int64(time.Second)
 	}
 	return parts[1], parts[0], mt, true
 }

@@ -264,6 +264,10 @@ var capabilities = []string{
 	// explanation (and Settings › Setup its switch) only on a server that
 	// has it.
 	"artwork.lookup",
+	// POST /api/files/{id}/transform {"rotate": 90|-90|180} rotates a JPEG
+	// or HEIC photo by its orientation flag, without re-encoding it. Video
+	// answers 400 for now.
+	"files.transform",
 }
 
 // versionInfo is the GET /api/version handshake payload.

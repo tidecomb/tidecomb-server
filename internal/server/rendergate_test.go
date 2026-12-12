@@ -247,7 +247,7 @@ func TestCachedThumbServedWhileGateFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := filepath.Join(srv.thumbDir, fmt.Sprintf("thumb320-%s-%d-%d-%g.jpg",
-		id, info.ModTime().Unix(), info.Size(), lib.ThumbSeekSeconds()))
+		id, info.ModTime().UnixNano(), info.Size(), lib.ThumbSeekSeconds()))
 	if err := os.WriteFile(cache, []byte("\xff\xd8cached"), 0o644); err != nil {
 		t.Fatal(err)
 	}
