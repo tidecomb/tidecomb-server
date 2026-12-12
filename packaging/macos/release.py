@@ -356,9 +356,8 @@ def next_steps(version):
             f"   The run ends with a summary that links the package page.\n\n"
             f"2. Make the draft release (not public until you publish it):\n\n"
             f"    task release:macos:publish VERSION={version}\n\n"
-            f"3. On GitHub, open the draft. Download the DMG in a browser, on another Mac if you\n"
-            f"   can, and open it with no Gatekeeper bypass. If it opens, click Publish release;\n"
-            f"   that creates the tag {tag}. If anything is wrong, do not publish.\n\n"
+            f"3. On GitHub, open the draft, read its notes and click Publish release; that creates\n"
+            f"   the tag {tag}. If anything is wrong, do not publish.\n\n"
             f"4. Check the result:\n\n"
             f"    gh release view {tag} --repo {REPOSITORY}\n")
 
@@ -366,9 +365,7 @@ def next_steps(version):
 def after_draft(version, url):
     return (f"\nIt is not public. Next, on GitHub:\n\n"
             f"1. Open the draft: {url}\n"
-            f"2. Download the DMG in a browser, on another Mac if you can, and open it with no\n"
-            f"   Gatekeeper bypass.\n"
-            f"3. Click Publish release; that creates the tag v{version}. If anything is wrong,\n"
+            f"2. Click Publish release; that creates the tag v{version}. If anything is wrong,\n"
             f"   do not publish it.\n\n"
             f"The image should already be published: {PACKAGE_PAGE}\n"
             f"Then check: gh release view v{version} --repo {REPOSITORY}\n")
