@@ -615,8 +615,8 @@ export function FileDetail({
       return next;
     });
   };
-  // The orientation flag is rewritten for these two formats only.
-  const rotatable = isPhoto && canTransform && /\.(jpe?g|heic|heif)$/i.test(file.path);
+  // The formats whose orientation flag the server rewrites.
+  const rotatable = isPhoto && canTransform && /\.(jpe?g|heic|heif|png)$/i.test(file.path);
 
   const chapters = file.chapters ?? [];
   const shuffled = play?.params.sort === "random";

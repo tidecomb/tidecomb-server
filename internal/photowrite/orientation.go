@@ -2,14 +2,20 @@ package photowrite
 
 // Lossless rotation (TC-0242): a photo is turned by rewriting the flag that
 // says how to show it, never its picture data. A JPEG's flag is the EXIF
-// Orientation tag; a HEIC's is the irot item property, which is what macOS
+// Orientation tag, and so is a PNG's (in its eXIf chunk, which exiftool puts
+// before the image data: browsers ignore one that follows it, ffmpeg does
+// not). A HEIC's is the irot item property, which is what macOS
 // ImageIO and libheif follow (both ignore the EXIF value in a HEIC, measured
 // on an iPhone photo).
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -118,8 +124,10 @@ func rotatableType(path string) ([]string, error) {
 		return []string{"JPEG"}, nil
 	case ".heic", ".heif":
 		return []string{"HEIC", "HEIF"}, nil
+	case ".png":
+		return []string{"PNG"}, nil
 	default:
-		return nil, notRotatable("only JPEG and HEIC photos can be rotated")
+		return nil, notRotatable("only JPEG, HEIC and PNG photos can be rotated")
 	}
 }
 
@@ -153,7 +161,7 @@ func (s orientationState) check(want []string) error {
 	if !slices.Contains(want, s.fileType) {
 		return notRotatable("the file's contents do not match its extension")
 	}
-	if s.fileType == "JPEG" {
+	if s.fileType == "JPEG" || s.fileType == "PNG" {
 		return nil
 	}
 	// imir and irot do not commute, and the specifications disagree on
@@ -191,7 +199,49 @@ func inspect(path string) (orientationState, error) {
 	if err != nil {
 		return s, err
 	}
-	return s, s.check(want)
+	if err := s.check(want); err != nil {
+		return s, err
+	}
+	if s.fileType == "PNG" {
+		return s, checkTextExif(path)
+	}
+	return s, nil
+}
+
+// checkTextExif refuses a PNG that keeps EXIF as a hex dump in a text chunk
+// ("Raw profile type", as ImageMagick has written it). exiftool reports its
+// tags as the file's EXIF, and no browser reads an orientation from there.
+func checkTextExif(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	// Chunks follow the 8-byte signature: length, type, data, CRC.
+	var header [8]byte
+	var keyword [32]byte
+	for at := int64(8); ; {
+		if _, err := f.ReadAt(header[:], at); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		length := int64(binary.BigEndian.Uint32(header[:4]))
+		switch string(header[4:]) {
+		case "tEXt", "zTXt", "iTXt":
+			n, err := f.ReadAt(keyword[:min(length, int64(len(keyword)))], at+8)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+			for _, name := range []string{"Raw profile type exif\x00", "Raw profile type APP1\x00"} {
+				if bytes.HasPrefix(keyword[:n], []byte(name)) {
+					return notRotatable("this PNG keeps its EXIF in a text block, which viewers do not read")
+				}
+			}
+		}
+		at += 12 + length
+	}
 }
 
 // rotation is the exiftool assignments that turn a file in state s, and the
@@ -201,7 +251,7 @@ func (s orientationState) rotation(degrees int) (args []string, want orientation
 	want = s
 	set := func(tag string, v int) { args = append(args, "-"+tag+"#="+strconv.Itoa(v)) }
 	var orientation int
-	if s.fileType == "JPEG" {
+	if s.fileType != "HEIC" && s.fileType != "HEIF" {
 		orientation = TurnOrientation(s.ifd0, degrees)
 		set("IFD0:Orientation", orientation)
 		want.ifd0 = orientation
@@ -228,7 +278,7 @@ func (s orientationState) rotation(degrees int) (args []string, want orientation
 	return args, want
 }
 
-// Rotate turns a JPEG or HEIC photo degrees clockwise from how it is shown
+// Rotate turns a JPEG, HEIC or PNG photo degrees clockwise from how it is shown
 // now, by its orientation flag. It is relative, so calling it twice turns
 // twice, and concurrent calls on one file must be serialized by the caller.
 // A refusal is a *NotRotatableError.

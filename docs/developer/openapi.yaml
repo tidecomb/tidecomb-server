@@ -2860,8 +2860,9 @@ paths:
       tags: [files]
       summary: Rotate a photo without re-encoding it
       description: >
-        Turns a JPEG or HEIC photo by rewriting the flag that says how to show
-        it (the EXIF `Orientation` tag; a HEIC's `irot` property). No picture
+        Turns a JPEG, HEIC or PNG photo by rewriting the flag that says how to
+        show it (the EXIF `Orientation` tag, which a PNG keeps in its `eXIf`
+        chunk; a HEIC's `irot` property). No picture
         data is decoded or re-encoded, so software that ignores the flag still
         shows the old orientation.
 
@@ -2915,11 +2916,11 @@ paths:
         "409": { description: The library is offline or not writable, or the file is in its trash. }
         "422":
           description: >
-            This file cannot be rotated, and was not written: it is not a JPEG
-            or HEIC (PNG and RAW are refused), its contents do not match its
-            extension, or it is a HEIC with no `irot` property, stored
-            mirrored, or with differing rotations. Also a failed read or write,
-            with the tool's message.
+            This file cannot be rotated, and was not written: it is not a JPEG,
+            HEIC or PNG (RAW is refused), its contents do not match its
+            extension, it is a HEIC with no `irot` property, stored mirrored,
+            or with differing rotations, or it is a PNG that keeps its EXIF in
+            a text block. Also a failed read or write, with the tool's message.
         "500": { description: The file was written but could not be re-indexed. }
         "503": { description: exiftool is not available on the server. }
 

@@ -2,7 +2,10 @@ package photowrite
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -243,6 +246,96 @@ func TestRotateJPEG(t *testing.T) {
 	}
 	if s, _ := readOrientation(path); s.ifd0 != 1 {
 		t.Errorf("a turn left did not undo a turn right: orientation %d", s.ifd0)
+	}
+}
+
+// pngChunks is a PNG's chunk types in order, and the bytes of its image data.
+func pngChunks(t *testing.T, path string) (types []string, idat []byte) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at := 8; at+8 <= len(data); {
+		n := int(binary.BigEndian.Uint32(data[at:]))
+		types = append(types, string(data[at+4:at+8]))
+		if types[len(types)-1] == "IDAT" {
+			idat = append(idat, data[at+8:at+8+n]...)
+		}
+		at += 12 + n
+	}
+	return types, idat
+}
+
+// pngCard is the card as a PNG with no metadata, like a screen capture.
+func pngCard(t *testing.T, path string) {
+	t.Helper()
+	jpg := filepath.Join(t.TempDir(), "card.jpg")
+	card(t, jpg)
+	if err := os.WriteFile(path, coded(t, jpg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRotatePNG(t *testing.T) {
+	need(t, "exiftool")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.png")
+	pngCard(t, path)
+	_, before := pngChunks(t, path)
+
+	for i, want := range []int{6, 3, 8, 1} {
+		if err := Rotate(path, 90); err != nil {
+			t.Fatal(err)
+		}
+		if s, err := readOrientation(path); err != nil || s.ifd0 != want {
+			t.Fatalf("turn %d: orientation %d (%v), want %d", i+1, s.ifd0, err, want)
+		}
+		types, idat := pngChunks(t, path)
+		if !bytes.Equal(idat, before) {
+			t.Fatalf("turn %d changed the picture data", i+1)
+		}
+		exif, image := slices.Index(types, "eXIf"), slices.Index(types, "IDAT")
+		if exif < 0 || exif > image {
+			t.Fatalf("turn %d: eXIf is not before the image data: %v", i+1, types)
+		}
+		if _, err := exec.LookPath("ffmpeg"); err == nil {
+			out := filepath.Join(dir, "shown"+strconv.Itoa(i)+".png")
+			command(t, "ffmpeg", "-v", "error", "-y", "-i", path, "-frames:v", "1", out)
+			if got := redCorner(t, out); got != turned[(i+1)%4] {
+				t.Errorf("turn %d shows %s, want %s", i+1, got, turned[(i+1)%4])
+			}
+		}
+	}
+}
+
+// EXIF written as a text block is not where a viewer looks.
+func TestRotatePNGWithTextExif(t *testing.T) {
+	need(t, "exiftool")
+	path := filepath.Join(t.TempDir(), "a.png")
+	pngCard(t, path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A big-endian TIFF holding only Make, as hex in a tEXt chunk after IHDR.
+	exif := "Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x01\x01\x0f\x00\x02\x00\x00\x00\x04abc\x00\x00\x00\x00\x00"
+	body := fmt.Sprintf("tEXtRaw profile type exif\x00\nexif\n%8d\n%x\n", len(exif), exif)
+	chunk := binary.BigEndian.AppendUint32(nil, uint32(len(body)-4))
+	chunk = append(chunk, body...)
+	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE([]byte(body)))
+	const afterIHDR = 8 + 25
+	data = slices.Concat(data[:afterIHDR], chunk, data[afterIHDR:])
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var no *NotRotatableError
+	if err := Rotate(path, 90); !errors.As(err, &no) || !strings.Contains(no.Reason, "text block") {
+		t.Fatalf("%v, want the text block refusal", err)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(after, data) {
+		t.Error("the refused file changed")
 	}
 }
 
