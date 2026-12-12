@@ -821,7 +821,7 @@ function ImportCollectionModal({
           <>
             <p className="hint">
               Choose a collection export (a .json file from another
-              collection's Export button — on this server or another).
+              collection's Export JSON backup button — on this server or another).
             </p>
             <input
               ref={picker}
@@ -1148,7 +1148,7 @@ export function CollectionDetail({
         {/* Read access is all export needs (it writes nothing). The server
             marks the response as an attachment, so this downloads. */}
         <button type="button" onClick={() => (window.location.href = api.exportCollectionURL(collection.id))}>
-          Export
+          Export JSON backup
         </button>
         <button type="button" onClick={() => setShowClone(true)}>
           Clone…
@@ -2033,20 +2033,32 @@ export function CollectionView({
           </button>
         )}
         {isOwner && (
-          <button
-            className="raw-btn"
-            aria-label="Share collection"
-            title="Share collection"
-            onClick={() => setShowShare(true)}
+          <MenuButton
+            label="Share collection"
+            triggerClass="share-trigger"
+            icon={
+              <>
+                {shareIcon}
+                <span className="menu-caret" aria-hidden="true">▾</span>
+              </>
+            }
           >
-            {shareIcon}
-          </button>
+            {(close) => (
+              <MenuItem
+                label="With Tidecomb user…"
+                onClick={() => {
+                  close();
+                  setShowShare(true);
+                }}
+              />
+            )}
+          </MenuButton>
         )}
         <MenuButton label="More actions">
           {(close) => (
             <>
               <MenuItem
-                label="Export"
+                label="Export JSON backup"
                 onClick={() => {
                   close();
                   // The server marks the response as an attachment, so this

@@ -2221,6 +2221,16 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
    because it starts something, unlike the neutral toggles beside it. */
 .play-trigger, .play-trigger:hover { color: var(--accent); }
 .play-trigger { font-size: 13px; }
+/* The share dropdown sits among bordered header buttons, so it keeps their look. */
+.menu-trigger.share-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+.menu-trigger.share-trigger:hover { border-color: var(--accent); }
 
 /* Play and shuffle read as one control: shuffle is the mode the ▶ will
    start in, not a separate action, so they sit together with no gap
