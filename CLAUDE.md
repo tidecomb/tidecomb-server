@@ -139,6 +139,7 @@ topic's file from this table first.
 | Audio artwork: showing it, and the set-artwork API | `audio-artwork.md` |
 | Online artwork lookup: catalogs, what is sent, the switch, Album art results | `artwork-lookup.md` |
 | Photo convert | `photo-convert.md` |
+| Collection download (ZIP) | `collection-download.md` |
 | Lossless rotation | `rotation.md` |
 | Refresh, validate, restore metadata | `file-refresh.md` |
 | Ingest, uploads, device tokens | `ingest.md` |
