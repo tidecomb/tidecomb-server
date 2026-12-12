@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Downloads the Windows build of every bundled tool, verifies its SHA-256 against
 # the pin below, and stages it into packaging/windows/tools/<tool>/ (one
-# subfolder per tool; see README.md for why). Runs on Linux or macOS: nothing
-# here executes a Windows binary.
+# subfolder per tool; see README.md for why). ffmpeg and dcraw_emu are built from
+# source instead (ffmpeg needs Docker). Runs on Linux or macOS: nothing here
+# executes a Windows binary.
 #
 #   packaging/windows/fetch-tools.sh            # fetch + stage everything
 #   packaging/windows/fetch-tools.sh --print    # also print the sha256 of every download (to re-pin)
@@ -21,9 +22,9 @@ PRINT=0
 [ "${1:-}" = "--print" ] && PRINT=1
 
 # ---- pins (amd64 only) ------------------------------------------------------
-FFMPEG_VER=9.1   # Gyan "full": the quality check needs libvmaf, which "essentials" lacks
-FFMPEG_URL="https://github.com/GyanD/codexffmpeg/releases/download/$FFMPEG_VER/ffmpeg-$FFMPEG_VER-full_build.zip"
-FFMPEG_SHA=f9a83be8f97b8989a223a15e4af234accd0842bacf7c126af5a3aae759785e48
+# Built by build-ffmpeg.sh from the sources pinned in sources.json, not
+# downloaded, so that we choose what is in it (TC-0207).
+FFMPEG_VER=9.1
 
 EXIFTOOL_VER=13.68
 EXIFTOOL_URL="https://sourceforge.net/projects/exiftool/files/exiftool-${EXIFTOOL_VER}_64.zip/download"
@@ -81,10 +82,11 @@ stage() { [ -d "$TOOLS/$1" ] && chmod -R u+rwX "$TOOLS/$1"; rm -rf "$TOOLS/$1"; 
 
 WORK="$(mktemp -d)"; trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 
-# ffmpeg: only ffmpeg.exe + ffprobe.exe (static builds, no DLLs); drop ffplay.
-fetch ffmpeg "$FFMPEG_URL" "$FFMPEG_SHA" "ffmpeg-$FFMPEG_VER-full_build.zip"
+# ffmpeg: ffmpeg.exe + ffprobe.exe (static, no DLLs), their licenses and the
+# record of the build.
+TIDECOMB_WIN_CACHE="$CACHE" "$HERE/build-ffmpeg.sh" || die "ffmpeg: build failed"
 stage ffmpeg
-unzip -q -j "$FETCHED" "ffmpeg-$FFMPEG_VER-full_build/bin/ffmpeg.exe" "ffmpeg-$FFMPEG_VER-full_build/bin/ffprobe.exe" -d "$TOOLS/ffmpeg"
+unzip -q "$CACHE/$(python3 -I "$HERE/sources.py" ffmpeg-cache-name)" -d "$TOOLS/ffmpeg"
 
 # exiftool: the standalone exe needs its exiftool_files/ (bundled perl) beside it.
 fetch exiftool "$EXIFTOOL_URL" "$EXIFTOOL_SHA" "exiftool-${EXIFTOOL_VER}_64.zip"
@@ -154,7 +156,7 @@ chmod -R u+rwX "$TOOLS"
 
 # Record what was staged, for the license notice and for debugging a build.
 cat > "$TOOLS/VERSIONS.txt" <<EOF
-ffmpeg $FFMPEG_VER (Gyan full build)
+ffmpeg $FFMPEG_VER (built from source, packaging/windows/ffmpeg)
 exiftool $EXIFTOOL_VER
 kid3-cli $KID3_VER
 libvips $VIPS_VER (build-win64-mxe, "all")

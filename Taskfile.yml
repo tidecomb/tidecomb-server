@@ -250,8 +250,9 @@ tasks:
 
   # --------------------------------------------------------- windows build
   # Portable tidecomb.exe + bundled-tools zip, built from Linux or macOS: the
-  # server is pure Go (CGO off), so it cross-compiles, and the bundled tools are
-  # prebuilt, SHA-256-pinned Windows downloads staged by fetch-tools.sh. Nothing
+  # server is pure Go (CGO off), so it cross-compiles. fetch-tools.sh stages the
+  # bundled tools: ffmpeg (in a container, so Docker is needed) and dcraw_emu
+  # built from pinned sources, the rest SHA-256-pinned downloads. Nothing
   # here executes a Windows binary. Windows is only needed to TEST the result
   # (copy the zip over and run verify-bundle.ps1 plus the manual checklist).
   # Tool provenance and the checklist: packaging/windows/README.md.
@@ -273,6 +274,20 @@ tasks:
     desc: 'Static check of the newest Windows zip (files present, 64-bit PE, CRLF); whether tools RUN needs verify-bundle.ps1 on Windows'
     cmds:
       - ./packaging/windows/verify.sh
+
+  windows:sources:
+    desc: 'Check that every bundled component is accounted for, then write the sources archive beside the zip (VERSION=x.y.z)'
+    preconditions:
+      - sh: '[ -n "{{.VERSION}}" ]'
+        msg: 'VERSION is required, e.g. VERSION=0.1.0 task windows:sources'
+      - sh: 'test -f dist/windows/tidecomb-{{.VERSION}}-windows-amd64.zip'
+        msg: 'build the zip first: VERSION={{.VERSION}} task windows:zip'
+    cmds:
+      # About 2 GB of downloads the first time, cached in .cache/windows-sources/.
+      - >-
+        python3 -I packaging/windows/sources.py pack
+        'dist/windows/tidecomb-{{.VERSION}}-windows-amd64.zip' '{{.VERSION}}'
+        'dist/windows/tidecomb-{{.VERSION}}-windows-sources.tar.gz'
 
   windows:clean:
     desc: Remove the built Windows zip and staged tools (keeps the download cache)
@@ -368,10 +383,14 @@ tasks:
     cmds:
       - task: windows:zip
       - task: windows:verify
+      # Before anything is published: it stops on a component it cannot account for.
+      - task: windows:sources
+        vars: {VERSION: '{{.VERSION}}'}
       - task: release:ensure
       - >-
         gh release upload v{{.VERSION}}
         dist/windows/tidecomb-{{.VERSION}}-windows-amd64.zip
+        dist/windows/tidecomb-{{.VERSION}}-windows-sources.tar.gz
         --clobber
 
   # ------------------------------------------------------------ disk hygiene
