@@ -90,15 +90,22 @@ func TestParseOrientation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slices.Sort(s.irots)
 	if s.fileType != "HEIC" || s.ifd0 != 6 || s.ifd1 != 6 || s.xmp != 8 ||
-		!s.primaryIrot || s.mirrored || !slices.Equal(s.irots, []int{0, 3}) {
+		!s.hasPrimaryIrot || s.primaryIrot != 3 || s.mirrored || !slices.Equal(s.irots, []int{0, 3}) {
 		t.Errorf("parsed %+v", s)
 	}
-	var no *NotRotatableError
-	if err := s.check([]string{"HEIC"}); !errors.As(err, &no) {
-		t.Errorf("irot boxes that disagree: %v, want a refusal", err)
+	if err := s.check([]string{"HEIC"}); err != nil {
+		t.Errorf("irot boxes that disagree: %v, want them accepted", err)
 	}
+	// Each is turned from where it is.
+	args, turnedState := s.rotation(90)
+	if !slices.Equal(turnedState.irots, []int{2, 3}) || turnedState.primaryIrot != 2 || turnedState.ifd0 != 3 {
+		t.Errorf("turned %+v", turnedState)
+	}
+	if slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "Rotation") }) {
+		t.Errorf("exiftool would set every irot box to one value: %v", args)
+	}
+	var no *NotRotatableError
 
 	for name, c := range map[string]struct {
 		json   string
@@ -402,6 +409,122 @@ func TestRotateHEIC(t *testing.T) {
 			if got := redCorner(t, out); got != turned[(i+2)%4] {
 				t.Errorf("turn %d shows %s, want %s", i+1, got, turned[(i+2)%4])
 			}
+		}
+	}
+}
+
+// An iPhone photo taken in portrait has irot boxes that differ. Two pictures
+// in one file, each shown a different way, give the same.
+func TestRotateHEICWithDifferingIrots(t *testing.T) {
+	need(t, "exiftool", "heif-enc")
+	dir := t.TempDir()
+	var sources []string
+	for _, orientation := range []string{"6", "3"} {
+		src := filepath.Join(dir, "src"+orientation+".jpg")
+		card(t, src)
+		command(t, "exiftool", "-q", "-overwrite_original", "-n", "-Orientation="+orientation, src)
+		sources = append(sources, src)
+	}
+	path := filepath.Join(dir, "a.heic")
+	command(t, "heif-enc", "-q", "90", "-o", path, sources[0], sources[1])
+
+	state := func() orientationState {
+		t.Helper()
+		s, err := readOrientation(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	original := state()
+	if !slices.Equal(original.irots, []int{2, 3}) || original.primaryIrot != 3 {
+		t.Fatalf("the synthetic file is not what this test needs: %+v", original)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offsets, err := irotOffsets(bytes.NewReader(before), int64(len(before)))
+	if err != nil || len(offsets) != 2 {
+		t.Fatalf("irot boxes at %v (%v), want two", offsets, err)
+	}
+
+	// shown is the red corner of both pictures, as libheif draws them.
+	shown := func(name string) []string {
+		t.Helper()
+		if _, err := exec.LookPath("heif-convert"); err != nil {
+			return nil
+		}
+		command(t, "heif-convert", path, filepath.Join(dir, name+".png"))
+		return []string{
+			redCorner(t, filepath.Join(dir, name+"-1.png")),
+			redCorner(t, filepath.Join(dir, name+"-2.png")),
+		}
+	}
+	if got, want := shown("start"), []string{turned[1], turned[2]}; got != nil && !slices.Equal(got, want) {
+		t.Fatalf("before rotating, shows %v, want %v", got, want)
+	}
+
+	for i, degrees := range []int{90, 90, -90, 180, 90} {
+		if err := Rotate(path, degrees); err != nil {
+			t.Fatal(err)
+		}
+		quarters := []int{1, 2, 1, 3, 0}[i] // turns from the start
+		if got, want := shown(strconv.Itoa(i)), []string{turned[(1+quarters)%4], turned[(2+quarters)%4]}; got != nil && !slices.Equal(got, want) {
+			t.Errorf("turn %d shows %v, want %v", i+1, got, want)
+		}
+		s := state()
+		if want := turnIrot(3, quarters*90); s.primaryIrot != want || s.ifd0 != irotOrientation[want] {
+			t.Errorf("turn %d: irot %d and EXIF %d, want %d and %d", i+1, s.primaryIrot, s.ifd0, want, irotOrientation[want])
+		}
+	}
+
+	// A full turn later both boxes hold what they held.
+	if got := state().irots; !slices.Equal(got, original.irots) {
+		t.Errorf("irot %v after a full turn, want %v", got, original.irots)
+	}
+}
+
+// A HEIC with no EXIF orientation is turned without exiftool writing at all.
+func TestRotateHEICWithoutEXIF(t *testing.T) {
+	need(t, "exiftool")
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.jpg")
+	card(t, src)
+	command(t, "exiftool", "-q", "-overwrite_original", "-n", "-Orientation=6", src)
+	path := filepath.Join(dir, "a.heic")
+	heicOf(t, src, path)
+	command(t, "exiftool", "-q", "-overwrite_original", "-EXIF:all=", "-XMP:all=", path)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Rotate(path, 180); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offsets, err := irotOffsets(bytes.NewReader(before), int64(len(before)))
+	if err != nil || len(offsets) == 0 || len(after) != len(before) {
+		t.Fatalf("irot boxes at %v (%v), size %d then %d", offsets, err, len(before), len(after))
+	}
+	for i := range after {
+		if after[i] != before[i] && !slices.Contains(offsets, int64(i)) {
+			t.Fatalf("byte %d changed outside an irot box", i)
+		}
+	}
+}
+
+func TestIrotOffsetsBadInput(t *testing.T) {
+	for name, data := range map[string]string{
+		"a box longer than the file": "\x00\x00\x00\xffmeta\x00\x00\x00\x00",
+		"a box shorter than itself":  "\x00\x00\x00\x04meta\x00\x00\x00\x00",
+		"a huge 64-bit size":         "\x00\x00\x00\x01meta\xff\xff\xff\xff\xff\xff\xff\xff",
+	} {
+		if got, err := irotOffsets(strings.NewReader(data), int64(len(data))); err == nil {
+			t.Errorf("%s: %v, want an error", name, got)
 		}
 	}
 }

@@ -429,8 +429,9 @@ up to show it, and leaves the picture itself alone. A program that ignores
 that setting still shows the photo the old way, and more programs ignore it
 in a PNG than in a JPEG. To undo, rotate the other
 way. The **Resolution** under Details is the stored size, so it does not swap.
-Some files cannot be rotated: RAW photos get no menu items, and the page says
-why when it refuses one, such as a HEIC with no rotation setting of its own
+iPhone HEIC photos rotate whether they were taken upright or sideways. Some
+files cannot be rotated: RAW photos get no menu items, and the page says why
+when it refuses one, such as a HEIC with no rotation setting of its own
 (which includes many made by converting another photo to HEIC).
 
 **Subtitles.** **Edit > Edit subtitles** is on every video, including one

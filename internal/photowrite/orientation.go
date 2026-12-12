@@ -6,7 +6,7 @@ package photowrite
 // before the image data: browsers ignore one that follows it, ffmpeg does
 // not). A HEIC's is the irot item property, which is what macOS
 // ImageIO and libheif follow (both ignore the EXIF value in a HEIC, measured
-// on an iPhone photo).
+// on an iPhone photo). exiftool writes the EXIF values; irot.go turns irot.
 
 import (
 	"bytes"
@@ -65,9 +65,10 @@ func turnIrot(irot, degrees int) int { return ((irot-quarterTurns(degrees))%4 + 
 type orientationState struct {
 	fileType        string
 	ifd0, ifd1, xmp int
-	irots           []int // every irot box's value
-	primaryIrot     bool  // the primary image has one
-	mirrored        bool  // an imir box is present
+	irots           []int // every irot box's value, in ascending order
+	primaryIrot     int   // the primary image's
+	hasPrimaryIrot  bool
+	mirrored        bool // an imir box is present
 	readError       string
 }
 
@@ -99,7 +100,9 @@ func parseOrientation(data []byte) (orientationState, error) {
 			s.readError, _ = raw.(string)
 		case group == "QuickTime" && tag == "Rotation":
 			s.irots = append(s.irots, num)
-			s.primaryIrot = s.primaryIrot || primary
+			if primary {
+				s.primaryIrot, s.hasPrimaryIrot = num, true
+			}
 		case group == "QuickTime" && tag == "Mirroring":
 			s.mirrored = true
 		case tag == "Orientation" && primary:
@@ -113,6 +116,7 @@ func parseOrientation(data []byte) (orientationState, error) {
 			}
 		}
 	}
+	slices.Sort(s.irots)
 	return s, nil
 }
 
@@ -170,15 +174,12 @@ func (s orientationState) check(want []string) error {
 	if s.mirrored {
 		return notRotatable("this HEIC is stored mirrored, which rotating does not support")
 	}
-	// exiftool can change an irot box but not add one.
-	if !s.primaryIrot {
+	// The property can be changed where it is, but not added.
+	if !s.hasPrimaryIrot {
 		return notRotatable("this HEIC has no rotation property (irot) to change")
 	}
-	// One write sets every irot box to the same value.
-	for _, v := range s.irots {
-		if v != s.irots[0] || v < 0 || v > 3 {
-			return notRotatable("this HEIC's images are rotated differently from each other")
-		}
+	if s.irots[0] < 0 || s.irots[len(s.irots)-1] > 3 {
+		return notRotatable("this HEIC has a rotation property (irot) that cannot be read")
 	}
 	return nil
 }
@@ -244,22 +245,30 @@ func checkTextExif(path string) error {
 	}
 }
 
+// heic reports whether the file's flag is irot.
+func (s orientationState) heic() bool { return s.fileType == "HEIC" || s.fileType == "HEIF" }
+
 // rotation is the exiftool assignments that turn a file in state s, and the
-// state they are meant to leave. EXIF and XMP copies of the flag are kept in
-// step where the file already has them.
+// state that they, with turnIrotBoxes for a HEIC, are meant to leave. EXIF
+// and XMP copies of the flag are kept in step where the file already has them.
 func (s orientationState) rotation(degrees int) (args []string, want orientationState) {
 	want = s
 	set := func(tag string, v int) { args = append(args, "-"+tag+"#="+strconv.Itoa(v)) }
 	var orientation int
-	if s.fileType != "HEIC" && s.fileType != "HEIF" {
+	if !s.heic() {
 		orientation = TurnOrientation(s.ifd0, degrees)
 		set("IFD0:Orientation", orientation)
 		want.ifd0 = orientation
 	} else {
-		irot := turnIrot(s.irots[0], degrees)
-		set("QuickTime:Rotation", irot)
-		want.irots = slices.Repeat([]int{irot}, len(s.irots))
-		orientation = irotOrientation[irot]
+		// Each box turns by the same amount from where it is, so images that
+		// differ keep differing by as much.
+		want.irots = make([]int, len(s.irots))
+		for i, v := range s.irots {
+			want.irots[i] = turnIrot(v, degrees)
+		}
+		slices.Sort(want.irots)
+		want.primaryIrot = turnIrot(s.primaryIrot, degrees)
+		orientation = irotOrientation[want.primaryIrot]
 		if s.ifd0 != 0 {
 			set("IFD0:Orientation", orientation)
 			want.ifd0 = orientation
@@ -288,13 +297,31 @@ func Rotate(path string, degrees int) error {
 		return err
 	}
 	args, want := s.rotation(degrees)
-	msg := run(append(args, path))
+	// A HEIC takes two writes, and irot, the one a viewer follows, goes last.
+	// Make sure it can be written before the first.
+	if s.heic() {
+		if err := checkWritable(path); err != nil {
+			return err
+		}
+	}
+	var msg string
+	if len(args) > 0 {
+		msg = run(append(args, path))
+	}
+	var turnErr error
+	if s.heic() && msg == "" {
+		turnErr = turnIrotBoxes(path, degrees)
+	}
 	// Read back rather than trust the output: a caller told a finished
 	// write failed would retry, and turn the picture twice; and exiftool
 	// exits 0 when it changed nothing.
 	got, err := readOrientation(path)
-	if err == nil && got.ifd0 == want.ifd0 && slices.Equal(got.irots, want.irots) {
+	if err == nil && got.ifd0 == want.ifd0 && got.primaryIrot == want.primaryIrot &&
+		slices.Equal(got.irots, want.irots) {
 		return nil
+	}
+	if turnErr != nil {
+		return fmt.Errorf("turning the HEIC's rotation property: %w%s", turnErr, unreadableSuffix(path))
 	}
 	if msg != "" {
 		return fmt.Errorf("%s%s", attributeTo(msg, path), unreadableSuffix(path))

@@ -2864,7 +2864,9 @@ paths:
         show it (the EXIF `Orientation` tag, which a PNG keeps in its `eXIf`
         chunk; a HEIC's `irot` property). No picture
         data is decoded or re-encoded, so software that ignores the flag still
-        shows the old orientation.
+        shows the old orientation. A HEIC can hold several images with their
+        own `irot` values (a portrait iPhone photo does); each is turned by
+        the same amount.
 
 
         `rotate` is degrees clockwise, **relative** to what is shown now, so
