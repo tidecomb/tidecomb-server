@@ -619,6 +619,32 @@ tasks:
     cmds:
       - python3 -I scripts/release-check/check.py
 
+  # ------------------------------------------------------------------- git
+  git:force-pull:
+    desc: Make the current branch match origin, setting aside local commits and edits
+    silent: true
+    cmds:
+      - |
+        set -e
+        # A half-finished pull would block everything below.
+        git rebase --abort >/dev/null 2>&1 || true
+        git merge --abort >/dev/null 2>&1 || true
+        git cherry-pick --abort >/dev/null 2>&1 || true
+        branch=$(git symbolic-ref --short -q HEAD) || { echo "Not on a branch. Run: git switch main"; exit 1; }
+        git fetch -q --no-tags origin "$branch" || { echo "Could not fetch $branch. If it was deleted after a merge: git switch main"; exit 1; }
+        old=$(git rev-parse --short HEAD)
+        dropped=$(git log --oneline FETCH_HEAD..HEAD)
+        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+          git stash push -q -m "git:force-pull"
+          echo "Uncommitted changes are in a stash. To get them back: git stash pop"
+        fi
+        git reset -q --hard FETCH_HEAD
+        if [ -n "$dropped" ]; then
+          echo "Dropped $(echo "$dropped" | wc -l | tr -d ' ') local commit(s). To get them back: git reset --hard $old"
+          echo "$dropped" | head -5
+        fi
+        echo "$branch now matches origin: $(git log -1 --format='%h %s')"
+
   # --------------------------------------------------------- serve (host)
   # Secondary: run the host-built binary against a repo-local SQLite file
   # and the repo-local TEST config (small committed media under testdata/).
