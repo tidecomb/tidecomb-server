@@ -79,7 +79,7 @@ bad=0; export HOME=/tmp; mkdir -p /tmp/check && cd /tmp/check || exit 1
 ok() { echo "PASS  $1"; }
 no() { echo "FAIL  $1"; bad=1; }
 for f in /opt/kid3/share/doc/kid3-source/SOURCE.txt /opt/ffmpeg/share/doc/ffmpeg-source/SOURCE.txt \
-         /usr/share/doc/tidecomb/SOURCE.txt /usr/share/doc/czkawka-cli/crates/CRATES.tsv; do
+         /usr/share/doc/tidecomb/SOURCE.txt /usr/share/doc/exiftool/SOURCE.txt /usr/share/doc/czkawka-cli/crates/CRATES.tsv; do
   test -s "$f" && ok "present: $f" || no "missing: $f"
 done
 # czkawka's crate notices. Nothing in the build fails on a gap, so this is the check.

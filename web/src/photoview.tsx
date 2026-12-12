@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { api, inspectGain, viewTier, type MediaFile } from "./api";
+import { api, inspectGain, mediaVersion, viewTier, type MediaFile } from "./api";
 import { useBusyRetry } from "./busyretry";
 import { Minimap, ZERO, ZoomControls, localPoint, useZoomPan, zoomAt, type Size } from "./zoom";
 
@@ -11,9 +11,10 @@ import { Minimap, ZERO, ZoomControls, localPoint, useZoomPan, zoomAt, type Size 
 // target, and the browser exits fullscreen the moment its element leaves the
 // document, so a key here would drop fullscreen on every queue step — the
 // exact bug that made auto-advance fall out of fullscreen before
-// 2026-08-09. Per-file state is therefore reset by tagging it with the id it
-// belongs to, never by remounting. Tagging rather than an effect also
-// survives a cached image whose onLoad fires before the reset effect runs.
+// 2026-08-09. Per-file state is therefore reset by tagging it with the
+// picture it belongs to (file id and `turn`), never by remounting. Tagging
+// rather than an effect also survives a cached image whose onLoad fires
+// before the reset effect runs.
 
 export interface PhotoViewHandle {
   /** Zoom about the viewport centre. */
@@ -33,6 +34,13 @@ function longEdge(s: Size): number {
 
 type Props = {
   file: MediaFile;
+  /**
+   * Bumped by the owner when the file on screen was rotated, which starts
+   * the view over (natural size, full-resolution layer, zoom). Not tied to
+   * the record's version: a rating changes that too, and must not cost the
+   * viewer their zoom.
+   */
+  turn: number;
   /** False when the library is offline: no bytes are fetchable. */
   mounted: boolean;
   /** The base render decoded — arms the slideshow's dwell timer. */
@@ -44,28 +52,33 @@ type Props = {
 };
 
 export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
-  { file, mounted, onLoad, onError, onZoomChange },
+  { file, turn, mounted, onLoad, onError, onZoomChange },
   ref
 ) {
   const boxRef = useRef<HTMLDivElement>(null);
-  // Per-file state carries the id it describes, so a stale value is simply
-  // not used rather than having to be cleared in time. See the note above.
-  const [base, setBase] = useState({ id: "", w: 0, h: 0 });
-  const [full, setFull] = useState<{ id: string; src: string; w: number; h: number }>({
-    id: "",
+  // Per-file state carries the picture it describes, so a stale value is
+  // simply not used rather than having to be cleared in time. See the note
+  // above.
+  const picture = `${file.id}:${turn}`;
+  const version = mediaVersion(file);
+  const [base, setBase] = useState({ of: "", w: 0, h: 0 });
+  const [full, setFull] = useState<{ of: string; src: string; w: number; h: number }>({
+    of: "",
     src: "",
     w: 0,
     h: 0,
   });
-  const [failed, setFailed] = useState("");
+  const [failure, setFailure] = useState({ of: "", text: "" });
+  const failed = failure.of === picture ? failure.text : "";
+  const setFailed = (text: string) => setFailure({ of: picture, text });
 
   // One tier per session: it follows the display, so it never changes and a
   // fullscreen toggle costs no second fetch.
   const tier = useMemo(() => viewTier(), []);
 
-  const nat: Size = base.id === file.id ? { w: base.w, h: base.h } : ZERO;
-  const fullNat: Size = full.id === file.id ? { w: full.w, h: full.h } : ZERO;
-  const fullSrc = full.id === file.id ? full.src : "";
+  const nat: Size = base.of === picture ? { w: base.w, h: base.h } : ZERO;
+  const fullNat: Size = full.of === picture ? { w: full.w, h: full.h } : ZERO;
+  const fullSrc = full.of === picture ? full.src : "";
 
   // Zoom depth follows the pixels actually loaded: 1:1 of the base render
   // until Inspect lands, then 1:1 of what it delivered. Twice that is the
@@ -76,7 +89,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
   // running out of room for a layer that large.
   const nativeScale = fullNat.w ? longEdge(fullNat) / longEdge(nat) : 1;
   const ceiling = useCallback((f: number) => Math.max(nativeScale, f) * 2, [nativeScale]);
-  const z = useZoomPan({ id: file.id, boxRef, nat, ceiling, wheelAtFit: true });
+  const z = useZoomPan({ id: picture, boxRef, nat, ceiling, wheelAtFit: true });
   const { box, geom, zoomed, atMax, live, setGeom } = z;
 
   // Report zoom state up so the queue can pause auto-advance and yield the
@@ -107,7 +120,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
   const inspect = () => {
     if (!gain) return;
     setFailed("");
-    setFull({ id: file.id, src: api.fullURL(file.id, file.size), w: 0, h: 0 });
+    setFull({ of: picture, src: api.fullURL(file.id, version), w: 0, h: 0 });
     // Jump to 1:1 of what is coming: "zoom original" is the whole intent, so
     // the button both fetches and magnifies.
     setGeom((g) => {
@@ -127,14 +140,14 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
 
   // Both layers ride out a busy server (503) before calling it a failure;
   // see busyretry.ts. The give-up bodies are the old onError handlers.
-  const baseImg = useBusyRetry(api.viewURL(file.id, file.size, tier), () => {
+  const baseImg = useBusyRetry(api.viewURL(file.id, version, tier), () => {
     // Report up regardless: a slideshow that cannot show this photo
     // must still move on to the next one.
     setFailed("Couldn't load this photo");
     onError();
   });
   const fullImg = useBusyRetry(fullSrc, () => {
-    setFull({ id: "", src: "", w: 0, h: 0 });
+    setFull({ of: "", src: "", w: 0, h: 0 });
     setFailed("Full resolution unavailable for this photo");
   });
 
@@ -158,7 +171,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
           style={nat.w ? { width: nat.w, height: nat.h } : undefined}
           onLoad={(e) => {
             const img = e.currentTarget;
-            setBase({ id: file.id, w: img.naturalWidth, h: img.naturalHeight });
+            setBase({ of: picture, w: img.naturalWidth, h: img.naturalHeight });
             setFailed("");
             onLoad();
           }}
@@ -185,7 +198,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
               const a = img.naturalWidth / img.naturalHeight;
               const want = nat.w / nat.h;
               if (Math.abs(a - want) > want * 0.02) {
-                setFull({ id: "", src: "", w: 0, h: 0 });
+                setFull({ of: "", src: "", w: 0, h: 0 });
                 setFailed("Full resolution unavailable for this photo");
                 return;
               }
@@ -213,7 +226,7 @@ export const PhotoView = forwardRef<PhotoViewHandle, Props>(function PhotoView(
         <Minimap geom={geom} box={box} nat={nat} onCentre={z.centreOn}>
           {/* The 160px thumbnail the grid has already warmed, which is
               server-rotated and so matches the base layer's orientation. */}
-          <img src={api.thumbURL(file.id, file.size, undefined, 160)} alt="" aria-hidden draggable={false} />
+          <img src={api.thumbURL(file.id, version, undefined, 160)} alt="" aria-hidden draggable={false} />
         </Minimap>
       )}
     </div>

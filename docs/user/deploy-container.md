@@ -87,7 +87,7 @@ H.264 and H.265. Some things that other FFmpeg builds may do, this one does not:
 
 The image holds other people's software, much of it under licenses such as the GNU GPL. The source for a published image
 is a second image in the same place, tagged with the version followed by `-source`. It covers
-Ubuntu's packages at their exact versions, FFmpeg, libvmaf, kid3, czkawka and its Rust crates, and Tidecomb itself.
+Ubuntu's packages at their exact versions, FFmpeg, libvmaf, kid3, ExifTool, czkawka and its Rust crates, and Tidecomb itself.
 It is more than 1 GB, holds only files, and you don't need it to run the server. To copy the files out, replacing
 `VERSION` with the version you run (such as `0.1.6`):
 

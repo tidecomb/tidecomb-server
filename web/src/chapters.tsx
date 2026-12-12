@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, MediaFile, preciseTime, SessionInfo } from "./api";
+import { api, MediaFile, preciseTime, SessionInfo, mediaVersion } from "./api";
 import { useVideoRecovery } from "./playback";
 import {
   activeChapterIndex,
@@ -358,8 +358,8 @@ export function ChapterEditor({
               key={streamRev}
               ref={videoRef}
               className="chapter-video"
-              src={api.streamURL(file.id) + (streamRev ? `?v=${streamRev}` : "")}
-              poster={api.thumbURL(file.id, file.size)}
+              src={api.streamURL(file.id, mediaVersion(file)) + (streamRev ? `&r=${streamRev}` : "")}
+              poster={api.thumbURL(file.id, mediaVersion(file))}
               preload="metadata"
               // Firefox shows its own Picture-in-Picture toggle on hover over
               // any <video>, unprompted — no button here offers it, so on an

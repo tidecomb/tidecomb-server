@@ -2855,6 +2855,77 @@ paths:
         "409": { description: "Mount is read-only.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: "The chapter write failed (the remux did not complete).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: "ffmpeg is not installed on the server. Not retryable — an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /files/{id}/transform:
+    post:
+      tags: [files]
+      summary: Rotate a photo without re-encoding it
+      description: >
+        Turns a JPEG, HEIC or PNG photo by rewriting the flag that says how to
+        show it (the EXIF `Orientation` tag, which a PNG keeps in its `eXIf`
+        chunk; a HEIC's `irot` property). No picture
+        data is decoded or re-encoded, so software that ignores the flag still
+        shows the old orientation. A HEIC can hold several images with their
+        own `irot` values (a portrait iPhone photo does); each is turned by
+        the same amount.
+
+
+        `rotate` is degrees clockwise, **relative** to what is shown now, so
+        the request is not idempotent: repeating it turns the picture again. A
+        client should not retry one whose outcome it does not know, and should
+        re-read the file instead.
+
+
+        The record is re-read before the response. `size` often does not
+        change, while `csig` and `mtime` do, so key any cached image on those
+        rather than on the size alone. `width` and `height` are the stored
+        dimensions and do not swap. A photo's date does not move: one with no
+        date, in a library that takes dates from the file's modification time,
+        first gets the time the file had before this request.
+
+
+        Requires library write access. Advertised by `files.transform`.
+      parameters: [ { $ref: "#/components/parameters/FileId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rotate]
+              properties:
+                rotate:
+                  type: integer
+                  enum: [90, -90, 180]
+                  description: Degrees clockwise; -90 is a quarter turn left.
+      responses:
+        "200":
+          description: The re-read record.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [file, notes]
+                properties:
+                  file: { $ref: "#/components/schemas/MediaFile" }
+                  notes:
+                    type: array
+                    items: { type: string }
+                    description: Anything the person should be told. Empty for photos.
+        "400": { description: Not a photo (video and audio are not supported), or `rotate` is not one of the three values. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: No write access to the file's library. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: The library is offline or not writable, or the file is in its trash. }
+        "422":
+          description: >
+            This file cannot be rotated, and was not written: it is not a JPEG,
+            HEIC or PNG (RAW is refused), its contents do not match its
+            extension, it is a HEIC with no `irot` property, stored mirrored,
+            or with differing rotations, or it is a PNG that keeps its EXIF in
+            a text block. Also a failed read or write, with the tool's message.
+        "500": { description: The file was written but could not be re-indexed. }
+        "503": { description: exiftool is not available on the server. }
+
   /files/{id}/restore-metadata:
     post:
       tags: [edit]
@@ -6484,7 +6555,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"

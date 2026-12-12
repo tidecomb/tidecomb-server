@@ -31,6 +31,11 @@ func TestParseName(t *testing.T) {
 		{"full6000-" + id + "-1764642553-4096-0.jpg", id, 1764642553, true},
 		{"jpegfull-" + id + "-1764642553.jpg", id, 1764642553, true},
 
+		// Image renders key on nanoseconds and parse back to the record's
+		// seconds, or Prune would call every one of them stale.
+		{"thumb640-" + id + "-1764642553123456789-4096-5.jpg", id, 1764642553, true},
+		{"jpegfull-" + id + "-1764642553123456789.jpg", id, 1764642553, true},
+
 		// The hover-preview slideshow's frame cache (hoverpreview.go). This
 		// is the round-trip test the item calls for: a new kind that never
 		// reaches this table is invisible to Prune and never evicted.

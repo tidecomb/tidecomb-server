@@ -185,6 +185,9 @@ type Server struct {
 	// encoding profile over a selection (video cutter item stage 5). See
 	// encodeapplyjob.go.
 	encodeApply *encodeApplyBatch
+	// fileLocks holds one mutex per file id that has been rotated. See
+	// lockFile.
+	fileLocks sync.Map
 	// qc is the vidqc quality check an encode can run after its commit —
 	// the cached availability probe and the check itself, swapped for fakes
 	// in tests. See qualitycheck.go.
@@ -690,6 +693,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("DELETE /api/files/{id}", s.auth(s.handleFileDelete))
 	mux.Handle("POST /api/files/{id}/rename", s.auth(s.handleFileRename))
 	mux.Handle("PUT /api/files/{id}/chapters", s.auth(s.handleChapterUpdate))
+	mux.Handle("POST /api/files/{id}/transform", s.auth(s.handleTransform))
 	mux.Handle("POST /api/files/{id}/restore-metadata", s.auth(s.handleRestoreMetadata))
 	mux.Handle("GET /api/files/{id}/repair", s.auth(s.handleRepairIssues))
 	mux.Handle("POST /api/files/{id}/repair", s.auth(s.handleRepair))

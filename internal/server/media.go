@@ -559,7 +559,7 @@ func (s *Server) handleDownloadJPEG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cache := filepath.Join(s.thumbDir,
-		fmt.Sprintf("jpegfull-%s-%d.jpg", rec.ID, info.ModTime().Unix()))
+		fmt.Sprintf("jpegfull-%s-%d.jpg", rec.ID, info.ModTime().UnixNano()))
 	if _, err := os.Stat(cache); err != nil {
 		// A full-resolution HEIC decode: the heaviest render here, so it
 		// draws from the same budget (rendergate.go).
@@ -675,6 +675,10 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 	// The id is stable for a record's lifetime, so the id + mtime + size +
 	// timestamp uniquely identifies a rendering.
 	//
+	// mtime is in nanoseconds: two rotations within one second leave the
+	// size unchanged, and the second would be served the first one's
+	// render (TC-0242).
+	//
 	// Size is in the key alongside mtime, belt-and-suspenders: a photo
 	// conversion replaces the file under the same record id, and while
 	// conversion no longer carries the original's mtime across
@@ -683,7 +687,7 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 	// so a converted photo can never hit the cache entry rendered from the
 	// file it replaced.
 	cache := filepath.Join(s.thumbDir,
-		fmt.Sprintf("%s%d-%s-%d-%d-%g.jpg", kind, maxEdge, rec.ID, info.ModTime().Unix(), info.Size(), t))
+		fmt.Sprintf("%s%d-%s-%d-%d-%g.jpg", kind, maxEdge, rec.ID, info.ModTime().UnixNano(), info.Size(), t))
 	cacheHit := true
 	var generateMs int64
 	if _, err := os.Stat(cache); err != nil {

@@ -161,8 +161,8 @@ function AlbumArtOff({ state, admin }: { state: ArtworkLookupState; admin: boole
   );
 }
 
-// currentFile is a results file as GridThumb takes it. `size` only versions
-// the thumbnail URL (thumbURL's ?v=); a row's own state and applied index
+// currentFile is a results file as GridThumb takes it. With no `csig`, `size`
+// only versions the thumbnail URL (mediaVersion); a row's own state and applied index
 // change when its picture does, so they stand in for it.
 function currentFile(r: ArtworkResult): MediaFile | undefined {
   const f = r.files[0];

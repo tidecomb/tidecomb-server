@@ -492,6 +492,22 @@ func extractOptionsFor(ctx context.Context, s *db.Store, lib config.Library) Ext
 // scan's own verify sweep would. checked is always false for a photo or a
 // non-MP4 file, matching integrityCheckable.
 func RefreshFile(ctx context.Context, s *db.Store, lib config.Library, id string) (checked bool, missing int64, err error) {
+	return refreshFile(ctx, s, lib, id, extractOptionsFor(ctx, s, lib))
+}
+
+// RefreshFileKeepDate is RefreshFile without the date backfill, for the
+// re-read after a write that must not date the file: the write has moved
+// mtime, so a backfill now would record the time of the edit as the time of
+// capture (TC-0242, rotation). A caller that owes the file a backfill runs
+// RefreshFile before its write.
+func RefreshFileKeepDate(ctx context.Context, s *db.Store, lib config.Library, id string) error {
+	opts := extractOptionsFor(ctx, s, lib)
+	opts.BackfillLibOverride = config.BackfillDateNever
+	_, _, err := refreshFile(ctx, s, lib, id, opts)
+	return err
+}
+
+func refreshFile(ctx context.Context, s *db.Store, lib config.Library, id string, opts ExtractOptions) (checked bool, missing int64, err error) {
 	rel, mtime, size, err := s.FileIdentity(ctx, id)
 	if err != nil {
 		return false, 0, fmt.Errorf("loading file %s: %w", id, err)
@@ -505,7 +521,6 @@ func RefreshFile(ctx context.Context, s *db.Store, lib config.Library, id string
 
 	kind, _ := KindForExt(rel)
 	j := pendingFile{id: id, rel: rel, mtime: mtime, size: size, kind: kind}
-	opts := extractOptionsFor(ctx, s, lib)
 	var u fileUpdate
 	if kind == config.MediaTypePhoto {
 		b := extractPhotoBatch(lib, []pendingFile{j})

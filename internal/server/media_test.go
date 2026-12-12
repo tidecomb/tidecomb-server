@@ -216,8 +216,7 @@ func TestFullCapsOversizePhoto(t *testing.T) {
 // Renders must actually be JPEG. heif-thumbnailer writes PNG whatever the
 // output file is named, so the HEIC path used to cache a PNG called .jpg and
 // serve it as image/jpeg — browsers sniff it and render it, which is how a
-// 5712px render came to cost 16.8 MB instead of ~2 MB, unnoticed. Same
-// repo-local sample and skip as photowrite's HEIC round-trip test.
+// 5712px render came to cost 16.8 MB instead of ~2 MB, unnoticed.
 func TestRenderHeifProducesJPEG(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not available")
@@ -225,11 +224,7 @@ func TestRenderHeifProducesJPEG(t *testing.T) {
 	if !haveHeifThumbnailer() && !haveHeifConvert() {
 		t.Skip("libheif not available")
 	}
-	src := filepath.Join("..", "..", "libraries-test", "photos",
-		"2026", "07 - California", "IMG_3163.HEIC")
-	if _, err := os.Stat(src); err != nil {
-		t.Skipf("no sample HEIC available: %v", err)
-	}
+	src := synthHEIC(t)
 	dst := filepath.Join(t.TempDir(), "out.jpg")
 	if err := generateImage(src, dst, 0, 2048, nil); err != nil {
 		t.Fatalf("generateImage: %v", err)
@@ -246,6 +241,27 @@ func TestRenderHeifProducesJPEG(t *testing.T) {
 	if format != "jpeg" {
 		t.Errorf("HEIC rendered as %q, want jpeg — a mislabeled PNG costs several times the bytes", format)
 	}
+}
+
+// synthHEIC is a small HEIC, made by whichever encoder this machine has.
+func synthHEIC(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	jpg, heic := filepath.Join(dir, "src.jpg"), filepath.Join(dir, "a.heic")
+	run := func(name string, args ...string) {
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", name, err, out)
+		}
+	}
+	run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x480", "-frames:v", "1", jpg)
+	if _, err := exec.LookPath("heif-enc"); err == nil {
+		run("heif-enc", "-o", heic, jpg)
+	} else if _, err := exec.LookPath("sips"); err == nil {
+		run("sips", "-s", "format", "heic", jpg, "--out", heic)
+	} else {
+		t.Skip("no HEIC encoder available")
+	}
+	return heic
 }
 
 // Every render this package writes has to round-trip through the cache

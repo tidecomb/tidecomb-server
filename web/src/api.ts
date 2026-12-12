@@ -451,6 +451,9 @@ export interface SubtitleTrack {
 export type MediaKind = "video" | "photo" | "audio";
 
 export interface MediaFile {
+  // The server's content signature. Absent until the file's metadata has
+  // been extracted. See mediaVersion.
+  csig?: string;
   id: string;
   library: string;
   path: string;
@@ -2783,8 +2786,18 @@ export const api = {
     ),
   // fileRaw returns the full stored MongoDB document (every persisted
   // field), not the curated MediaFile projection.
-  fileRaw: (id: string) => request<Record<string, unknown>>(`/api/files/${id}/raw`),
-  streamURL: (id: string) => `/api/files/${id}/stream`,
+  fileRaw: (id: string, version: string) =>
+    request<Record<string, unknown>>(`/api/files/${id}/raw?v=${encodeURIComponent(version)}`),
+  // rotateFile turns a photo by its orientation flag, in degrees clockwise
+  // and relative to how it shows now. ⚠️ Not idempotent: never retry it; a
+  // caller that does not know the outcome re-reads the record instead.
+  rotateFile: (id: string, rotate: 90 | -90) =>
+    post<{ file: MediaFile; notes: string[] }>(`/api/files/${id}/transform`, { rotate }),
+  // streamURL is the file's own bytes: what a player plays. A player takes
+  // it once for the file it mounted on (player.tsx, popup.tsx), so that a
+  // rating changing the version does not restart playback.
+  streamURL: (id: string, version: string) =>
+    `/api/files/${id}/stream?v=${encodeURIComponent(version)}`,
   // hlsURL is the transcode fallback's media playlist, used only after
   // direct play has already failed for this file in this browser (see
   // hlsfallback.ts). Fetching it starts no work on the server — the
@@ -2792,17 +2805,17 @@ export const api = {
   // for the moment a failure is detected. Segment URIs inside it are
   // relative, so this URL is the only one a player needs.
   hlsURL: (id: string) => `/api/files/${id}/hls/index.m3u8`,
-  // thumbURL points at the cached preview. size is the file's current
-  // `size` field, carried only as a `v=` cache-busting token — the server
-  // never reads it — so that picking a new thumbnail (which changes the
-  // file's size) changes the URL and the browser's HTTP cache can't keep
-  // serving yesterday's frame. Always pass the freshest record you have;
-  // passing a stale size defeats the point. Optional t seeks a video frame;
+  // thumbURL points at the cached preview. version is mediaVersion(file),
+  // carried only as a `v=` cache-busting token — the server never reads it
+  // — so that a write to the file (a new thumbnail, a rotation) changes the
+  // URL and the browser's HTTP cache can't keep serving yesterday's
+  // picture. Always pass the freshest record you have; a stale version
+  // defeats the point. Optional t seeks a video frame;
   // optional w requests a smaller cached max-edge (allow-listed server-side:
   // 160/320/480/640) so grid views download only the pixels they show.
-  thumbURL: (id: string, size: number, t?: number, w?: number) => {
+  thumbURL: (id: string, version: string, t?: number, w?: number) => {
     const q = new URLSearchParams();
-    q.set("v", String(size));
+    q.set("v", version);
     if (t !== undefined) q.set("t", String(t));
     if (w !== undefined) q.set("w", String(w));
     return `/api/files/${id}/thumb?${q.toString()}`;
@@ -2813,11 +2826,11 @@ export const api = {
   // client (this one, Mac, or iOS) computes offsets or a frame count of its
   // own, it only requests 0..frameCount-1 and treats a 404 as "no such
   // frame; hold the current one", which also covers the feature being off
-  // for this file's library or its duration being unknown. size is the
+  // for this file's library or its duration being unknown. version is the
   // same v= cache-busting token thumbURL uses, for the same reason.
-  previewURL: (id: string, size: number, n: number) => {
+  previewURL: (id: string, version: string, n: number) => {
     const q = new URLSearchParams();
-    q.set("v", String(size));
+    q.set("v", version);
     return `/api/files/${id}/preview/${n}?${q.toString()}`;
   },
   // thumbnailPreviewURL renders the exact frame a pick would embed — the
@@ -2837,13 +2850,12 @@ export const api = {
     }
     return `/api/files/${id}/thumbnail/preview?${q.toString()}`;
   },
-  // viewURL is the photo/poster render the detail page displays. size is
-  // the cache-busting token described on thumbURL above — the file's
-  // current `size`. Optional w picks a larger cached max-edge (allow-listed
+  // viewURL is the photo/poster render the detail page displays. version is
+  // the cache-busting token described on thumbURL above. Optional w picks a larger cached max-edge (allow-listed
   // server-side: 2048/2560/3840); pick it with viewTier(), not by hand.
-  viewURL: (id: string, size: number, w?: number) => {
+  viewURL: (id: string, version: string, w?: number) => {
     const q = new URLSearchParams();
-    q.set("v", String(size));
+    q.set("v", version);
     if (w !== undefined) q.set("w", String(w));
     return `/api/files/${id}/view?${q.toString()}`;
   },
@@ -2852,20 +2864,23 @@ export const api = {
   // server render for HEIC/RAW or anything past the cap. It backs the viewer's
   // Inspect action and is never fetched as a side effect of zooming.
   //
-  // size is the same v= cache-busting token thumbURL/viewURL use, for the
+  // version is the same v= cache-busting token thumbURL/viewURL use, for the
   // same reason — found missing here specifically (this endpoint's own
   // response sets an Etag + a day-long max-age, and a browser does not even
   // revalidate against that Etag until the freshness window lapses, so a
   // photo replaced in place — a HEIC-to-JPEG conversion, say — could serve
   // the old bytes for up to a day with no v= to force a new URL). Always
-  // pass the freshest record's size; a stale one defeats the point the same
-  // way it would for thumbURL.
-  fullURL: (id: string, size: number) => `/api/files/${id}/full?v=${size}`,
+  // pass the freshest record's version; a stale one defeats the point the
+  // same way it would for thumbURL.
+  fullURL: (id: string, version: string) =>
+    `/api/files/${id}/full?v=${encodeURIComponent(version)}`,
   // downloadURL saves the raw file as-is (attachment disposition, original
   // name). Same endpoint as streamURL — ?download=1 only flips inline→save.
-  downloadURL: (id: string) => `/api/files/${id}/stream?download=1`,
+  downloadURL: (id: string, version: string) =>
+    `/api/files/${id}/stream?download=1&v=${encodeURIComponent(version)}`,
   // jpegURL downloads a full-resolution JPEG conversion of a HEIC/HEIF photo.
-  jpegURL: (id: string) => `/api/files/${id}/jpeg`,
+  jpegURL: (id: string, version: string) =>
+    `/api/files/${id}/jpeg?v=${encodeURIComponent(version)}`,
   // subtitlesURL extracts one subtitle track: format "vtt" (default) for
   // a player <track src>, "srt" for a human-readable download. track
   // omitted lets the server pick (prefers the track it wrote itself,
@@ -3002,6 +3017,14 @@ export const api = {
 // round-trip to ask would defeat the point of a button that says what it costs.
 const VIEW_TIERS = [2048, 2560, 3840];
 export const FULL_MAX_EDGE = 6000;
+
+// mediaVersion is the cache-busting token for every URL that serves a
+// file's bytes or a picture made from them. The content signature, because
+// a write can leave the size as it was (a rotation changes one tag value);
+// the size where no signature has been recorded yet.
+export function mediaVersion(file: Pick<MediaFile, "csig" | "size">): string {
+  return file.csig || String(file.size);
+}
 
 // viewTier picks the render tier for this display: the smallest one that still
 // covers the screen's longest edge in device pixels. It reads the *screen*, not

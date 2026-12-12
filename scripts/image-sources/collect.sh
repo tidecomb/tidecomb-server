@@ -100,6 +100,10 @@ v=$(arg KID3_VERSION)
 checked "$(arg KID3_SHA256)" "kid3-$v.tar.xz" \
     "https://download.kde.org/stable/kid3/$v/kid3-$v.tar.xz" \
     "https://download.kde.org/Attic/kid3/$v/kid3-$v.tar.xz"
+v=$(arg EXIFTOOL_VERSION)
+checked "$(arg EXIFTOOL_SHA256)" "Image-ExifTool-$v.tar.gz" \
+    "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-$v.tar.gz" \
+    "https://exiftool.org/Image-ExifTool-$v.tar.gz"
 v=$(arg CZKAWKA_VERSION)
 checked "$(arg CZKAWKA_SOURCE_SHA256)" "czkawka-$v.tar.gz" \
     "https://github.com/qarmin/czkawka/archive/refs/tags/$v.tar.gz"
@@ -118,7 +122,7 @@ Source for the Tidecomb server image whose tag is this one's without "-source".
 
   tidecomb/           the server's own source at the commit the image was built from
   Dockerfile          how the image is built (also inside the archive above)
-  upstream/           FFmpeg, libvmaf, kid3 and czkawka, as the Dockerfile pins them
+  upstream/           FFmpeg, libvmaf, kid3, ExifTool and czkawka, as the Dockerfile pins them
   czkawka-crates/     the Rust crates of czkawka_cli, LibRaw among them (a superset
                       of what is compiled in; see the image's czkawka notices)
   ubuntu/             one folder per Ubuntu source package and version, for every
@@ -127,7 +131,8 @@ Source for the Tidecomb server image whose tag is this one's without "-source".
   SHA256SUMS          every file here
 
 czkawka_cli is its project's own release binary. FFmpeg, libvmaf and kid3 are
-built from the archives here without changes.
+built from the archives here without changes, and ExifTool is installed from its
+archive as it is.
 README
 
 cd "$out"

@@ -27,9 +27,11 @@ hand-rolled equivalents; they encode the conventions:
 
 ```sh
 task test                    # go vet + full suite (SQLite embedded, no DB service)
+task image:test              # the suite inside the container image (:remote for the other arch); tests HEAD
 task build                   # frontend + binary with embedded dashboard
 task run                     # build + serve on the host at :8081 against repo-local test libraries
 task security                # govulncheck + Trivy + Checkov
+task release:check           # first step of a release: Go, vulnerabilities, newer pins (builds nothing)
 ```
 
 `tidecomb serve` runs background maintenance (scans, log cleanup, sweeps) on a timer:
@@ -137,6 +139,7 @@ topic's file from this table first.
 | Audio artwork: showing it, and the set-artwork API | `audio-artwork.md` |
 | Online artwork lookup: catalogs, what is sent, the switch, Album art results | `artwork-lookup.md` |
 | Photo convert | `photo-convert.md` |
+| Lossless rotation | `rotation.md` |
 | Refresh, validate, restore metadata | `file-refresh.md` |
 | Ingest, uploads, device tokens | `ingest.md` |
 | Go packages `mp4tags`, `telemetry`, `metrics`, `dateset`, `schedule`, `discovery`, `db` | the package's `doc.go` (`go doc ./internal/<pkg>`); `go-package-docs.md` |

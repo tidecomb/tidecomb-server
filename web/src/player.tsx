@@ -33,6 +33,7 @@ import {
   preciseTime,
   SearchParams,
   SubtitleTrack,
+  mediaVersion,
 } from "./api";
 import type { AudioControl } from "./popup";
 import { useHlsFallback } from "./hlsfallback";
@@ -808,6 +809,10 @@ export const Player = forwardRef<
   const wasPlayingRef = useRef(false);
   const activeScrubRef = useRef(false);
 
+  // Fixed for this player, which is keyed by file id: the version moves on
+  // every write (a rating included), and a new src restarts playback.
+  const [streamURL] = useState(() => api.streamURL(file.id, mediaVersion(file)));
+
   // The transcode fallback for a file this browser cannot play. It does
   // nothing at all until a failure — no request, no hls.js download — so
   // every browser that direct-plays is unaffected by its presence. There
@@ -819,7 +824,7 @@ export const Player = forwardRef<
   // Codec identity is not evidence; a failure is.
   const fallback = useHlsFallback({
     videoRef: ref,
-    directURL: api.streamURL(file.id),
+    directURL: streamURL,
     playlistURL: api.hlsURL(file.id),
     // No duration means the server has no timeline to segment against and
     // answers 409. Nothing to fall back to, so do not try.
@@ -1075,7 +1080,7 @@ export const Player = forwardRef<
             ref={ref}
             style={videoTransform ? { transform: videoTransform, transformOrigin: "0 0" } : undefined}
             src={fallback.src}
-            poster={hasNoPicture(file) ? undefined : api.thumbURL(file.id, file.size)}
+            poster={hasNoPicture(file) ? undefined : api.thumbURL(file.id, mediaVersion(file))}
             autoPlay={autoPlay}
             preload="metadata"
             // Clicking the picture toggles playback (what the native controls
@@ -1393,7 +1398,7 @@ export function AudioPlayer({
         {hasArt && (
           <img
             className="thumb"
-            src={api.thumbURL(file.id, file.size)}
+            src={api.thumbURL(file.id, mediaVersion(file))}
             alt="cover art"
             onError={() => setHasArt(false)}
           />
@@ -1415,7 +1420,7 @@ export function AudioPlayer({
       {hasArt && (
         <img
           className="thumb"
-          src={api.thumbURL(file.id, file.size)}
+          src={api.thumbURL(file.id, mediaVersion(file))}
           alt="cover art"
           onError={() => setHasArt(false)}
         />

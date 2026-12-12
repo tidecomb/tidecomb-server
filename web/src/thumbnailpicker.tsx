@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, preciseTime, MediaFile, SessionInfo, ThumbnailCrop } from "./api";
+import { api, preciseTime, MediaFile, SessionInfo, ThumbnailCrop, mediaVersion } from "./api";
 import { useVideoRecovery } from "./playback";
 import {
   EditorTransport,
@@ -525,8 +525,8 @@ export function ThumbnailPicker({
           key={streamRev}
           ref={videoRef}
           className="chapter-video"
-          src={api.streamURL(file.id) + (streamRev ? `?v=${streamRev}` : "")}
-          poster={api.thumbURL(file.id, file.size)}
+          src={api.streamURL(file.id, mediaVersion(file)) + (streamRev ? `&r=${streamRev}` : "")}
+          poster={api.thumbURL(file.id, mediaVersion(file))}
           preload="metadata"
           // Firefox shows its own Picture-in-Picture toggle on hover over
           // any <video>, unprompted — no button here offers it, so on an

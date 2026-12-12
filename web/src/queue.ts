@@ -26,6 +26,9 @@ export interface Queue {
   // rather than leaving the previous one on screen — title, metadata and
   // all — until a fetch by id lands.
   at: (index: number) => MediaFile | undefined;
+  // replace swaps in a newer record of a file the window holds, so stepping
+  // back to it does not draw what it was before a write.
+  replace: (file: MediaFile) => void;
   // resolve returns the file at `index`, or undefined past either end.
   resolve: (index: number) => Promise<MediaFile | undefined>;
   // step walks from `from` in `dir` (+1/-1) to the next item `playable`
@@ -122,6 +125,10 @@ export function useQueue(session: PlaySession | undefined): Queue {
     []
   );
 
+  const replace = useCallback((file: MediaFile) => {
+    setItems((prev) => prev.map((f) => (f.id === file.id ? file : f)));
+  }, []);
+
   const resolve = useCallback(async (i: number): Promise<MediaFile | undefined> => {
     const { items, base, total, params, collection } = live.current;
     if (i < 0 || i >= total) return undefined;
@@ -155,7 +162,7 @@ export function useQueue(session: PlaySession | undefined): Queue {
     [resolve]
   );
 
-  return { total, loading, error, at, resolve, step };
+  return { total, loading, error, at, replace, resolve, step };
 }
 
 // firstItem resolves the opening item of a session: the first one that is

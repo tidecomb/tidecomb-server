@@ -82,7 +82,7 @@ func (s *Server) handleFilePreview(w http.ResponseWriter, r *http.Request) {
 	// isKind) and so a future differently-aged eviction policy for hover
 	// frames (the item's stage 3) needs no new naming scheme.
 	cache := filepath.Join(s.thumbDir,
-		fmt.Sprintf("hover%d-%s-%d-%d-%g.jpg", maxEdge, rec.ID, info.ModTime().Unix(), info.Size(), t))
+		fmt.Sprintf("hover%d-%s-%d-%d-%g.jpg", maxEdge, rec.ID, info.ModTime().UnixNano(), info.Size(), t))
 	if _, err := os.Stat(cache); err != nil {
 		if !s.acquireHoverRender() {
 			w.Header().Set("Retry-After", "2")

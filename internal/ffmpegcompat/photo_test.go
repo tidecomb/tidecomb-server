@@ -128,6 +128,10 @@ var photos = []photo{
 	{name: "jpeg-large", w: 4000, h: 3000, orientation: 1, kind: "jpeg"},
 	{name: "jpeg-large-o6", w: 4000, h: 3000, orientation: 6, kind: "jpeg"},
 	{name: "png", w: 320, h: 240, orientation: 1, kind: "png"},
+	{name: "png-o3", w: 320, h: 240, orientation: 3, kind: "png"},
+	{name: "png-o6", w: 320, h: 240, orientation: 6, kind: "png"},
+	{name: "png-o8", w: 320, h: 240, orientation: 8, kind: "png"},
+	{name: "png-large-o6", w: 4000, h: 3000, orientation: 6, kind: "png"},
 	{name: "heic-plain", w: 320, h: 240, orientation: 1, kind: "heic", upscales: true},
 	{name: "heic-large", w: 4000, h: 3000, orientation: 1, kind: "heic"},
 	{name: "heic-10bit", w: 320, h: 240, orientation: 1, kind: "heic", bits: 10, upscales: true},
@@ -138,7 +142,10 @@ var photos = []photo{
 func (p photo) make(dir string) (string, error) {
 	switch p.kind {
 	case "png":
-		_, err := card(dir, p.name+".png", p.w, p.h)
+		path, err := card(dir, p.name+".png", p.w, p.h)
+		if err == nil && p.orientation != 1 {
+			err = exif(path, "-Orientation#="+strconv.Itoa(p.orientation))
+		}
 		return p.name + ".png", err
 	case "heic":
 		jpg, err := card(dir, ".src-"+p.name+".jpg", p.w, p.h, "-q:v", "2")
