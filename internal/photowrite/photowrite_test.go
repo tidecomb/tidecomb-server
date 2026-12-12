@@ -239,20 +239,19 @@ func TestWriteRoundTrip(t *testing.T) {
 }
 
 // TestWriteRoundTripHEIC covers the format most at risk of a write
-// corrupting the file (Apple's tiled primary image), using a real HEIC
-// rather than a synthesized one.
+// corrupting the file. The picture is synthesized, so it has one image item,
+// not the tiles of a camera's file.
 func TestWriteRoundTripHEIC(t *testing.T) {
 	if !Available() {
 		t.Skip("exiftool not installed")
 	}
-	src := filepath.Join("..", "..", "libraries-test", "photos", "2026", "07 - California", "IMG_3163.HEIC")
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Skipf("no sample HEIC available: %v", err)
-	}
+	src := filepath.Join(t.TempDir(), "src.jpg")
+	card(t, src)
+	command(t, "exiftool", "-q", "-overwrite_original", "-DateTimeOriginal=2026:01:15 18:30:00", src)
 	path := filepath.Join(t.TempDir(), "p.heic")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
+	heicOf(t, src, path)
+	if readBack(t, path).Date == "" {
+		t.Fatal("the synthetic HEIC has no capture date to keep")
 	}
 
 	if err := Write(path, Fields{Title: s("Coast"), Rating: i(3)}); err != nil {

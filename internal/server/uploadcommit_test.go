@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,10 +23,29 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/staging"
 )
 
-// A real photo, because the whole point of the commit step is that the
-// destination comes out of the file's own EXIF. A synthetic byte string
-// would place every upload in the inbox and prove nothing.
-const fixtureDated = "../../libraries-test/photos/2026/beach-sunset.jpg"
+// datedPhoto is a JPEG with a title and a January 2026 capture date. It has to
+// be a real picture with EXIF, because the point of the commit step is that the
+// destination comes out of the file itself: a byte string would place every
+// upload in the inbox and prove nothing.
+func datedPhoto(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{230, 140, 60, 255}), image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "dated.jpg")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("exiftool", "-q", "-overwrite_original", "-Title=Beach sunset",
+		"-DateTimeOriginal=2026:01:15 18:30:00", path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("exiftool: %v: %s", err, out)
+	}
+	return mustRead(t, path)
+}
 
 // uploadServer seeds a photo library using the product's own default photo
 // structure, so the test exercises the layout real users get.
@@ -77,12 +98,6 @@ func mustRead(t *testing.T, p string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(p)
 	if err != nil {
-		// The sample photo lives in the gitignored libraries-test/ tree
-		// (seed it with scripts/seed-test-libs.sh); without it these tests
-		// skip, like the other fixture-backed tests.
-		if p == fixtureDated && errors.Is(err, fs.ErrNotExist) {
-			t.Skipf("no sample photo available: %v", err)
-		}
 		t.Fatalf("fixture %s: %v", p, err)
 	}
 	return b
@@ -93,7 +108,7 @@ func mustRead(t *testing.T, p string) []byte {
 func TestUploadCommitPlacesByTemplate(t *testing.T) {
 	h, s, libPath := uploadServer(t)
 	ctx := context.Background()
-	payload := mustRead(t, fixtureDated)
+	payload := datedPhoto(t)
 
 	w := upload(t, h, "beach-sunset.jpg", payload, "")
 	if w.Code != http.StatusCreated {
@@ -137,7 +152,7 @@ func TestUploadCommitPlacesByTemplate(t *testing.T) {
 func TestUploadCommitDoesNotLeakStagingIntoMetadata(t *testing.T) {
 	h, s, _ := uploadServer(t)
 	ctx := context.Background()
-	if w := upload(t, h, "beach-sunset.jpg", mustRead(t, fixtureDated), ""); w.Code != http.StatusCreated {
+	if w := upload(t, h, "beach-sunset.jpg", datedPhoto(t), ""); w.Code != http.StatusCreated {
 		t.Fatalf("commit: %d %s", w.Code, w.Body)
 	}
 	const placed = "2026/01/beach-sunset.jpg"
@@ -188,7 +203,7 @@ func TestUploadCommitDivertsUndatedToInbox(t *testing.T) {
 	h, _, libPath := uploadServer(t)
 
 	stripped := filepath.Join(t.TempDir(), "no-exif.jpg")
-	if err := os.WriteFile(stripped, mustRead(t, fixtureDated), 0o644); err != nil {
+	if err := os.WriteFile(stripped, datedPhoto(t), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := exec.Command("exiftool", "-all=", "-overwrite_original", stripped).CombinedOutput(); err != nil {
@@ -210,7 +225,7 @@ func TestUploadCommitDivertsUndatedToInbox(t *testing.T) {
 // A caller that names a destination gets it, template or no template.
 func TestUploadCommitHonoursDestDir(t *testing.T) {
 	h, _, libPath := uploadServer(t)
-	w := upload(t, h, "beach-sunset.jpg", mustRead(t, fixtureDated), "Trips/Iceland")
+	w := upload(t, h, "beach-sunset.jpg", datedPhoto(t), "Trips/Iceland")
 	if w.Code != http.StatusCreated {
 		t.Fatalf("commit: %d %s", w.Code, w.Body)
 	}
@@ -223,7 +238,7 @@ func TestUploadCommitHonoursDestDir(t *testing.T) {
 // error, and it must not produce a second copy.
 func TestUploadCommitDedupes(t *testing.T) {
 	h, _, libPath := uploadServer(t)
-	payload := mustRead(t, fixtureDated)
+	payload := datedPhoto(t)
 	if w := upload(t, h, "beach-sunset.jpg", payload, ""); w.Code != http.StatusCreated {
 		t.Fatalf("first commit: %d %s", w.Code, w.Body)
 	}
@@ -250,7 +265,7 @@ func TestUploadCommitDedupes(t *testing.T) {
 // and never refuse. Two phones legitimately hold an IMG_0001.
 func TestUploadCommitSuffixesOnCollision(t *testing.T) {
 	h, _, libPath := uploadServer(t)
-	payload := mustRead(t, fixtureDated)
+	payload := datedPhoto(t)
 	if w := upload(t, h, "beach-sunset.jpg", payload, ""); w.Code != http.StatusCreated {
 		t.Fatalf("first commit: %d %s", w.Code, w.Body)
 	}
@@ -270,7 +285,7 @@ func TestUploadCommitSuffixesOnCollision(t *testing.T) {
 func TestUploadCommitRefusesMismatchedBytes(t *testing.T) {
 	h, s, _ := uploadServer(t)
 	ctx := context.Background()
-	payload := mustRead(t, fixtureDated)
+	payload := datedPhoto(t)
 
 	// Declared size larger than what is sent: the session is never complete,
 	// so the commit refuses on length.
@@ -301,7 +316,7 @@ func TestUploadCommitRefusesMismatchedBytes(t *testing.T) {
 // check that looks at content rather than counting it.
 func TestUploadCommitRefusesWrongCsig(t *testing.T) {
 	h, _, _ := uploadServer(t)
-	payload := mustRead(t, fixtureDated)
+	payload := datedPhoto(t)
 	req := uploadCreateReq{Filename: "beach-sunset.jpg", Size: int64(len(payload)),
 		Csig: "00000000000000000000000000000000"}
 	w := postJSON(t, h, "/api/libraries/photos/uploads", "secret", req)

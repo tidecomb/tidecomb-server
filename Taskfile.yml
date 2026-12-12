@@ -503,6 +503,31 @@ tasks:
     cmds:
       - docker build -t {{.IMAGE}}:latest .
 
+  image:test:
+    desc: >-
+      Run the test suite inside the container image, against the media tools it ships, from the
+      committed HEAD, on this machine's Docker (so this machine's architecture)
+    cmds:
+      # git archive, not the working tree: only committed files can reach Docker.
+      # --no-cache-filter so the tests run again even when nothing has changed;
+      # cacheonly because the result is the test run, not an image.
+      - >-
+        git archive HEAD | docker build --target test --no-cache-filter test
+        --output type=cacheonly --progress=plain -
+
+  image:test:remote:
+    desc: >-
+      The same on another machine's Docker (for the other architecture): IMAGE_TEST_DOCKER_HOST,
+      such as ssh://user@host, from the environment or the gitignored .env
+    dotenv: ['.env']
+    preconditions:
+      - sh: test -n "$IMAGE_TEST_DOCKER_HOST"
+        msg: "set IMAGE_TEST_DOCKER_HOST (such as ssh://user@host) in .env or the environment"
+    cmds:
+      # silent, so the host is not echoed into a log that gets pasted somewhere.
+      - cmd: DOCKER_HOST="$IMAGE_TEST_DOCKER_HOST" task image:test
+        silent: true
+
   image:sources:
     desc: "Collect the source for this checkout's container image, as a publish run does (about 1.3 GB, kept in a Docker volume; publishes nothing)"
     cmds:

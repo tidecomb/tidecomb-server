@@ -27,6 +27,7 @@ hand-rolled equivalents; they encode the conventions:
 
 ```sh
 task test                    # go vet + full suite (SQLite embedded, no DB service)
+task image:test              # the suite inside the container image (:remote for the other arch); tests HEAD
 task build                   # frontend + binary with embedded dashboard
 task run                     # build + serve on the host at :8081 against repo-local test libraries
 task security                # govulncheck + Trivy + Checkov

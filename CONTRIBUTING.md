@@ -45,6 +45,19 @@ task test        # go vet and the test suite
 A test that needs a missing tool skips itself, so install the tools before trusting
 a passing run.
 
+The container image ships other versions of those tools, so there is a second run
+inside it (it needs Docker, and takes a while the first time, which builds FFmpeg):
+
+```sh
+task image:test          # the suite in the image, for this machine's architecture
+task image:test:remote   # the same on another machine, for the other one
+```
+
+Both test the committed `HEAD`, not uncommitted changes, and end with the list of
+skipped tests: read it, since a skip still passes. The remote run takes its Docker
+host from `IMAGE_TEST_DOCKER_HOST` (such as `ssh://user@host`), in the environment
+or in a `.env` file at the top of the repository, which git ignores.
+
 ## Pull requests
 
 A pull request is welcome, especially one that fixes a bug you reported and have
