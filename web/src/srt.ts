@@ -214,3 +214,102 @@ export function insertCueAfter(
   const out = [...cues.slice(0, i + 1), cue, ...cues.slice(i + 1)].sort((a, b) => a.start - b.start);
   return { cues: out, index: out.indexOf(cue) };
 }
+
+// Importing a subtitle file (SRT or WebVTT). Separate from parseSRT on
+// purpose: that one reads what the server or the raw view wrote and is
+// strict, this one reads files from anywhere.
+
+// decodeSubtitleBytes turns a subtitle file into text. Many SRT files are
+// not UTF-8; a byte order mark settles UTF-16, and anything that is not
+// valid UTF-8 is read as Windows-1252 with `guessed` set, so the viewer is
+// told to check the accented characters before saving.
+export function decodeSubtitleBytes(buf: ArrayBuffer): { text: string; guessed: boolean } {
+  const b = new Uint8Array(buf);
+  const utf16 = b[0] === 0xff && b[1] === 0xfe ? "utf-16le" : b[0] === 0xfe && b[1] === 0xff ? "utf-16be" : "";
+  if (utf16) return { text: new TextDecoder(utf16).decode(b), guessed: false };
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(b), guessed: false };
+  } catch {
+    return { text: new TextDecoder("windows-1252").decode(b), guessed: true };
+  }
+}
+
+// A line is a timing line only if it starts like a timestamp, so dialogue
+// containing an arrow stays dialogue.
+const FILE_TIMING_RE = /^\s*\d[\d:.,]*\s*-->/;
+// Hours are optional (WebVTT) and may be one digit.
+const FILE_TIME_RE = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[,.](\d{1,3}))?$/;
+
+function parseFileTime(raw: string, line: number): number {
+  const m = FILE_TIME_RE.exec(raw.trim());
+  if (!m) throw new ParseSRTError(line, `not a valid timestamp: "${raw.trim()}"`);
+  const [, h = "0", mi, sec, frac = ""] = m;
+  return Number(h) * 3600 + Number(mi) * 60 + Number(sec) + Number(frac.padEnd(3, "0")) / 1000;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", nbsp: " ", lrm: "‎", rlm: "‏" };
+
+// Drops markup that would otherwise show up as literal text: ASS override
+// blocks, and WebVTT's voice, class, language, ruby and karaoke tags.
+// Italic, bold and underline are kept.
+function importText(s: string, vtt: boolean): string {
+  let out = s.replace(/\{\\[^}]*\}/g, "");
+  if (vtt) {
+    out = out
+      .replace(/<\/?(?:v|c|lang|ruby|rt)(?:[.\s][^>]*)?>/g, "")
+      .replace(/<\d[\d:.]*>/g, "")
+      .replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (_, name: string) => ENTITIES[name]);
+  }
+  return cleanText(out);
+}
+
+// parseSubtitleFile reads an SRT or WebVTT document into cues sorted by
+// start. WebVTT's header, NOTE/STYLE/REGION blocks, cue identifiers and cue
+// position settings are discarded. It throws when a timing line cannot be
+// read, or when there are no cues at all.
+export function parseSubtitleFile(doc: string): EditCue[] {
+  const lines = doc.replace(/^﻿/, "").replace(/\r\n?/g, "\n").split("\n");
+  const vtt = lines[0].startsWith("WEBVTT");
+  const raw: EditCue[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].trim() === "") {
+      i++;
+      continue;
+    }
+    const from = i;
+    while (i < lines.length && lines[i].trim() !== "") i++;
+    const block = lines.slice(from, i);
+    if (vtt && /^(NOTE|STYLE|REGION)(\s|$)/.test(block[0])) continue;
+
+    const timings = block.flatMap((l, k) => (FILE_TIMING_RE.test(l) ? [k] : []));
+    if (timings.length === 0) {
+      // In SRT, a blank line inside a cue's text leaves the rest in a block
+      // of its own: give it back to that cue.
+      const last = raw[raw.length - 1];
+      if (!vtt && last && !(block.length === 1 && /^\d+$/.test(block[0].trim()))) {
+        last.text += "\n" + block.join("\n");
+      }
+      continue;
+    }
+    timings.forEach((k, n) => {
+      const [left, right] = block[k].split("-->");
+      const lineNo = from + k + 1;
+      const next = timings[n + 1];
+      const text = block.slice(k + 1, next);
+      // With no blank line between cues, the next cue's number is here.
+      if (next !== undefined && /^\d+$/.test(text[text.length - 1]?.trim() ?? "")) text.pop();
+      raw.push({
+        start: parseFileTime(left, lineNo),
+        end: parseFileTime(right.trim().split(/\s+/)[0] ?? "", lineNo),
+        text: text.join("\n"),
+      });
+    });
+  }
+  const cues = raw
+    .map((c) => ({ ...c, text: importText(c.text, vtt) }))
+    .filter((c) => c.text !== "")
+    .sort((a, b) => a.start - b.start);
+  if (cues.length === 0) throw new Error("No subtitle cues found. Choose an SRT or WebVTT file.");
+  return cues;
+}

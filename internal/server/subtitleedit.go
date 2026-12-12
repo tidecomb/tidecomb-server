@@ -190,6 +190,9 @@ func (s *Server) handleSubtitleDelete(w http.ResponseWriter, r *http.Request) {
 type subtitleAdd struct {
 	Language string             `json:"language,omitempty"`
 	Cues     []subtitleCueInput `json:"cues"`
+	// Imported marks cues that came from a subtitle file the user supplied,
+	// so the track is left as theirs rather than marked as this server's.
+	Imported bool `json:"imported,omitempty"`
 }
 
 // handleSubtitleAdd appends a new subtitle track (subwrite.AddTrack),
@@ -221,7 +224,7 @@ func (s *Server) handleSubtitleAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := subwrite.AddTrack(r.Context(), abs, cues, body.Language); err != nil {
+	if err := subwrite.AddTrack(r.Context(), abs, cues, body.Language, body.Imported); err != nil {
 		if errors.Is(err, subwrite.ErrNoCues) || errors.Is(err, subwrite.ErrUnsupportedContainer) {
 			jsonError(w, http.StatusBadRequest, err.Error())
 			return

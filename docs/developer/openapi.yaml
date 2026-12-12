@@ -2317,7 +2317,9 @@ paths:
         Every existing stream is kept untouched, subtitle tracks included,
         whoever wrote them. The new track is marked as this server's
         (`Subtitle.ours` is true), so editing it later needs no
-        `replace_foreign`. It has no number (it is always appended last)
+        `replace_foreign`, unless the request sets `imported`: that track is
+        the user's own (`ours` false), so editing it needs `replace_foreign`
+        and transcribe refuses to replace it. It has no number (it is always appended last)
         and no free-text name: an MP4 track's only name field is the one
         this server uses to recognise its own tracks.
       parameters: [ { $ref: "#/components/parameters/FileId" } ]
@@ -7605,6 +7607,9 @@ components:
               start: { type: number, description: "Seconds." }
               end: { type: number, description: "Seconds." }
               text: { type: string }
+        imported:
+          type: boolean
+          description: "The cues came from a subtitle file the user supplied: the track is not marked as this server's. Default false. The server takes cues only; the client parses the file (the web editor reads SRT and WebVTT)."
 
     Waveform:
       type: object

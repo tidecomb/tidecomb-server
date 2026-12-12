@@ -15,7 +15,7 @@ func TestAddTrackToFileWithNone(t *testing.T) {
 	requireFFmpeg(t)
 	path := sampleMP4(t, t.TempDir(), "plain.mp4")
 
-	if err := AddTrack(context.Background(), path, twoCues(), "en"); err != nil {
+	if err := AddTrack(context.Background(), path, twoCues(), "en", false); err != nil {
 		t.Fatal(err)
 	}
 	subs := subsOf(t, path)
@@ -35,7 +35,7 @@ func TestAddTrackKeepsEveryExistingTrack(t *testing.T) {
 	addFourForeignTracks(t, path)
 	before := subsOf(t, path)
 
-	if err := AddTrack(context.Background(), path, twoCues(), ""); err != nil {
+	if err := AddTrack(context.Background(), path, twoCues(), "", false); err != nil {
 		t.Fatal(err)
 	}
 	after := subsOf(t, path)
@@ -57,13 +57,13 @@ func TestAddTrackKeepsEveryExistingTrack(t *testing.T) {
 // TestAddTrackRefusals: an empty cue list and a non-MP4 container are
 // refused before anything is touched.
 func TestAddTrackRefusals(t *testing.T) {
-	if err := AddTrack(context.Background(), filepath.Join(t.TempDir(), "x.mkv"), twoCues(), "en"); !errors.Is(err, ErrUnsupportedContainer) {
+	if err := AddTrack(context.Background(), filepath.Join(t.TempDir(), "x.mkv"), twoCues(), "en", false); !errors.Is(err, ErrUnsupportedContainer) {
 		t.Errorf("mkv: err = %v, want ErrUnsupportedContainer", err)
 	}
-	if err := AddTrack(context.Background(), "x.mp4", nil, "en"); !errors.Is(err, ErrNoCues) {
+	if err := AddTrack(context.Background(), "x.mp4", nil, "en", false); !errors.Is(err, ErrNoCues) {
 		t.Errorf("no cues: err = %v, want ErrNoCues", err)
 	}
-	if err := AddTrack(context.Background(), "x.mp4", []Cue{{Text: "  "}}, "en"); !errors.Is(err, ErrNoCues) {
+	if err := AddTrack(context.Background(), "x.mp4", []Cue{{Text: "  "}}, "en", false); !errors.Is(err, ErrNoCues) {
 		t.Errorf("blank cues: err = %v, want ErrNoCues", err)
 	}
 }
@@ -84,7 +84,7 @@ func TestAddTrackPreservesRating(t *testing.T) {
 		t.Skip("could not establish a rating to preserve")
 	}
 
-	if err := AddTrack(context.Background(), path, twoCues(), "en"); err != nil {
+	if err := AddTrack(context.Background(), path, twoCues(), "en", false); err != nil {
 		t.Fatalf("AddTrack: %v", err)
 	}
 	if got := ratingOf(t, path); got != before {
