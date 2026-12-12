@@ -1,43 +1,60 @@
-Tidecomb for Windows - third-party components
-=====================================================
+Tidecomb Server for Windows - third-party software
+==================================================
 
-This build bundles the tools below in the bin\ folder. Each is an
-independent executable invoked at runtime by tidecomb.exe and is never linked
-into the application itself (mere aggregation) - see the licensing
-discussion in TC-0003 for the full
-argument, which applies unchanged here.
+The bin\ folder holds the programs below. Each is a separate program that
+tidecomb.exe runs; none is linked into it. Each keeps its own license, and the
+texts of the GNU licenses are in the licenses\ folder.
 
-That does not waive the source-availability duty attached to distributing
-the GPL/LGPL binaries themselves. Fill in the table below with the exact
-versions actually staged by `task windows:deps` before distributing a build,
-and link to (or attach) their corresponding source - the same way
-`task macos:sources` does for the DMG. TODO: wire up an equivalent
-`windows:sources` task once real tool versions are pinned.
+Program          Version  License                    Built by
+---------------  -------  -------------------------  ------------------------
+ffmpeg, ffprobe  9.1      GPL-3.0-or-later           Tidecomb, from unchanged
+                                                     sources, MinGW-w64 GCC 13.2
+kid3-cli         3.10.2   GPL-2.0-or-later           kid3.kde.org
+libvips (vips)   8.18.7   LGPL-2.1-or-later; with    github.com/libvips/
+                          poppler and FFTW,          build-win64-mxe ("all")
+                          GPL-3.0-or-later
+ExifTool         13.68    Artistic or GPL-1.0+       exiftool.org, with
+                                                     Strawberry Perl 5.32.1
+dcraw_emu        0.22.3   LGPL-2.1 (LibRaw offers    Tidecomb, from the
+(LibRaw)                  CDDL-1.0 as well)          unchanged LibRaw source,
+                                                     MinGW-w64 GCC 16.2.0
+czkawka_cli      12.0.2   MIT; includes LGPL-2.1     github.com/qarmin/czkawka
+                          and MPL-2.0 libraries
 
-  Tool         License        Source
-  -----------  -------------  ----------------------------------------
-  ffmpeg,      GPL-3          github.com/GyanD/codexffmpeg (builder),
-  ffprobe                     ffmpeg.org (upstream)
-  exiftool     Artistic or    exiftool.org
-               GPL-1+
-  kid3-cli,    GPL-2.0+       kid3.kde.org
-  TagLib
-  libvips      LGPL-2.1+      libvips.org,
-                               github.com/libvips/build-win64-mxe (builder)
-  libheif      LGPL-3         github.com/strukturag/libheif
-               (+ GPL if x265 encoding is enabled - confirm which variant
-               the staged vips-dev-w64-all build actually links)
-  czkawka_cli  MIT            github.com/qarmin/czkawka
-  LibRaw /     LGPL-2.1 or    libraw.org
-  dcraw_emu    CDDL-1.0
-               (dual-licensed - confirm which terms apply to the exact
-               binary staged. Built from the unmodified LibRaw source
-               release with MinGW-w64, statically linked with the GCC
-               runtime libraries; source: libraw.org)
+GPL and LGPL libraries inside those programs
+--------------------------------------------
+ffmpeg and ffprobe (linked in):
+  GPL:  x264, x265 4.3
+  LGPL: libiconv 1.19.1, LAME 4.1
+  The other libraries are permissively licensed; their notices are in
+  bin\ffmpeg\licenses\. No DVD or Blu-ray library is included.
+kid3-cli:
+  Qt 6.5.3 (LGPL-3.0), TagLib 2.3.2 (LGPL-2.1 or MPL-1.1), chromaprint 1.6.1
+  and FFmpeg 7.1.5 and 6.0 (LGPL-2.1-or-later)
+libvips:
+  GPL:  poppler 26.09.0, FFTW 3.3.11
+  LGPL: GLib 2.90.0, libheif 1.23.5 (built without any HEVC codec), librsvg
+        2.63.2, Pango 1.58.2, cairo 1.18.6, FriBidi 1.0.17, libexif 0.6.26,
+        OpenSlide 4.0.1, LibRaw 0.22.2, proxy-libintl 0.5
+ExifTool:
+  GMP 6.1.2 (LGPL-3.0)
+czkawka_cli:
+  rawler 0.7.2 (LGPL-2.1)
 
-  [ VERSION column intentionally left blank - fill in when tools are
-    staged into packaging/windows/tools/ for a real build. ]
+The GCC runtime libraries (in ffmpeg, dcraw_emu, kid3-cli and ExifTool) are
+under GPL-3.0-or-later with the GCC Runtime Library Exception.
+
+Source code
+-----------
+The source of the programs above and of their libraries, with the builders'
+recipes, is one archive beside this zip on the release page:
+
+  https://github.com/tidecomb/tidecomb-server/releases
+  tidecomb-<version>-windows-sources.tar.gz
+
+Its SOURCES.txt lists each component with its version, license and files, and
+says where a version is inferred rather than stated by the builder.
 
 Tidecomb's own source code is licensed under the GNU Affero General Public
-License, version 3 or later (see the LICENSE file in the source repository).
-The third-party tools listed above remain under their own licenses.
+License, version 3 or later, and is the repository at the release:
+https://github.com/tidecomb/tidecomb-server

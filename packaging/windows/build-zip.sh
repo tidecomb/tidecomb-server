@@ -7,6 +7,9 @@
 #
 #   task windows:zip                       # normally
 #   VERSION=0.1.0 packaging/windows/build-zip.sh
+#
+# TIDECOMB_EXE=<tidecomb.exe> packages that program instead of compiling one: to
+# change the notices of a release without changing the program in it.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,16 +26,21 @@ NAME="tidecomb-$VERSION-windows-$ARCH"
 STAGE="$OUT/$NAME"
 log() { printf '==> %s\n' "$*"; }
 
-[ -n "$(ls -A web/dist 2>/dev/null | grep -v '^.gitkeep$' || true)" ] ||
+[ -n "${TIDECOMB_EXE:-}" ] || [ -n "$(ls -A web/dist 2>/dev/null | grep -v '^.gitkeep$' || true)" ] ||
   echo "warning: web/dist is empty; run 'task build:web' first so the dashboard is embedded." >&2
 
 [ -d "$HERE/tools/ffmpeg" ] || { echo "error: packaging/windows/tools/ is not staged; run 'task windows:deps' first" >&2; exit 1; }
 
-log "Building tidecomb for windows/$ARCH (version $VERSION)"
 chmod -R u+rwX "$STAGE" 2>/dev/null || true
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin"
-CGO_ENABLED=0 GOOS=windows GOARCH="$ARCH" go build -trimpath -o "$STAGE/tidecomb.exe" ./cmd/tidecomb
+if [ -n "${TIDECOMB_EXE:-}" ]; then
+  log "Packaging $TIDECOMB_EXE as tidecomb.exe (version $VERSION)"
+  cp "$TIDECOMB_EXE" "$STAGE/tidecomb.exe"
+else
+  log "Building tidecomb for windows/$ARCH (version $VERSION)"
+  CGO_ENABLED=0 GOOS=windows GOARCH="$ARCH" go build -trimpath -o "$STAGE/tidecomb.exe" ./cmd/tidecomb
+fi
 
 # Each tool keeps its own bin/<tool>/ folder: several carry their own copies of
 # common runtime DLLs (kid3-cli and czkawka_cli both ship a libstdc++-6.dll, from
@@ -46,6 +54,10 @@ cp "$HERE/tools/VERSIONS.txt" "$STAGE/bin/VERSIONS.txt"
 # checkout's line endings are. Stripping first keeps this idempotent.
 for f in start.bat cleanup.bat README-windows.txt NOTICE.txt; do
   sed -e 's/\r$//' -e 's/$/\r/' "$HERE/$f" > "$STAGE/$f"
+done
+mkdir -p "$STAGE/licenses"
+for f in "$HERE"/licenses/*.txt; do
+  sed -e 's/\r$//' -e 's/$/\r/' "$f" > "$STAGE/licenses/$(basename "$f")"
 done
 
 log "Zipping"
