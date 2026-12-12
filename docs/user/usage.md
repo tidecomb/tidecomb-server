@@ -379,6 +379,16 @@ per-file decode that costs, and it only happens once per file version.
 There is no `tidecomb delete` — deleting is a dashboard action. Select files in
 the browse view, then **Actions → Delete…**.
 
+**Downloading a collection.** On a collection's page, the share button's
+**Download…** saves all its files as one ZIP, in a single folder. To take only
+some, tick them first and choose **Download selected**. The dialog shows the
+file count and size, and lists any file that is not available. Downloads are
+limited to 2 GiB; for more, download in several selections. An interrupted download
+starts again from the beginning, and unzipping needs room for a second copy
+until you delete the ZIP. Anyone who can view the collection can download it.
+**Export JSON backup** (in the **⋯** menu) is different: it saves the list of
+files, not the files.
+
 A collection never offers Delete, neither its own page nor a file opened from
 it, in the dashboard or the Apple app: there, **Remove from collection** takes
 the file out of that collection and leaves it in its library. Delete from the

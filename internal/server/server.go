@@ -146,6 +146,10 @@ type AnnounceOptions struct {
 
 // Server is the dashboard HTTP handler.
 type Server struct {
+	// collectionZipMax is the largest total a collection downloads as a ZIP
+	// (collectionzip.go). A field so a test can lower it.
+	collectionZipMax int64
+
 	store        *db.Store
 	token        string
 	dbPath       string
@@ -513,6 +517,7 @@ func newServer(o Options) (*Server, http.Handler) {
 		store: o.Store, token: o.Token, dbPath: o.DBPath,
 		thumbDir: o.ThumbDir, dataDir: o.DataDir,
 		static:           o.Static,
+		collectionZipMax: defaultCollectionZipMax,
 		loginLimiter:     newLoginLimiter(),
 		checkMissingUser: db.CheckPasswordForMissingUser,
 		passwordFloor:    o.PasswordPolicy,
@@ -829,6 +834,12 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("POST /api/collections/{id}/freeze", s.auth(s.handleCollectionFreeze))
 	mux.Handle("GET /api/collections/{id}/items", s.auth(s.handleCollectionItems))
 	mux.Handle("GET /api/collections/{id}/export", s.auth(s.handleCollectionExport))
+	// The collection's files as one streamed ZIP — see collectionzip.go.
+	mux.Handle("GET /api/collections/{id}/download/summary", s.auth(s.handleCollectionDownloadSummary))
+	mux.Handle("GET /api/collections/{id}/download", s.auth(s.handleCollectionDownload))
+	// POST is the same pair for a selection: too many ids for a URL.
+	mux.Handle("POST /api/collections/{id}/download/summary", s.auth(s.handleCollectionDownloadSummary))
+	mux.Handle("POST /api/collections/{id}/download", s.auth(s.handleCollectionDownload))
 	mux.Handle("POST /api/collections/{id}/items", s.auth(s.handleCollectionItemsAdd))
 	mux.Handle("DELETE /api/collections/{id}/items/{file_id}", s.auth(s.handleCollectionItemRemove))
 	mux.Handle("PATCH /api/collections/{id}/items", s.auth(s.handleCollectionItemsReorder))

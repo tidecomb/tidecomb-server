@@ -822,6 +822,16 @@ export interface CollectionShare {
   role: "admin" | "viewer";
 }
 
+// CollectionDownloadSummary is GET /api/collections/{id}/download/summary.
+export interface CollectionDownloadSummary {
+  files: number;
+  total_size: number;
+  max_size: number;
+  too_large: boolean;
+  // Names of files that cannot be read and would be left out.
+  skipped: string[];
+}
+
 // CollectionExportItem/CollectionExportDoc mirror the server's export
 // format (openapi.yaml CollectionExport/CollectionExportItem) — the shape
 // a file downloaded from exportCollectionURL has, and so the shape a
@@ -2968,6 +2978,16 @@ export const api = {
   // attachment, so a plain navigation saves the file rather than trying to
   // render JSON in the tab.
   exportCollectionURL: (id: string) => `/api/collections/${id}/export`,
+  // collectionDownloadSummary says what the ZIP would hold; ask it before
+  // navigating to collectionDownloadURL, which cannot show an error.
+  // ids limits it to those members; they go in a form body, since a long
+  // selection does not fit in a URL.
+  collectionDownloadSummary: (id: string, ids?: string[]) =>
+    request<CollectionDownloadSummary>(
+      `/api/collections/${id}/download/summary`,
+      ids && { method: "POST", body: new URLSearchParams({ ids: ids.join(",") }) }
+    ),
+  collectionDownloadURL: (id: string) => `/api/collections/${id}/download`,
   // collectionItems returns every member file in the /search envelope,
   // unpaginated, in membership order. Passing a seed switches it to the
   // same seeded random order /api/search uses — which deliberately
