@@ -6,12 +6,14 @@ import {
   formatSize,
   Library,
   MediaFile,
+  mediaVersion,
   PhotoFormat,
   prettyLabel,
   SessionInfo,
   viewTier,
 } from "./api";
 import { PhotoView, PhotoViewHandle } from "./photoview";
+import { useCapability } from "./capabilities";
 import {
   MenuBar,
   MenuButton,
@@ -206,6 +208,16 @@ export function FileDetail({
   // pressed is what names the format, so there is nothing to choose inside.
   const [convertTo, setConvertTo] = useState<PhotoFormat | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  // Rotation (TC-0242): the files with a request in flight, what the server
+  // said about the last one, and how many times the photo on screen has
+  // been turned here, which is what starts PhotoView over.
+  const canTransform = useCapability("files.transform");
+  const [rotating, setRotating] = useState<ReadonlySet<string>>(new Set());
+  const [rotateNotice, setRotateNotice] = useState<{ id: string; text: string }>();
+  const [turn, setTurn] = useState(0);
+  // The id on screen now, for a response that lands after a queue step.
+  const idRef = useRef(id);
+  idRef.current = id;
   // Every dialog this page can open, in one flag: an open modal owns the
   // keyboard, so each key binding on the page (player, photo, rating,
   // ?/e) stands down while it is true.
@@ -396,7 +408,7 @@ export function FileDetail({
     for (const j of [play.index + 1, play.index - 1]) {
       const n = queue.at(j);
       if (n && n.type === "photo" && libMounted[n.library] !== false) {
-        new Image().src = api.viewURL(n.id, n.size, viewTier());
+        new Image().src = api.viewURL(n.id, mediaVersion(n), viewTier());
       }
     }
   }, [isPhoto, inSession, play, queue, libMounted]);
@@ -566,6 +578,46 @@ export function FileDetail({
     ["Path", file.path],
   ];
 
+  // A rotation is relative, so it is sent once and never retried. On a
+  // failure the outcome may be unknown (a lost response, or a file written
+  // and not re-indexed), so the record is re-read either way.
+  const rotate = async (degrees: 90 | -90) => {
+    const before = file;
+    setRotating((s) => new Set(s).add(before.id));
+    setRotateNotice(undefined);
+    let after: MediaFile | undefined;
+    try {
+      const res = await api.rotateFile(before.id, degrees);
+      after = res.file;
+      if (res.notes.length > 0) setRotateNotice({ id: before.id, text: res.notes.join(" ") });
+    } catch (e) {
+      setRotateNotice({ id: before.id, text: `Not rotated: ${String((e as Error).message ?? e)}` });
+      after = await api.file(before.id).catch(() => undefined);
+    }
+    if (after) {
+      const updated = after;
+      // Only where this file's record is still held: the viewer may have
+      // stepped on, and another file's record must not be overwritten.
+      const swap = (f?: MediaFile) => (f?.id === updated.id ? updated : f);
+      setFetched(swap);
+      setStepped(swap);
+      queue.replace(updated);
+      onFileUpdated?.(updated);
+      if (idRef.current === updated.id && mediaVersion(updated) !== mediaVersion(before)) {
+        setTurn((n) => n + 1);
+        // A slideshow gives the redrawn photo a whole dwell again.
+        setLoadedId("");
+      }
+    }
+    setRotating((s) => {
+      const next = new Set(s);
+      next.delete(before.id);
+      return next;
+    });
+  };
+  // The orientation flag is rewritten for these two formats only.
+  const rotatable = isPhoto && canTransform && /\.(jpe?g|heic|heif)$/i.test(file.path);
+
   const chapters = file.chapters ?? [];
   const shuffled = play?.params.sort === "random";
   const atStart = !play || play.index === 0;
@@ -709,10 +761,10 @@ export function FileDetail({
       enabled: mounted,
       // The server marks the response as an attachment, so this downloads
       // the raw file rather than navigating the page.
-      onSelect: () => (window.location.href = api.downloadURL(id)),
+      onSelect: () => (window.location.href = api.downloadURL(id, mediaVersion(file))),
     },
     ...(isPhoto && isHeic
-      ? [{ label: "Download JPG", enabled: mounted, onSelect: () => (window.location.href = api.jpegURL(id)) }]
+      ? [{ label: "Download JPG", enabled: mounted, onSelect: () => (window.location.href = api.jpegURL(id, mediaVersion(file))) }]
       : []),
     ...(hasSubtitles
       ? [
@@ -749,6 +801,17 @@ export function FileDetail({
     ? [
         { label: "Edit metadata…", enabled: !!writable, shortcut: "E", onSelect: () => setShowEdit(true) },
         SEP,
+        ...(rotatable
+          ? ([
+              ["Rotate right", 90],
+              ["Rotate left", -90],
+            ] as const).map(([label, degrees]) => ({
+              label,
+              enabled: byte,
+              busy: rotating.has(id),
+              onSelect: () => void rotate(degrees),
+            }))
+          : []),
         ...(isVideo
           ? [
               {
@@ -940,6 +1003,11 @@ export function FileDetail({
             <InfoIcon />
           </button>
         </div>
+        {rotateNotice?.id === id && (
+          <div className="form-error" role="alert">
+            {rotateNotice.text}
+          </div>
+        )}
       </div>
       {!mounted && (
         <div className="warning">
@@ -1244,6 +1312,7 @@ export function FileDetail({
             <PhotoView
               ref={photoRef}
               file={file}
+              turn={turn}
               mounted={mounted}
               // The dwell timer starts on decode rather than on mount, so a
               // slow HEIC does not spend its display time decoding — and on
@@ -1324,7 +1393,7 @@ export function FileDetail({
             onSeek={(t) => playerRef.current?.seek(t)}
           />
         ) : activeTab === "raw" ? (
-          <RawPanel id={id} />
+          <RawPanel id={id} version={mediaVersion(file)} />
         ) : (
           <dl className="kv">
             {TAG_FIELDS.map((f) =>
@@ -1382,7 +1451,7 @@ function FieldRow({ label, value }: { label: string; value: string }) {
 // and a reference for metadata editing. It was a modal; as a tab it costs
 // nothing to reach and nothing to dismiss. The fetch is still lazy,
 // because the panel only mounts once the tab is selected.
-function RawPanel({ id }: { id: string }) {
+function RawPanel({ id, version }: { id: string; version: string }) {
   const [raw, setRaw] = useState<Record<string, unknown>>();
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -1390,8 +1459,8 @@ function RawPanel({ id }: { id: string }) {
   useEffect(() => {
     setRaw(undefined);
     setError("");
-    api.fileRaw(id).then(setRaw).catch((e) => setError(String(e.message ?? e)));
-  }, [id]);
+    api.fileRaw(id, version).then(setRaw).catch((e) => setError(String(e.message ?? e)));
+  }, [id, version]);
 
   if (error) return <div className="empty">{error}</div>;
   if (!raw) return <div className="empty">Loading…</div>;
@@ -1435,6 +1504,9 @@ type MenuEntry =
       onSelect: () => void;
       // Undefined means enabled.
       enabled?: boolean;
+      // Disabled for the moment, while a request is in flight: unlike
+      // enabled, not something the menu's reason line explains.
+      busy?: boolean;
       danger?: boolean;
       shortcut?: string;
     }
@@ -1497,7 +1569,7 @@ function renderEntries(
             label={e.label}
             danger={e.danger}
             shortcut={e.shortcut}
-            disabled={e.enabled === false}
+            disabled={e.enabled === false || e.busy}
             onClick={() => {
               close();
               e.onSelect();

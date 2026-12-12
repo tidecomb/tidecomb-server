@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api } from "./api";
+import { api, mediaVersion } from "./api";
 import type { MediaFile, SearchParams } from "./api";
 import { useQueue } from "./queue";
 import type { PlaySession } from "./routes";
@@ -161,13 +161,19 @@ export function useAudioSession(
     if (autoAdvance) void step(1);
   }, [autoAdvance, step]);
 
+  // Fixed per track, so a newer record of the same one does not restart it.
+  const src = useMemo(
+    () => (session ? api.streamURL(session.file.id, mediaVersion(session.file)) : ""),
+    [session?.file.id]
+  );
+
   const portal =
     host && session
       ? createPortal(
           <audio
             ref={elRef}
             key="tc-audio"
-            src={api.streamURL(session.file.id)}
+            src={src}
             controls
             autoPlay={session.started}
             preload="metadata"

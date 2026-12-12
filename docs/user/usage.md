@@ -422,6 +422,16 @@ A file's page shows a pencil (**Edit metadata**) and three menus next to its tit
 Which items appear depends on the kind of file and on your access to its
 library. On a narrow screen the three menus share one **⋯** button.
 
+**Rotating a photo.** **Edit > Rotate right** and **Rotate left** turn a JPEG
+or HEIC photo a quarter turn, for anyone who can edit its library. The change
+is lossless: the server rewrites the setting in the file that says which way
+up to show it, and leaves the picture itself alone. A program that ignores
+that setting still shows the photo the old way. To undo, rotate the other
+way. The **Resolution** under Details is the stored size, so it does not swap.
+Some files cannot be rotated, and the page says why: PNG and RAW photos get
+no menu items, and a HEIC with no rotation setting of its own (which includes
+many made by converting another photo to HEIC) is refused.
+
 **Subtitles.** **Edit > Edit subtitles** is on every video, including one
 with no subtitles yet. In the editor, **+ Add track** starts a new track:
 pick its language (it defaults to the server's language, below), add cues,

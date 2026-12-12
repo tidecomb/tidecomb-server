@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, MediaFile, preciseTime, SessionInfo, SubtitleTrack } from "./api";
+import { api, MediaFile, preciseTime, SessionInfo, SubtitleTrack, mediaVersion } from "./api";
 import { useVideoRecovery } from "./playback";
 import {
   defaultSubtitleTrack,
@@ -576,6 +576,9 @@ export function SubtitleEditor({
       // Ordinals shift after a delete.
       setImportedTrack(undefined);
       setFile(updated);
+      // A remux, as on save: remount the <video> (see streamRev).
+      clearCueStop();
+      setStreamRev((n) => n + 1);
       const remaining = (updated.subtitles ?? []).filter((t) => !t.bitmap);
       if (remaining.length === 0) {
         onSaved?.(updated);
@@ -751,8 +754,8 @@ export function SubtitleEditor({
                     // stretching to fill a taller pane and leaving
                     // object-fit:contain to pad the difference with black
                     // bars between the video and the waveform below it.
-                    src={api.streamURL(file.id) + (streamRev ? `?v=${streamRev}` : "")}
-                    poster={api.thumbURL(file.id, file.size)}
+                    src={api.streamURL(file.id, mediaVersion(file)) + (streamRev ? `&r=${streamRev}` : "")}
+                    poster={api.thumbURL(file.id, mediaVersion(file))}
                     preload="metadata"
                     disablePictureInPicture
                     onClick={togglePlay}

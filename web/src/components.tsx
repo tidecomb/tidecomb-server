@@ -13,6 +13,7 @@ import {
   SearchParams,
   SessionInfo,
   TreeNode,
+  mediaVersion,
 } from "./api";
 import { dupHash, DupMode, DupNoun, hasActiveQuery } from "./routes";
 import { ALBUM_ART_HASH, formatCount } from "./artworklookup";
@@ -1444,7 +1445,7 @@ export function GridThumb({
   // for when its scan found artwork (hasNoPicture above), so a miss is no
   // longer the normal case and a cold first view of a page of tracks is
   // exactly when the server is busy. See busyretry.ts.
-  const img = useBusyRetry(api.thumbURL(file.id, file.size, undefined, width), () => setFailed(true));
+  const img = useBusyRetry(api.thumbURL(file.id, mediaVersion(file), undefined, width), () => setFailed(true));
   if (failed || noArt) {
     // A track without artwork is ordinary, not a fault: a quiet glyph, and
     // no request was made for it, so nothing reaches the console.
@@ -1568,7 +1569,7 @@ function useHoverPreview(
     failedRef.current = [];
     return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file.id]);
+  }, [file.id, mediaVersion(file)]);
 
   // A range-select sweep starting mid-hover must revert immediately, same
   // as a mouseleave — see rangeselect.ts's pointer-capture sweep, which a
@@ -1625,7 +1626,7 @@ function useHoverPreview(
         readyRef.current[index] = true;
         if (index === 0) setReady0(true);
       };
-      const url = api.previewURL(file.id, file.size, index);
+      const url = api.previewURL(file.id, mediaVersion(file), index);
       const src = attempt === 0 ? url : withRetry(url, attempt);
       img.src = src;
       // decode() resolves when the frame can be painted, not merely when
@@ -1665,7 +1666,7 @@ function useHoverPreview(
       loading.forEach((img) => img.removeAttribute("src"));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, frameCount, file.id, file.size]);
+  }, [active, frameCount, file.id, mediaVersion(file)]);
 
   // Frame 0's decode starts the interval — not mount, not the dwell, and
   // not the visible element's own load. Starting it any earlier spends the
@@ -1948,7 +1949,7 @@ function MediaGridTile({
           // the poster, which is what the black first frame was.
           <img
             className="tile-hover"
-            src={api.previewURL(file.id, file.size, hp.frame)}
+            src={api.previewURL(file.id, mediaVersion(file), hp.frame)}
             alt=""
             onError={hp.onFrameError}
           />

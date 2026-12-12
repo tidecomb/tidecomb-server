@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, CutJob, EncodingProfile, KeyframeStatus, MediaFile, preciseTime, SessionInfo } from "./api";
+import { api, CutJob, EncodingProfile, KeyframeStatus, MediaFile, preciseTime, SessionInfo, mediaVersion } from "./api";
 import { useVideoRecovery } from "./playback";
 import { activeChapterIndex, useVolume, VolumeControl } from "./player";
 import { fileKind, Modal } from "./components";
@@ -500,15 +500,10 @@ export function VideoCutter({
         setSavedAsNew(updated);
       } else {
         setFile(updated);
-        // The save just remuxed the file (new bytes, new size) while
-        // videoRef's <video> keeps its existing connection to the old
-        // ones — src is a pure function of the unchanged file.id, so
-        // nothing about this state update tells the element its resource
-        // actually changed underneath it. .load() forces a real reload;
-        // recovery's own recoverOnLoadedMetadata (already wired to
-        // onLoadedMetadata below) then restores the playhead once the new
-        // resource is ready.
-        videoRef.current?.load();
+        // The save just remuxed the file. The new record's version changes
+        // the <video>'s src, which reloads it; recovery's own
+        // recoverOnLoadedMetadata (wired to onLoadedMetadata below) then
+        // restores the playhead once the new resource is ready.
         const newDuration = updated.duration ?? duration;
         setDuration(newDuration);
         setMarkIn(0);
@@ -653,8 +648,8 @@ export function VideoCutter({
       <video
         ref={videoRef}
         className="chapter-video"
-        src={api.streamURL(file.id)}
-        poster={api.thumbURL(file.id, file.size)}
+        src={api.streamURL(file.id, mediaVersion(file))}
+        poster={api.thumbURL(file.id, mediaVersion(file))}
         preload="metadata"
         // Firefox shows its own Picture-in-Picture toggle on hover over
         // any <video>, unprompted — no button here offers it, so on an
