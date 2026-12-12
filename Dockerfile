@@ -30,7 +30,7 @@ RUN node /tmp/web-notices.mjs /src/web /notices/web
 # The exact Go release go.mod names as its toolchain: this image does not fetch
 # another one, so a floating tag could build with an older, vulnerable Go. Bump
 # both together; CI's govulncheck reads go.mod's.
-FROM golang:1.26.11-alpine AS build
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

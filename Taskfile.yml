@@ -593,6 +593,13 @@ tasks:
     cmds:
       - colima list
 
+  release:check:
+    desc: >-
+      Run first when preparing a release: Go versions, known vulnerabilities and newer pins, in a few
+      minutes, building and changing nothing (the dependency scan needs Docker)
+    cmds:
+      - python3 -I scripts/release-check/check.py
+
   # --------------------------------------------------------- serve (host)
   # Secondary: run the host-built binary against a repo-local SQLite file
   # and the repo-local TEST config (small committed media under testdata/).

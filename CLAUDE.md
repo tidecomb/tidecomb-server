@@ -31,6 +31,7 @@ task image:test              # the suite inside the container image (:remote for
 task build                   # frontend + binary with embedded dashboard
 task run                     # build + serve on the host at :8081 against repo-local test libraries
 task security                # govulncheck + Trivy + Checkov
+task release:check           # first step of a release: Go, vulnerabilities, newer pins (builds nothing)
 ```
 
 `tidecomb serve` runs background maintenance (scans, log cleanup, sweeps) on a timer:
