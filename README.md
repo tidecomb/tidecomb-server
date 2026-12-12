@@ -131,12 +131,11 @@ Worth knowing before you install it:
   beets are far better at *acquiring* correct metadata than this will ever
   be; a good pairing is Picard or beets to acquire, this to curate, search
   and serve.
-- **No automatic camera-roll backup.** The Apple app can select and upload
-  photos/videos from the camera roll manually; nothing runs unattended in the
-  background yet, and Android has no upload path yet (manual upload is planned
-  for a later release). For hands-off backup
-  today: Syncthing, a network share, or a dedicated photo server such as
-  Immich.
+- **No automatic camera-roll backup.** The Apple and Android apps upload the
+  files or folders you choose (the Apple app can also pick from the camera
+  roll), but only when you ask; nothing runs unattended in the background yet.
+  For hands-off backup today: Syncthing, a network share, or a dedicated photo
+  server such as Immich.
 - No live TV or DVR, no face detection or semantic search, no watch/resume
   progress, no RAW beyond Canon's `.cr2` (DNG, NEF, ARW, CR3, TIFF, ORF, RW2
   aren't indexed), and no built-in TLS — put it behind a reverse proxy if it
