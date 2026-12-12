@@ -2502,12 +2502,22 @@ export const api = {
   // second fetch.
   // addSubtitleTrack starts a new subtitle track (POST
   // /api/files/{id}/subtitles, capability subtitles.add): appended last,
-  // marked as this server's, every existing track kept. language is a
+  // marked as this server's unless imported (cues from a file the user
+  // supplied), every existing track kept. language is a
   // two- or three-letter code ("" is stored as "und"); cues must hold at
   // least one non-blank cue. Returns the refreshed record; the new track
   // is the last entry of its subtitles.
-  addSubtitleTrack: (id: string, language: string, cues: { start: number; end: number; text: string }[]) =>
-    post<MediaFile>(`/api/files/${id}/subtitles`, { language: language || undefined, cues }),
+  addSubtitleTrack: (
+    id: string,
+    language: string,
+    cues: { start: number; end: number; text: string }[],
+    imported?: boolean
+  ) =>
+    post<MediaFile>(`/api/files/${id}/subtitles`, {
+      language: language || undefined,
+      cues,
+      imported: imported || undefined,
+    }),
   deleteSubtitleTrack: (id: string, track: number) =>
     request<MediaFile>(`/api/files/${id}/subtitles?track=${track}`, { method: "DELETE" }),
   // updateThumbnail embeds the chosen frame as the file's cover-art stream,

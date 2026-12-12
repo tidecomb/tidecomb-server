@@ -1548,6 +1548,7 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
 .subtitle-track-row > .subtitle-track-picker { margin-right: auto; }
 /* No text track yet: the message, then Add track (or why it can't be). */
 .subtitle-empty p { margin: 0 0 12px; }
+.subtitle-empty-actions { display: flex; justify-content: center; gap: 8px; }
 .subtitle-add-lang {
   display: flex;
   align-items: center;

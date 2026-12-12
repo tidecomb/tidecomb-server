@@ -426,7 +426,12 @@ library. On a narrow screen the three menus share one **⋯** button.
 with no subtitles yet. In the editor, **+ Add track** starts a new track:
 pick its language (it defaults to the server's language, below), add cues,
 and **Save**. The track is written into the file on that first save, beside
-any tracks it already has. A file with several text tracks shows a **Track**
+any tracks it already has. **Import…** starts a new track from an SRT
+(`.srt`) or WebVTT (`.vtt`) file on your computer instead: check the timing
+against the video, fix what needs fixing, then **Save**. Italics, bold and
+underline are kept; positioning and speaker tags are dropped. An imported
+track counts as your own, so **Transcribe** will not replace it. Other formats
+(ASS/SSA, TTML) need converting to SRT first. A file with several text tracks shows a **Track**
 picker above the cues. Picture-based subtitles (from a DVD or Blu-ray) are
 not listed, because they hold images rather than text. Only an MP4-family
 file (`.mp4`, `.m4v`, `.mov`) can take a new track; convert others with

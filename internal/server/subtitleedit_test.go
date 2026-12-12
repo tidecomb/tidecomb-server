@@ -450,3 +450,19 @@ func TestHandleSubtitleAddAppendsOurTrack(t *testing.T) {
 		t.Errorf("on disk: %+v", subs)
 	}
 }
+
+// TestHandleSubtitleAddImportedStaysTheirs: an imported subtitle file is the
+// user's data, so its track is not marked as ours and a later transcribe
+// refuses to replace it.
+func TestHandleSubtitleAddImportedStaysTheirs(t *testing.T) {
+	h, id, path := subtitleEditFixture(t, nil)
+	w := send(t, h, "POST", "/api/files/"+id+"/subtitles",
+		`{"language":"en","imported":true,"cues":[{"start":0,"end":1.5,"text":"Hello."}]}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("import: got %d, want 200 (body %s)", w.Code, w.Body)
+	}
+	subs := subsOfPath(t, path)
+	if len(subs) != 1 || subwrite.IsOurs(subs[0].Handler) || subs[0].Language != "eng" {
+		t.Fatalf("on disk: %+v, want one foreign eng track", subs)
+	}
+}

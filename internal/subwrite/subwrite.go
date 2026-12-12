@@ -539,7 +539,10 @@ func DeleteTrack(ctx context.Context, path string, track int) error {
 // it was. It is how a track is started by hand (the subtitle editor's Add
 // track), as opposed to Write, which replaces the transcript.
 //
-// The new track is marked as ours (HandlerName) and carries lang, through
+// A track written by hand is marked as ours (HandlerName). An imported one
+// (a subtitle file the user supplied) is not: it is their data, so Write
+// refuses to replace it and WriteTrack needs AllowForeign, as for any
+// foreign track. Either way it carries lang, through
 // MovLanguage, so empty or unknown becomes UnknownLanguage. There is no
 // free-text track name: in MP4 the only per-track name is handler_name,
 // and that is this package's ownership marker. A user-named track would
@@ -548,7 +551,7 @@ func DeleteTrack(ctx context.Context, path string, track int) error {
 // No foreign-track gate: nothing existing is overwritten. The refusals are
 // Write's: a non-MP4 container and an empty cue list, both before anything
 // is touched (an empty mov_text stream is not worth a whole-file remux).
-func AddTrack(ctx context.Context, path string, cues []Cue, lang string) error {
+func AddTrack(ctx context.Context, path string, cues []Cue, lang string, imported bool) error {
 	if !Supported(path) {
 		return fmt.Errorf("%w: %s — convert it to .mp4 first (tidecomb convert)",
 			ErrUnsupportedContainer, filepath.Ext(path))
@@ -584,9 +587,11 @@ func AddTrack(ctx context.Context, path string, cues []Cue, lang string) error {
 		"-map_metadata", "0",
 		"-c", "copy",
 		fmt.Sprintf("-c:s:%d", outIdx), "mov_text",
-		fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name=" + HandlerName,
 		fmt.Sprintf("-metadata:s:s:%d", outIdx), "language=" + MovLanguage(lang),
 		"-movflags", "+faststart",
+	}
+	if !imported {
+		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+HandlerName)
 	}
 
 	return remux.Run(ctx, remux.Spec{

@@ -25,12 +25,14 @@ import {
 } from "./languages";
 import {
   cueIssues,
+  decodeSubtitleBytes,
   EditCue,
   insertCueAfter,
   MAX_CUE_CHARS,
   MAX_CUE_SECONDS,
   parseSRT,
   ParseSRTError,
+  parseSubtitleFile,
   renderSRT,
   splitCue,
 } from "./srt";
@@ -155,9 +157,14 @@ export function SubtitleEditor({
   const [showKeys, setShowKeys] = useState(false);
   const [deletingTrack, setDeletingTrack] = useState(false);
   // A new track not yet saved (selectedTrack === DRAFT_TRACK), and the Add
-  // track dialog. The dialog's language defaults to the server language.
-  const [draft, setDraft] = useState<{ language: string } | null>(null);
-  const [showAddTrack, setShowAddTrack] = useState(false);
+  // track / Import dialog. The dialog's language defaults to the server
+  // language.
+  const [draft, setDraft] = useState<{ language: string; imported: boolean } | null>(null);
+  const [addDialog, setAddDialog] = useState<"new" | "import" | null>(null);
+  const showAddTrack = addDialog !== null;
+  // The track imported in this editor: it is stored as the user's own, but
+  // they just chose its contents, so it needs no foreign-track confirm.
+  const [importedTrack, setImportedTrack] = useState<number>();
   const [serverLanguage, setServerLanguage] = useState<string>();
   useEffect(() => {
     let live = true;
@@ -318,7 +325,7 @@ export function SubtitleEditor({
   // edit — an audio file with a foreign track has nothing to confirm,
   // since the body never renders for it anyway (see isVideo below).
   const isForeign = isVideo && !!track && !track.ours;
-  const needsForeignConfirm = isForeign && !foreignAcked;
+  const needsForeignConfirm = isForeign && !foreignAcked && selectedTrack !== importedTrack;
 
   // Keyboard shortcuts (ignored while typing in a field, or while the
   // foreign-track confirm owns the keyboard):
@@ -475,14 +482,15 @@ export function SubtitleEditor({
     setRawMode(false);
   };
 
-  // startDraft begins a new track in the chosen language: an empty cue
-  // list, written to the file only by its first Save.
-  const startDraft = (language: string) => {
+  // startDraft begins a new track in the chosen language, with an empty cue
+  // list or an imported file's cues, written to the file only by its first
+  // Save.
+  const startDraft = (language: string, imported?: EditCue[]) => {
     if (dirty && !window.confirm("Discard unsaved changes to this track and start a new one?")) return;
-    setShowAddTrack(false);
-    setDraft({ language });
+    setAddDialog(null);
+    setDraft({ language, imported: !!imported });
     setSelectedTrack(DRAFT_TRACK);
-    setCues([]);
+    setCues(imported ?? []);
     setSavedCues([]);
     setSelectedCueIndex(null);
     setRawMode(false);
@@ -512,9 +520,11 @@ export function SubtitleEditor({
       const plain = cues.map((c) => ({ start: c.start, end: c.end, text: c.text }));
       // A draft's first save creates it (appended last, so the same
       // re-targeting below finds it); after that it is an ordinary track.
+      const importing =
+        selectedTrack === DRAFT_TRACK ? !!draft?.imported : selectedTrack === importedTrack;
       const updated =
         selectedTrack === DRAFT_TRACK && draft
-          ? await api.addSubtitleTrack(id, draft.language, plain)
+          ? await api.addSubtitleTrack(id, draft.language, plain, draft.imported)
           : await api.updateSubtitles(id, {
               track: selectedTrack,
               cues: plain,
@@ -537,6 +547,8 @@ export function SubtitleEditor({
       // rather than assuming the ordinal held.
       const newIndex = (updated.subtitles?.length ?? 1) - 1;
       setSelectedTrack(newIndex);
+      // Every save moves the written track last, so follow it.
+      setImportedTrack(importing ? newIndex : undefined);
       setReloadToken((t) => t + 1);
       onSaved?.(updated);
     } catch (e) {
@@ -561,6 +573,8 @@ export function SubtitleEditor({
     try {
       const updated = await api.deleteSubtitleTrack(id, selectedTrack);
       setConfirmDeleteTrack(false);
+      // Ordinals shift after a delete.
+      setImportedTrack(undefined);
       setFile(updated);
       const remaining = (updated.subtitles ?? []).filter((t) => !t.bitmap);
       if (remaining.length === 0) {
@@ -640,17 +654,24 @@ export function SubtitleEditor({
           {addTrackReason ? (
             <p className="hint">{addTrackReason}</p>
           ) : (
-            <button className="raw-btn primary" onClick={() => setShowAddTrack(true)}>
-              Add track
-            </button>
+            <div className="subtitle-empty-actions">
+              <button className="raw-btn primary" onClick={() => setAddDialog("new")}>
+                Add track
+              </button>
+              <button className="raw-btn" onClick={() => setAddDialog("import")}>
+                Import…
+              </button>
+            </div>
           )}
         </div>
       )}
 
-      {showAddTrack && (
+      {addDialog && (
         <AddTrackModal
+          importing={addDialog === "import"}
+          duration={duration}
           defaultLanguage={subtitleLanguageFor(serverLanguage)}
-          onCancel={() => setShowAddTrack(false)}
+          onCancel={() => setAddDialog(null)}
           onAdd={startDraft}
         />
       )}
@@ -857,7 +878,7 @@ export function SubtitleEditor({
                   )}
                   <button
                     className="raw-btn"
-                    onClick={() => setShowAddTrack(true)}
+                    onClick={() => setAddDialog("new")}
                     disabled={!!addTrackReason || !!draft}
                     title={
                       addTrackReason ??
@@ -865,6 +886,19 @@ export function SubtitleEditor({
                     }
                   >
                     + Add track
+                  </button>
+                  <button
+                    className="raw-btn"
+                    onClick={() => setAddDialog("import")}
+                    disabled={!!addTrackReason || !!draft}
+                    title={
+                      addTrackReason ??
+                      (draft
+                        ? "Save or discard the new track first"
+                        : "Add a track from an SRT or WebVTT file")
+                    }
+                  >
+                    Import…
                   </button>
                   {isDraft ? (
                     <button className="raw-btn" onClick={discardDraft} title="Discard this unsaved track">
@@ -1083,29 +1117,57 @@ const CueText = forwardRef<
   );
 });
 
-// AddTrackModal asks for the one thing a new subtitle track needs: its
-// language. No number (a new track is always appended last) and no name
+// MAX_IMPORT_BYTES is far above any real subtitle file; it only keeps a
+// wrongly chosen file (a video, say) from being read into the page.
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+
+// AddTrackModal asks for what a new subtitle track needs: its language, and
+// when importing, the file, which is read and checked here so a bad one is
+// reported before anything changes. No number (a new track is always appended last) and no name
 // (an MP4 track's only name field is the server's ownership marker; see
 // subwrite.AddTrack). "Other…" takes any three-letter ISO 639-2 code.
 function AddTrackModal({
+  importing,
+  duration,
   defaultLanguage,
   onCancel,
   onAdd,
 }: {
+  importing: boolean;
+  duration: number;
   defaultLanguage: string;
   onCancel: () => void;
-  onAdd: (language: string) => void;
+  onAdd: (language: string, imported?: EditCue[]) => void;
 }) {
   const OTHER = "other";
   const [choice, setChoice] = useState(defaultLanguage);
   const [other, setOther] = useState("");
   const otherCode = other.trim().toLowerCase();
   const language = choice === OTHER ? otherCode : choice;
-  const valid = choice !== OTHER || isLanguageCode(otherCode);
-  const submit = () => valid && onAdd(language);
+  const [loaded, setLoaded] = useState<{ cues: EditCue[]; guessed: boolean }>();
+  const [fileError, setFileError] = useState("");
+  // Only the latest pick may land: reading is asynchronous.
+  const pickRef = useRef(0);
+  const readFile = async (f: File | undefined) => {
+    const pick = ++pickRef.current;
+    setLoaded(undefined);
+    setFileError("");
+    if (!f) return;
+    try {
+      if (f.size > MAX_IMPORT_BYTES) throw new Error("That file is too large to be a subtitle file.");
+      const { text, guessed } = decodeSubtitleBytes(await f.arrayBuffer());
+      const cues = parseSubtitleFile(text);
+      if (pick === pickRef.current) setLoaded({ cues, guessed });
+    } catch (e) {
+      if (pick === pickRef.current) setFileError(String((e as Error).message ?? e));
+    }
+  };
+  const late = duration > 0 ? (loaded?.cues.filter((c) => c.start >= duration).length ?? 0) : 0;
+  const valid = (choice !== OTHER || isLanguageCode(otherCode)) && (!importing || !!loaded);
+  const submit = () => valid && onAdd(language, loaded?.cues);
 
   return (
-    <Modal title="Add subtitle track" onClose={onCancel}>
+    <Modal title={importing ? "Import subtitles" : "Add subtitle track"} onClose={onCancel}>
       <form
         className="modal-body"
         onSubmit={(e) => {
@@ -1113,6 +1175,32 @@ function AddTrackModal({
           submit();
         }}
       >
+        {importing && (
+          <>
+            <label className="subtitle-add-lang">
+              File{" "}
+              <input type="file" accept=".srt,.vtt" onChange={(e) => void readFile(e.target.files?.[0])} />
+            </label>
+            {fileError && <div className="warning">{fileError}</div>}
+            {loaded && (
+              <p className="hint">
+                {loaded.cues.length} cue{loaded.cues.length === 1 ? "" : "s"} read.
+              </p>
+            )}
+            {loaded?.guessed && (
+              <div className="warning">
+                This file is not UTF-8, so it was read as Western European. Check accented and
+                non-Latin characters before saving.
+              </div>
+            )}
+            {late > 0 && (
+              <div className="warning">
+                {late} cue{late === 1 ? " starts" : "s start"} after the video ends. This may be
+                the subtitle file for a different video.
+              </div>
+            )}
+          </>
+        )}
         <label className="subtitle-add-lang">
           Language{" "}
           <select value={choice} onChange={(e) => setChoice(e.target.value)} autoFocus>
@@ -1139,15 +1227,16 @@ function AddTrackModal({
           </label>
         )}
         <p className="hint">
-          The track is created in the file when you first save it with at least
-          one cue.
+          {importing
+            ? "Check the timing against the video, then Save to write the track into the file."
+            : "The track is created in the file when you first save it with at least one cue."}
         </p>
         <div className="modal-footer">
           <button type="button" className="raw-btn" onClick={onCancel}>
             Cancel
           </button>
           <button type="submit" className="raw-btn primary" disabled={!valid}>
-            Add
+            {importing ? "Import" : "Add"}
           </button>
         </div>
       </form>
