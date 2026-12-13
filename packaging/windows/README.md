@@ -129,9 +129,6 @@ moves them, the check fails until their source entries are moved too.
 We now own its security updates. FFmpeg's and the codec libraries' releases are
 worth a look before each Tidecomb release.
 
-Versions of components marked `inferred` in `SOURCES.txt` come from the build's
-date, since neither the builder's list nor the program states one.
-
 ## Test on the Windows machine
 
 Copy `dist/windows/tidecomb-<version>-windows-amd64.zip` and
