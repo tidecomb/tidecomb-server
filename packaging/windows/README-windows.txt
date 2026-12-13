@@ -66,7 +66,7 @@ STEP 4 - Start it again
 
 STEP 5 - Connect the phone
     Put the phone on the same Wi-Fi as this computer (not a guest network).
-    The app may find the server by itself. If it doesn't, type its address
+    The app should find the server by itself. If it doesn't, type its address
     into the app's "Connect to your server" screen:
 
         192.168.1.10:8080
@@ -113,8 +113,7 @@ down this list.
 4. The browser connects, but the app doesn't find the server by itself?
    Type the address into the app, as in step 5. In the dashboard,
    Settings > Server shows whether the server is announcing itself, and any
-   error. Automatic discovery is new on Windows and may not work on every
-   computer.
+   error.
 
 Also check that a VPN isn't running on the phone or this computer.
 
