@@ -116,13 +116,12 @@ The hardened runtime has **no entitlements**. Add one only for a failure seen on
 
 ## Assumptions to recheck
 
-The source arrangement is links and build recipes, not our own copy (2026-12-01). It has had **no legal review**.
+The source arrangement is links and build recipes, not our own copy (2026-12-01).
 
 | Assumption | How it is rechecked | If it stops holding |
 |---|---|---|
 | Every source link works and serves the same bytes | `release.py` downloads each one at build and again at publish | Point the pin at another copy of the same checksum, or host the source ourselves (`--keep-sources` copies) |
 | A link keeps working while the DMG is offered | **Nothing checks this after publishing.** Run `python3 -I packaging/macos/sources.py verify .cache/macos-pins --fresh` from time to time | Same, or withdraw the download |
-| Links, with the recipes, meet the GPL 2 and LGPL 2.1 terms | Legal review | Attach the source itself to the release |
 | Homebrew serves the pinned bottles | Any build with an empty cache | Keep the cache, or repin |
 
 ## ffmpeg and libheif are stock Homebrew builds
