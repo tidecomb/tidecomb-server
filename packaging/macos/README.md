@@ -101,10 +101,10 @@ the package page, which lists every version. They do not name this release's ver
 have to be cut together. **Editing a draft through the API** (`gh api -X PATCH`) resets its tag name to an `untagged-...`
 placeholder (seen 2026-12-02): send `tag_name` and `target_commitish` again, or edit the draft on GitHub.
 
-**Before publishing**, on the signed app, with a separate `--data-dir` and `--db-path` and generated media: scan,
-thumbnail, HEIC view and convert, RAW, rating and title writes (MP4 and MKV), transcription (including the model
-download), similar-media detection, an HEVC encode and an HEVC smart cut. On the draft: download the image in a
-browser on another Mac and open it with no Gatekeeper bypass.
+**Before publishing**, `task macos:test:isolated VERSION=x.y.z` on the built app is the test. It does not run
+transcription or a RAW photo; try those by hand when what they depend on has changed. There is no manual download
+test on a second Mac. The build already has Gatekeeper assess the image and the app, and `publish` compares the
+draft's downloads with the tested files. Not covered: a real first launch of a quarantined download.
 
 **Testing on this Mac.** `task macos:reinstall` rebuilds an ad-hoc signed app from the working tree and installs it: the same
 code and pinned helpers as a release, but not the release's signature or checks. `task macos:install:signed` installs the
@@ -116,13 +116,12 @@ The hardened runtime has **no entitlements**. Add one only for a failure seen on
 
 ## Assumptions to recheck
 
-The source arrangement is links and build recipes, not our own copy (2026-12-01). It has had **no legal review**.
+The source arrangement is links and build recipes, not our own copy (2026-12-01).
 
 | Assumption | How it is rechecked | If it stops holding |
 |---|---|---|
 | Every source link works and serves the same bytes | `release.py` downloads each one at build and again at publish | Point the pin at another copy of the same checksum, or host the source ourselves (`--keep-sources` copies) |
 | A link keeps working while the DMG is offered | **Nothing checks this after publishing.** Run `python3 -I packaging/macos/sources.py verify .cache/macos-pins --fresh` from time to time | Same, or withdraw the download |
-| Links, with the recipes, meet the GPL 2 and LGPL 2.1 terms | Legal review | Attach the source itself to the release |
 | Homebrew serves the pinned bottles | Any build with an empty cache | Keep the cache, or repin |
 
 ## ffmpeg and libheif are stock Homebrew builds

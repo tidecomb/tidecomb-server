@@ -5,7 +5,6 @@ The arrangement is links and build recipes (the maintainer's choice,
 2026-12-01), not our own copy of the source. So the links are the delivery:
 `verify --fresh` downloads each one from where the manifest points, and checks
 it against the pinned checksum or commit. A release stops if any link fails.
-Whether links meet the GPL 2 and LGPL 2.1 terms has had no legal review.
 
     sources.py verify <cache> [--fresh] [--keep <dir>]
     sources.py pack   <unpacked pins> <cache> <version> <out.tar.gz>

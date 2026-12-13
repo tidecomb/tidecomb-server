@@ -1,9 +1,10 @@
 # Windows packaging (portable zip)
 
 Packages the **server** (`tidecomb.exe`) as a portable zip for Windows: no
-installer, no Docker Desktop, no Linux VM. **It is built on Linux or macOS and
-only tested on Windows.** `tidecomb` is pure Go (CGO off), so it cross-compiles,
-and every bundled tool is a prebuilt Windows download pinned by SHA-256, so
+installer, and whoever runs it needs no Docker Desktop or Linux VM. **It is built
+on Linux or macOS and only tested on Windows.** `tidecomb` is pure Go (CGO off),
+so it cross-compiles; FFmpeg and `dcraw_emu` are built from source with MinGW-w64,
+and the other tools are prebuilt Windows downloads pinned by SHA-256, so
 assembling the zip needs no Windows machine. What does need real Windows is
 checking that the tools *run* (the macOS DMG hit the same class of problem), so
 that step is a short manual pass on a laptop. Full rationale: `TC-0041`.
@@ -19,7 +20,11 @@ packaging/windows/
   start.bat             end-user launcher (copied into the zip, CRLF-converted)
   cleanup.bat           end-user uninstall/cleanup (same)
   README-windows.txt    end-user instructions (same)
-  NOTICE.txt            license/no-redistribution notice (same)
+  NOTICE.txt            third-party components, their licenses and where the source is (same)
+  licenses/             the GNU license texts (copied into the zip)
+  sources.json          every component inside the bundled programs, with its pinned source
+  sources.py            checks that list against the zip and packs the sources archive
+  build-ffmpeg.sh       builds ffmpeg.exe and ffprobe.exe (ffmpeg/Dockerfile, ffmpeg/build.sh)
   installer.iss         Inno Setup script: drafted, not currently used
                           (see "A friendlier installer, if it's ever needed" below)
   tools/                NOT committed: staged by fetch-tools.sh, one subfolder per tool,
@@ -55,7 +60,7 @@ set is recorded in `bin\VERSIONS.txt` inside the zip.
 
 | Tool | Role | Staged into | What `fetch-tools.sh` takes |
 |---|---|---|---|
-| `ffmpeg`, `ffprobe` | chapters, video technical metadata, encode quality check | `tools/ffmpeg/` | gyan.dev "**full**" static build (via the GyanD/codexffmpeg release), `ffmpeg.exe` + `ffprobe.exe` only. **Full, not essentials:** the quality check needs libvmaf, which essentials lacks. |
+| `ffmpeg`, `ffprobe` | chapters, video technical metadata, encode quality check | `tools/ffmpeg/` | **Built from source** by `build-ffmpeg.sh` in a Linux container (needs Docker; cached), with the container image's library list. So the zip holds no DVD or Blu-ray library. |
 | `exiftool` | EXIF/XMP read; carries metadata onto RAW-converted output | `tools/exiftool/` | exiftool.org's 64-bit Windows zip (hosted on SourceForge): `exiftool(-k).exe` renamed `exiftool.exe`, plus its `exiftool_files/` (bundled perl), which must sit beside it. |
 | `kid3-cli` | audio/video tag + rating writes (Qt/TagLib) | `tools/kid3-cli/` | kid3.kde.org's 64-bit Windows zip (Qt 6), whole tree so the Qt DLLs and `plugins/` stay with it; GUI exe and handbooks dropped. The script fails if `plugins/libtaglibmetadata.dll` is absent: without it kid3-cli runs, exits 0 and writes nothing. |
 | `vips` | JPEG/HEIC encode in the photo-convert pipeline | `tools/vips/` | libvips/build-win64-mxe `vips-dev-x64-all-*.zip`, its inner `bin/` (exe, DLLs and `vips-modules-*/`). |
@@ -74,7 +79,9 @@ simplification, not a corner being cut.
 ## Build
 
 On the Linux or macOS machine, from the repo root (needs `go`, `node`/`npm`,
-`curl`, `unzip`, `zip`, `file`, and MinGW-w64: `brew install mingw-w64` / `apt install g++-mingw-w64-x86-64`):
+`curl`, `unzip`, `zip`, `file`, `git`, Python 3.12+, MinGW-w64 (`brew install mingw-w64` /
+`apt install g++-mingw-w64-x86-64`), and a running Docker for the first FFmpeg build
+(`task colima:start` on macOS)):
 
 ```sh
 task windows:zip     # fetches + stages the tools (cached), builds the web UI, cross-compiles, zips
@@ -90,6 +97,37 @@ removes the staged tools and built zip but keeps the download cache; delete
 
 `VERSION=x.y.z task windows:zip` overrides the `git describe` default. Only
 `amd64` is built.
+
+## Source archive
+
+A release of the zip carries `tidecomb-<version>-windows-sources.tar.gz` beside
+it: the source of what is inside the bundled programs, the builders' recipes and
+`SOURCES.txt`, which names every component, version, license and file.
+
+```sh
+VERSION=x.y.z task windows:sources   # needs the zip; about 2 GB of downloads once
+```
+
+`sources.json` is the list. `sources.py` stops when it no longer matches what
+ships: a program or DLL nothing claims, a file that differs from the pinned
+download or from our ffmpeg build, a library in ffmpeg's configure line or a
+toolchain version with no source listed, a new entry or version in libvips'
+`versions.json`, the MXE recipes or kid3's `build.sh`, a zip with an older
+`NOTICE.txt`, or any DVD or Blu-ray library name in the zip.
+
+**Upgrading a tool** therefore means updating `sources.json`, `NOTICE.txt` and
+the pin together.
+
+### FFmpeg
+
+Its sources are pinned in `sources.json` (the entries with a `build` key), so
+what is compiled and what is offered as source are the same files. To upgrade a
+library, change its `version`, URL and SHA-256 there; the next `task
+windows:deps` builds again. The compiler and MinGW-w64 are Ubuntu's: when apt
+moves them, the check fails until their source entries are moved too.
+
+We now own its security updates. FFmpeg's and the codec libraries' releases are
+worth a look before each Tidecomb release.
 
 ## Test on the Windows machine
 
@@ -124,6 +162,9 @@ machine:
   build silently fails)
 - first launch of the unsigned `tidecomb.exe` shows the SmartScreen wording
   documented in `README-windows.txt`, and "Run anyway" works
+- connecting a phone by following `README-windows.txt` from a clean unzip: the
+  account, the `start.bat` edit, the firewall question, then the app finding the
+  server by itself (note whether it did, and whether a firewall rule was needed)
 - `cleanup.bat` works both ways: answering `N` leaves the data alone,
   answering `Y` (after the server has actually run once) removes both
   `%AppData%\tidecomb` and `%LocalAppData%\tidecomb`, and the

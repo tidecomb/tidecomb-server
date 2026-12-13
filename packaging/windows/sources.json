@@ -1,0 +1,1903 @@
+{
+ "comment": "What is inside the third-party programs of the Windows zip, and where the source of each part is. sources.py checks it; see README.md (Source archive).",
+ "downloads": [
+  {
+   "pin": "EXIFTOOL",
+   "version": "13.68",
+   "sha256": "5a8826d52ecbf52147ad97326b00b35e00168b83fa068931f11be3984295b7bf",
+   "file": "exiftool-13.68_64.zip"
+  },
+  {
+   "pin": "KID3",
+   "version": "3.10.2",
+   "sha256": "a274a4c28d07ca6405491e3b008dc163cf9fe4194b88a851b3946a6705286ee7",
+   "file": "kid3-3.10.2-win32-x64.zip"
+  },
+  {
+   "pin": "VIPS",
+   "version": "8.18.7",
+   "sha256": "78e56ba30c267ba32ff965200534bd5721364cadbead8c4d595e44b58dfeff15",
+   "file": "vips-dev-x64-all-8.18.7.zip"
+  },
+  {
+   "pin": "LIBRAW",
+   "version": "0.22.3",
+   "sha256": "4e2213a0b10e32199a30b9114a61376cdb40f94df861262b4a6dca659701276b",
+   "file": "LibRaw-0.22.3-Win64.zip"
+  },
+  {
+   "pin": "CZKAWKA",
+   "version": "12.0.2",
+   "sha256": "eb7c2009d2dd49cf5202acbd65370caece0a3f819b9515e727cedb1ec088ed1a",
+   "file": "czkawka_cli-12.0.2.exe"
+  }
+ ],
+ "kid3_not_in_windows_build": [
+  "ffmpeg3",
+  "ffmpeg5",
+  "openssl"
+ ],
+ "groups": {
+  "ffmpeg": "ffmpeg.exe and ffprobe.exe (built by packaging/windows/ffmpeg, static, GPL-3.0-or-later)",
+  "vips": "libvips and its libraries (build-win64-mxe, all)",
+  "kid3": "kid3-cli, Qt and their libraries",
+  "dcraw_emu": "dcraw_emu.exe (built from LibRaw)",
+  "exiftool": "ExifTool with Strawberry Perl",
+  "czkawka": "czkawka_cli.exe"
+ },
+ "components": [
+  {
+   "group": "ffmpeg",
+   "name": "FFmpeg",
+   "version": "9.1",
+   "license": "GPL-3.0-or-later as built (--enable-gpl --enable-version3)",
+   "sources": [
+    {
+     "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+     "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+    }
+   ],
+   "build": "ffmpeg",
+   "files": [
+    "bin/ffmpeg/ffmpeg.exe",
+    "bin/ffmpeg/ffprobe.exe"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "x264",
+   "version": "b35605ac",
+   "license": "GPL-2.0-or-later",
+   "sources": [
+    {
+     "git": "https://code.videolan.org/videolan/x264.git",
+     "commit": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55"
+    }
+   ],
+   "build": "x264",
+   "lists": [
+    "configure:libx264"
+   ],
+   "note": "The head of x264's stable branch; x264 publishes no release archives."
+  },
+  {
+   "group": "ffmpeg",
+   "name": "x265",
+   "version": "4.3",
+   "license": "GPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "https://github.com/Multicorewareinc/x265/releases/download/4.3/x265_4.3.tar.gz",
+     "sha256": "83c53e4c8bbb8f1e33ed59e10a7d621d1d7801ca853910c3eb41f038b8ffb121"
+    }
+   ],
+   "build": "x265",
+   "lists": [
+    "configure:libx265"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "libiconv",
+   "version": "1.19.1",
+   "license": "LGPL-2.1-or-later",
+   "sources": [
+    {
+     "url": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.1.tar.gz",
+     "sha256": "9a06844846d664d7122161700c10a64480d7c7bcead3091925a785b38c91edab"
+    }
+   ],
+   "build": "libiconv",
+   "lists": [
+    "configure:iconv"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "LAME",
+   "version": "4.1",
+   "license": "LGPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz",
+     "sha256": "9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11"
+    }
+   ],
+   "build": "lame",
+   "lists": [
+    "configure:libmp3lame"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "dav1d",
+   "version": "1.5.5",
+   "license": "BSD-2-Clause",
+   "sources": [
+    {
+     "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz",
+     "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e"
+    }
+   ],
+   "build": "dav1d",
+   "lists": [
+    "configure:libdav1d"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "libvmaf",
+   "version": "3.2.1",
+   "license": "BSD-2-Clause-Patent",
+   "sources": [
+    {
+     "url": "https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz",
+     "sha256": "5df7386911bc15fd1ca783132528748d219768ae4fc5f8e0b61184f041648092"
+    }
+   ],
+   "build": "libvmaf",
+   "lists": [
+    "configure:libvmaf"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "libvpx",
+   "version": "1.17.0",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz",
+     "sha256": "1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a"
+    }
+   ],
+   "build": "libvpx",
+   "lists": [
+    "configure:libvpx"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "libogg",
+   "version": "1.3.6",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.xz",
+     "sha256": "5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061"
+    }
+   ],
+   "build": "libogg"
+  },
+  {
+   "group": "ffmpeg",
+   "name": "libvorbis",
+   "version": "1.3.7",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz",
+     "sha256": "b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b"
+    }
+   ],
+   "build": "libvorbis",
+   "lists": [
+    "configure:libvorbis"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "opus",
+   "version": "1.6.1",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz",
+     "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"
+    }
+   ],
+   "build": "opus",
+   "lists": [
+    "configure:libopus"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "zlib",
+   "version": "1.3.2",
+   "license": "Zlib",
+   "sources": [
+    {
+     "url": "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz",
+     "sha256": "d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3"
+    }
+   ],
+   "build": "zlib",
+   "lists": [
+    "configure:zlib"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "bzip2",
+   "version": "1.0.8",
+   "license": "bzip2",
+   "sources": [
+    {
+     "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+     "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+    }
+   ],
+   "build": "bzip2",
+   "lists": [
+    "configure:bzlib"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "xz (liblzma)",
+   "version": "5.8.5",
+   "license": "0BSD",
+   "sources": [
+    {
+     "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.xz",
+     "sha256": "753b33d20371fc0765e202763ef7771000b255fcb0b73951cf8c2baa86be47d2"
+    }
+   ],
+   "build": "xz",
+   "lists": [
+    "configure:lzma"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "GCC runtime (libstdc++, libgcc)",
+   "version": "13.2.0",
+   "license": "GPL-3.0-or-later with the GCC Runtime Library Exception",
+   "sources": [
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-13/13.2.0-6ubuntu1/gcc-13_13.2.0.orig.tar.gz",
+     "sha256": "84d4bbded73e549b2af0411691cbd7bea6a86e15796881a92518fb741cdaad2f"
+    },
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-13/13.2.0-6ubuntu1/gcc-13_13.2.0-6ubuntu1.debian.tar.xz",
+     "sha256": "03d3cd0699bf75c3629af27e17b0799b933a9031e14863a08e7f31a5897634bf"
+    },
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-13/13.2.0-6ubuntu1/gcc-13_13.2.0-6ubuntu1.dsc",
+     "sha256": "49a7446a379bfa3efeafcbf7fd6fd812d7319f516aceba1806777d9c53bf4472"
+    }
+   ],
+   "built_using": "gcc-13 (= 13.2.0-6ubuntu1)",
+   "note": "Ubuntu's source package gcc-13 13.2.0-6ubuntu1."
+  },
+  {
+   "group": "ffmpeg",
+   "name": "GCC MinGW-w64 cross build (gcc-mingw-w64)",
+   "version": "26.1",
+   "license": "GPL-3.0-or-later (build scripts)",
+   "sources": [
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-mingw-w64/26.1/gcc-mingw-w64_26.1.tar.xz",
+     "sha256": "57ad0cef766683b97b37de82a16a5b69f81a28c1469512832f557bca2506c8ef"
+    },
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-mingw-w64/26.1/gcc-mingw-w64_26.1.dsc",
+     "sha256": "9cc5a84101b1c1641c001b43e457ea710619c5c8301151f0080a917e9fe64272"
+    }
+   ],
+   "package": [
+    "gcc-mingw-w64-x86-64-posix-runtime",
+    "13.2.0-6ubuntu1+26.1"
+   ]
+  },
+  {
+   "group": "ffmpeg",
+   "name": "MinGW-w64 runtime and winpthreads",
+   "version": "13.0.0",
+   "license": "ZPL-2.1 and others; winpthreads MIT and BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/mingw-w64/13.0.0-2ubuntu1/mingw-w64_13.0.0.orig.tar.bz2",
+     "sha256": "5afe822af5c4edbf67daaf45eec61d538f49eef6b19524de64897c6b95828caf"
+    },
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/mingw-w64/13.0.0-2ubuntu1/mingw-w64_13.0.0-2ubuntu1.debian.tar.xz",
+     "sha256": "df18ed4bd79c3e716a5868c25dcb044ea5caa1933399d87d29d42287b090068d"
+    },
+    {
+     "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/mingw-w64/13.0.0-2ubuntu1/mingw-w64_13.0.0-2ubuntu1.dsc",
+     "sha256": "88e019a0cc74f8433c0b2bdaed7f0930a2fdc5d8295836b601d57dd806d0b49d"
+    }
+   ],
+   "package": [
+    "mingw-w64-x86-64-dev",
+    "13.0.0-2ubuntu1"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "build-win64-mxe",
+   "version": "8.18.7",
+   "license": "MIT (build scripts and patches)",
+   "sources": [
+    {
+     "git": "https://github.com/libvips/build-win64-mxe.git",
+     "commit": "ef19ca09af2453d127453d677c849ccb37cf5694"
+    }
+   ],
+   "role": "mxe"
+  },
+  {
+   "group": "vips",
+   "name": "MXE (llvm-mingw fork)",
+   "version": "c36160b",
+   "license": "MIT (build scripts and patches)",
+   "sources": [
+    {
+     "git": "https://github.com/kleisauke/mxe.git",
+     "commit": "c36160b231e66e1cbe032ed54aef7617e8b259da"
+    }
+   ],
+   "role": "mxe",
+   "basis": "inferred",
+   "note": "build-win64-mxe clones the head of the llvm-mingw-20260924 branch; this is that head, unchanged since before the v8.18.7 release."
+  },
+  {
+   "group": "vips",
+   "name": "aom",
+   "version": "3.15.1",
+   "license": "BSD-2-Clause",
+   "sources": [
+    {
+     "url": "https://storage.googleapis.com/aom-releases/libaom-3.15.1.tar.gz",
+     "sha256": "8ca0c52746174603500f0adb6f2a215d69c9ca2aab2acb3caa06fb791d8d01bf"
+    }
+   ],
+   "recipe": "aom",
+   "lists": [
+    "vips:aom"
+   ],
+   "files": [
+    "bin/vips/libaom.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libarchive",
+   "version": "3.8.9",
+   "license": "BSD-2-Clause",
+   "sources": [
+    {
+     "url": "https://www.libarchive.org/downloads/libarchive-3.8.9.tar.xz",
+     "sha256": "888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde"
+    }
+   ],
+   "recipe": "libarchive",
+   "lists": [
+    "vips:archive"
+   ],
+   "files": [
+    "bin/vips/libarchive-13.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "brotli",
+   "version": "1.2.0",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://github.com/google/brotli/archive/refs/tags/v1.2.0.tar.gz",
+     "sha256": "816c96e8e8f193b40151dad7e8ff37b1221d019dbcb9c35cd3fadbfe6477dfec"
+    }
+   ],
+   "recipe": "brotli",
+   "lists": [
+    "vips:brotli"
+   ],
+   "files": [
+    "bin/vips/libbrotli*.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "cairo",
+   "version": "1.18.6",
+   "license": "LGPL-2.1 or MPL-1.1",
+   "sources": [
+    {
+     "url": "https://cairographics.org/releases/cairo-1.18.6.tar.xz",
+     "sha256": "1c767308174337a74694da0f3ec069c271452163a1ef4540964c50c301f157d4"
+    }
+   ],
+   "recipe": "cairo",
+   "lists": [
+    "vips:cairo"
+   ],
+   "files": [
+    "bin/vips/libcairo-2.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "cfitsio",
+   "version": "4.7.0",
+   "license": "CFITSIO",
+   "sources": [
+    {
+     "url": "https://heasarc.gsfc.nasa.gov/FTP/software/fitsio/c/cfitsio-4.7.0.tar.gz",
+     "sha256": "ce573bbea8e75b429f8c3d3e86498741ba3dc9628a1530d2f65268397ad059e8"
+    }
+   ],
+   "recipe": "cfitsio",
+   "lists": [
+    "vips:cfitsio"
+   ],
+   "files": [
+    "bin/vips/libcfitsio.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "cgif",
+   "version": "0.5.4",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://github.com/dloebl/cgif/archive/refs/tags/v0.5.4.tar.gz",
+     "sha256": "83a70a15bc2da41f081a44ebc58ee48e2e1d524a6d3fdb4a24064afa08d5ad4d"
+    }
+   ],
+   "recipe": "cgif",
+   "lists": [
+    "vips:cgif"
+   ],
+   "files": [
+    "bin/vips/libcgif-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libdicom",
+   "version": "1.3.0",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://github.com/ImagingDataCommons/libdicom/releases/download/v1.3.0/libdicom-1.3.0.tar.xz",
+     "sha256": "75f1167f5153c659cdd58f2b432d2592bf0477abe0087e195bc621b5594ef10a"
+    }
+   ],
+   "recipe": "libdicom",
+   "lists": [
+    "vips:dicom"
+   ],
+   "files": [
+    "bin/vips/libdicom-1.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libexif",
+   "version": "0.6.26",
+   "license": "LGPL-2.1-or-later",
+   "sources": [
+    {
+     "url": "https://github.com/libexif/libexif/releases/download/v0.6.26/libexif-0.6.26.tar.xz",
+     "sha256": "4a055ed6575e61ca46c3172be3c753cc16c9becd0f99ec71d58dd0e471476c0c"
+    }
+   ],
+   "recipe": "libexif",
+   "lists": [
+    "vips:exif"
+   ],
+   "files": [
+    "bin/vips/libexif-12.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "expat",
+   "version": "2.8.5",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://github.com/libexpat/libexpat/releases/download/R_2_8_5/expat-2.8.5.tar.bz2",
+     "sha256": "952c03c33a6b337f12dae7a9b0f9dee86f867550d35c994d6bdaaddd37dc8454"
+    }
+   ],
+   "recipe": "expat",
+   "lists": [
+    "vips:expat"
+   ],
+   "files": [
+    "bin/vips/libexpat-1.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libffi",
+   "version": "3.8.0",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://github.com/libffi/libffi/releases/download/v3.8.0/libffi-3.8.0.tar.gz",
+     "sha256": "7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4"
+    }
+   ],
+   "recipe": "libffi",
+   "lists": [
+    "vips:ffi"
+   ],
+   "files": [
+    "bin/vips/libffi-8.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "fftw",
+   "version": "3.3.11",
+   "license": "GPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "http://www.fftw.org/fftw-3.3.11.tar.gz",
+     "sha256": "5630c24cdeb33b131612f7eb4b1a9934234754f9f388ff8617458d0be6f239a1"
+    }
+   ],
+   "recipe": "fftw",
+   "lists": [
+    "vips:fftw"
+   ],
+   "files": [
+    "bin/vips/libfftw3-3.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "fontconfig",
+   "version": "2.18.3",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/archive/2.18.3/fontconfig-2.18.3.tar.bz2",
+     "sha256": "8d28f79d2017cbe1fbb7da84b2502c86421b4f45860234d2f4ab5b35564c8d01"
+    }
+   ],
+   "recipe": "fontconfig",
+   "lists": [
+    "vips:fontconfig"
+   ],
+   "files": [
+    "bin/vips/libfontconfig-1.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "freetype",
+   "version": "2.14.3",
+   "license": "FTL or GPL-2.0",
+   "sources": [
+    {
+     "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz",
+     "sha256": "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f"
+    }
+   ],
+   "recipe": "freetype",
+   "lists": [
+    "vips:freetype"
+   ],
+   "files": [
+    "bin/vips/libfreetype-6.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "fribidi",
+   "version": "1.0.17",
+   "license": "LGPL-2.1-or-later",
+   "sources": [
+    {
+     "url": "https://github.com/fribidi/fribidi/releases/download/v1.0.17/fribidi-1.0.17.tar.xz",
+     "sha256": "6949dcde27d41cebad1fd741fcafc36d55a1020d2d872d4a6eb3914caabbada2"
+    }
+   ],
+   "recipe": "fribidi",
+   "lists": [
+    "vips:fribidi"
+   ],
+   "files": [
+    "bin/vips/libfribidi-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "glib",
+   "version": "2.90.0",
+   "license": "LGPL-2.1-or-later",
+   "sources": [
+    {
+     "url": "https://download.gnome.org/sources/glib/2.90/glib-2.90.0.tar.xz",
+     "sha256": "17d15cac2af80a33271127408e0abc2748eb297c595c2a26409e81e14e7d1b8f"
+    }
+   ],
+   "recipe": "glib",
+   "lists": [
+    "vips:glib"
+   ],
+   "files": [
+    "bin/vips/libgio-2.0-0.dll",
+    "bin/vips/libglib-2.0-0.dll",
+    "bin/vips/libgmodule-2.0-0.dll",
+    "bin/vips/libgobject-2.0-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "harfbuzz",
+   "version": "14.5.0",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://github.com/harfbuzz/harfbuzz/releases/download/14.5.0/harfbuzz-14.5.0.tar.xz",
+     "sha256": "b7132e148358a45185c9feafd049dbaf243649d3c44414b3534d9c95d18592b9"
+    }
+   ],
+   "recipe": "harfbuzz",
+   "lists": [
+    "vips:harfbuzz"
+   ],
+   "files": [
+    "bin/vips/libharfbuzz-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libheif",
+   "version": "1.23.5",
+   "license": "LGPL-3.0 (built without any HEVC codec)",
+   "sources": [
+    {
+     "url": "https://github.com/strukturag/libheif/releases/download/v1.23.5/libheif-1.23.5.tar.gz",
+     "sha256": "fd9036064c4432f0550d15072ddf34956a248279ee9aeaff0fba3fa0f77d8f1a"
+    }
+   ],
+   "recipe": "libheif",
+   "lists": [
+    "vips:heif"
+   ],
+   "files": [
+    "bin/vips/libheif.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "highway",
+   "version": "1.4.0",
+   "license": "Apache-2.0",
+   "sources": [
+    {
+     "url": "https://github.com/google/highway/releases/download/1.4.0/highway-1.4.0.tar.gz",
+     "sha256": "36f672ab48ddb3c8555e9e89e16fe400cd7d16c6eb455a1a3d0c146a63ababdc"
+    }
+   ],
+   "recipe": "highway",
+   "lists": [
+    "vips:highway"
+   ],
+   "files": [
+    "bin/vips/libhwy.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "imagemagick",
+   "version": "7.1.2-31",
+   "license": "ImageMagick",
+   "sources": [
+    {
+     "url": "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-31/ImageMagick-7.1.2-31.tar.xz",
+     "sha256": "168a9710b3a8d69dbd20eb0a35f145b0c0ed35f076b2fc98d3eb57daa919c376"
+    }
+   ],
+   "recipe": "imagemagick",
+   "lists": [
+    "vips:imagemagick"
+   ],
+   "files": [
+    "bin/vips/libMagickCore-*.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libimagequant",
+   "version": "2.4.1",
+   "license": "BSD-2-Clause",
+   "sources": [
+    {
+     "git": "https://github.com/lovell/libimagequant.git",
+     "commit": "9c6eca0f62c9fe63650c1f15e527bc94b280f4d2"
+    }
+   ],
+   "recipe": "libimagequant",
+   "note": "The recipe's SHA-256 is of an archive GitHub no longer generates byte for byte, so the tag's commit is the pin.",
+   "lists": [
+    "vips:imagequant"
+   ],
+   "files": [
+    "bin/vips/libimagequant.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libjxl",
+   "version": "0.12.0",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://github.com/libjxl/libjxl/archive/refs/tags/v0.12.0.tar.gz",
+     "sha256": "03e9be69a30be4011f559da75328b6d7cea8ad921fabfbd551ce10bf45cdc992"
+    }
+   ],
+   "recipe": "libjxl",
+   "lists": [
+    "vips:jxl"
+   ],
+   "files": [
+    "bin/vips/libjxl*.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "lcms",
+   "version": "2.19.1",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://github.com/mm2/Little-CMS/releases/download/lcms2.19.1/lcms2-2.19.1.tar.gz",
+     "sha256": "bfc54f7bab59fbc921012014a8032e4cba4abd46db47d46b76416a8c0b2815c8"
+    }
+   ],
+   "recipe": "lcms",
+   "lists": [
+    "vips:lcms"
+   ],
+   "files": [
+    "bin/vips/liblcms2-2.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "matio",
+   "version": "1.6.0",
+   "license": "BSD-2-Clause",
+   "sources": [
+    {
+     "url": "https://github.com/tbeu/matio/releases/download/v1.6.0/matio-1.6.0.tar.gz",
+     "sha256": "1481dc74e01d249e90f064333f969369fe3dd11d6cc6963e8635c581aa5d7711"
+    }
+   ],
+   "recipe": "matio",
+   "lists": [
+    "vips:matio"
+   ],
+   "files": [
+    "bin/vips/libmatio-14.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "mozjpeg",
+   "version": "0826579",
+   "license": "IJG, BSD-3-Clause, Zlib",
+   "sources": [
+    {
+     "url": "https://github.com/mozilla/mozjpeg/tarball/0826579",
+     "sha256": "375d19302f09dfa267651dcfd3ddb62862ab3a488862b6168ce755bb1a925860",
+     "name": "mozjpeg-0826579.tar.gz"
+    }
+   ],
+   "recipe": "mozjpeg",
+   "lists": [
+    "vips:mozjpeg"
+   ],
+   "files": [
+    "bin/vips/libjpeg-62.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "nifticlib",
+   "version": "3.0.1",
+   "license": "public domain",
+   "sources": [
+    {
+     "url": "https://github.com/NIFTI-Imaging/nifti_clib/archive/refs/tags/v3.0.1.tar.gz",
+     "sha256": "868b611b5f8a3a73809436c9072db50db4975615905f0bd5fb7b1432e6d24b37"
+    }
+   ],
+   "recipe": "nifticlib",
+   "lists": [
+    "vips:nifti"
+   ],
+   "files": [
+    "bin/vips/libniftiio.dll",
+    "bin/vips/libznz.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "openexr",
+   "version": "3.1.13",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://github.com/AcademySoftwareFoundation/openexr/releases/download/v3.1.13/openexr-v3.1.13.tar.gz",
+     "sha256": "466213c67b6f45ae2642de762b8c327e01c2f29e0aec56ff62215391e4e06440"
+    }
+   ],
+   "recipe": "openexr",
+   "lists": [
+    "vips:openexr"
+   ],
+   "files": [
+    "bin/vips/libOpenEXR-*.dll",
+    "bin/vips/libIlmThread-*.dll",
+    "bin/vips/libIex-*.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "openjpeg",
+   "version": "2.5.4",
+   "license": "BSD-2-Clause",
+   "sources": [
+    {
+     "url": "https://github.com/uclouvain/openjpeg/archive/refs/tags/v2.5.4.tar.gz",
+     "sha256": "a695fbe19c0165f295a8531b1e4e855cd94d0875d2f88ec4b61080677e27188a"
+    }
+   ],
+   "recipe": "openjpeg",
+   "lists": [
+    "vips:openjpeg"
+   ],
+   "files": [
+    "bin/vips/libopenjp2.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "openslide",
+   "version": "4.0.1",
+   "license": "LGPL-2.1",
+   "sources": [
+    {
+     "url": "https://github.com/openslide/openslide/releases/download/v4.0.1/openslide-4.0.1.tar.xz",
+     "sha256": "df82f6b264f98d11eeb80d85bbb10c7935fcd69c7abae1d610ce49b9a0437faf"
+    }
+   ],
+   "recipe": "openslide",
+   "lists": [
+    "vips:openslide"
+   ],
+   "files": [
+    "bin/vips/libopenslide-1.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "pango",
+   "version": "1.58.2",
+   "license": "LGPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "https://download.gnome.org/sources/pango/1.58/pango-1.58.2.tar.xz",
+     "sha256": "342385b6ca3b7c73455d7c80a13b7dbe4489e00bc3bd4c5bd6ed4dce421e374a"
+    }
+   ],
+   "recipe": "pango",
+   "lists": [
+    "vips:pango"
+   ],
+   "files": [
+    "bin/vips/libpango-1.0-0.dll",
+    "bin/vips/libpangocairo-1.0-0.dll",
+    "bin/vips/libpangoft2-1.0-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "pixman",
+   "version": "0.46.4",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://cairographics.org/releases/pixman-0.46.4.tar.gz",
+     "sha256": "d09c44ebc3bd5bee7021c79f922fe8fb2fb57f7320f55e97ff9914d2346a591c"
+    }
+   ],
+   "recipe": "pixman",
+   "lists": [
+    "vips:pixman"
+   ],
+   "files": [
+    "bin/vips/libpixman-1-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libpng",
+   "version": "1.6.58",
+   "license": "libpng",
+   "sources": [
+    {
+     "url": "https://downloads.sourceforge.net/project/libpng/libpng16/1.6.58/libpng-1.6.58.tar.xz",
+     "sha256": "28eb403f51f0f7405249132cecfe82ea5c0ef97f1b32c5a65828814ae0d34775"
+    }
+   ],
+   "recipe": "libpng",
+   "lists": [
+    "vips:png"
+   ],
+   "files": [
+    "bin/vips/libpng16-16.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "poppler",
+   "version": "26.09.0",
+   "license": "GPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "https://poppler.freedesktop.org/poppler-26.09.0.tar.xz",
+     "sha256": "8059eadb6805340768f138c465b57f8164c92b4a0773c37ef031ea6c0d987b2e"
+    }
+   ],
+   "recipe": "poppler",
+   "lists": [
+    "vips:poppler"
+   ],
+   "files": [
+    "bin/vips/libpoppler-164.dll",
+    "bin/vips/libpoppler-glib-8.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "proxy-libintl",
+   "version": "0.5",
+   "license": "LGPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "https://github.com/frida/proxy-libintl/archive/refs/tags/0.5.tar.gz",
+     "sha256": "f7a1cbd7579baaf575c66f9d99fb6295e9b0684a28b095967cfda17857595303"
+    }
+   ],
+   "recipe": "proxy-libintl",
+   "lists": [
+    "vips:proxy-libintl"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "LibRaw",
+   "version": "0.22.2",
+   "license": "LGPL-2.1 or CDDL-1.0",
+   "sources": [
+    {
+     "url": "https://www.libraw.org/data/LibRaw-0.22.2.tar.gz",
+     "sha256": "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa"
+    }
+   ],
+   "recipe": "libraw",
+   "lists": [
+    "vips:raw"
+   ],
+   "files": [
+    "bin/vips/libraw_r-25.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "librsvg",
+   "version": "2.63.2",
+   "license": "LGPL-2.1-or-later, with its Rust crates",
+   "sources": [
+    {
+     "url": "https://download.gnome.org/sources/librsvg/2.63/librsvg-2.63.2.tar.xz",
+     "sha256": "852b18e1a00b8605528825a27dc7748bff2a5dd254028f59dc22a34ea57e81b6"
+    },
+    {
+     "cargo_lock": "Cargo.lock"
+    }
+   ],
+   "recipe": "librsvg",
+   "lists": [
+    "vips:rsvg"
+   ],
+   "files": [
+    "bin/vips/librsvg-2-2.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "sqlite",
+   "version": "3530400",
+   "license": "public domain",
+   "sources": [
+    {
+     "url": "https://www.sqlite.org/2026/sqlite-autoconf-3530400.tar.gz",
+     "sha256": "0e9483900e92cd5de8fd48d16bf9200145a61f7fd5be542a5ac81d8a9516eb9c"
+    }
+   ],
+   "recipe": "sqlite",
+   "lists": [
+    "vips:sqlite"
+   ],
+   "files": [
+    "bin/vips/libsqlite3-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libtiff",
+   "version": "4.7.2",
+   "license": "libtiff",
+   "sources": [
+    {
+     "url": "https://download.osgeo.org/libtiff/tiff-4.7.2.tar.xz",
+     "sha256": "4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88"
+    }
+   ],
+   "recipe": "tiff",
+   "lists": [
+    "vips:tiff"
+   ],
+   "files": [
+    "bin/vips/libtiff-6.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "uhdr",
+   "version": "2.0.2",
+   "license": "Apache-2.0",
+   "sources": [
+    {
+     "url": "https://github.com/google/libultrahdr/archive/refs/tags/v2.0.2.tar.gz",
+     "sha256": "aa8d193bb887c348c419780511dd03b374f4e07af8812b6d3f80c8537cf1ef2c"
+    }
+   ],
+   "recipe": "uhdr",
+   "lists": [
+    "vips:uhdr"
+   ],
+   "files": [
+    "bin/vips/libuhdr.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libvips",
+   "version": "8.18.7",
+   "license": "LGPL-2.1-or-later; GPL-3.0-or-later as linked here (poppler, fftw)",
+   "sources": [
+    {
+     "url": "https://github.com/libvips/libvips/releases/download/v8.18.7/vips-8.18.7.tar.xz",
+     "sha256": "5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94"
+    }
+   ],
+   "recipe": "vips",
+   "lists": [
+    "vips:vips"
+   ],
+   "files": [
+    "bin/vips/libvips-42.dll",
+    "bin/vips/libvips-cpp-42.dll",
+    "bin/vips/vips.exe",
+    "bin/vips/vipsedit.exe",
+    "bin/vips/vipsheader.exe",
+    "bin/vips/vipsthumbnail.exe",
+    "bin/vips/vips-modules-*/*.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libwebp",
+   "version": "1.6.0",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",
+     "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
+    }
+   ],
+   "recipe": "libwebp",
+   "lists": [
+    "vips:webp"
+   ],
+   "files": [
+    "bin/vips/libwebp-7.dll",
+    "bin/vips/libwebpdemux-2.dll",
+    "bin/vips/libwebpmux-3.dll",
+    "bin/vips/libsharpyuv-0.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "libxml2",
+   "version": "2.15.4",
+   "license": "MIT",
+   "sources": [
+    {
+     "url": "https://download.gnome.org/sources/libxml2/2.15/libxml2-2.15.4.tar.xz",
+     "sha256": "98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821"
+    }
+   ],
+   "recipe": "libxml2",
+   "lists": [
+    "vips:xml2"
+   ],
+   "files": [
+    "bin/vips/libxml2-16.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "zlib-ng",
+   "version": "2.3.3",
+   "license": "Zlib",
+   "sources": [
+    {
+     "url": "https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.3.3.tar.gz",
+     "sha256": "f9c65aa9c852eb8255b636fd9f07ce1c406f061ec19a2e7d508b318ca0c907d1"
+    }
+   ],
+   "recipe": "zlib-ng",
+   "lists": [
+    "vips:zlib-ng"
+   ],
+   "files": [
+    "bin/vips/libz1.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "zstd",
+   "version": "1.5.7",
+   "license": "BSD-3-Clause or GPL-2.0",
+   "sources": [
+    {
+     "url": "https://github.com/facebook/zstd/archive/refs/tags/v1.5.7.tar.gz",
+     "sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3"
+    }
+   ],
+   "recipe": "zstd",
+   "lists": [
+    "vips:zstd"
+   ],
+   "files": [
+    "bin/vips/libzstd.dll"
+   ]
+  },
+  {
+   "group": "vips",
+   "name": "Imath",
+   "version": "3.2.2",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://github.com/AcademySoftwareFoundation/Imath/releases/download/v3.2.2/Imath-3.2.2.tar.gz",
+     "sha256": "0f5a783b424f374e6f27ec8b0c73130e89b08814ac8fa2e84fd7fe0b05862c53"
+    }
+   ],
+   "recipe": "imath",
+   "note": "Linked into the OpenEXR libraries."
+  },
+  {
+   "group": "vips",
+   "name": "LLVM runtimes (libc++, libunwind)",
+   "version": "from llvm-mingw",
+   "license": "Apache-2.0 with the LLVM exception",
+   "files": [
+    "bin/vips/libc++.dll",
+    "bin/vips/libunwind.dll"
+   ],
+   "source_not_needed": "permissive, and separate libraries of the compiler the MXE recipes install"
+  },
+  {
+   "group": "kid3",
+   "name": "kid3",
+   "version": "3.10.2",
+   "license": "GPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "https://download.kde.org/stable/kid3/3.10.2/kid3-3.10.2.tar.xz",
+     "sha256": "ce776b87de4f7f35cc5223bc85c16c76c2afb9298b1a73fa795738be165037bb"
+    }
+   ],
+   "role": "kid3",
+   "files": [
+    "bin/kid3-cli/kid3-cli.exe",
+    "bin/kid3-cli/libkid3-*.dll",
+    "bin/kid3-cli/plugins/libamazonimport.dll",
+    "bin/kid3-cli/plugins/libdiscogsimport.dll",
+    "bin/kid3-cli/plugins/libfreedbimport.dll",
+    "bin/kid3-cli/plugins/libmusicbrainzimport.dll",
+    "bin/kid3-cli/plugins/libqmlcommand.dll",
+    "bin/kid3-cli/plugins/imports/Kid3/*.dll"
+   ],
+   "note": "Its build.sh is the recipe for the libraries below."
+  },
+  {
+   "group": "kid3",
+   "name": "TagLib",
+   "version": "2.3.2",
+   "license": "LGPL-2.1 or MPL-1.1",
+   "sources": [
+    {
+     "url": "https://taglib.github.io/releases/taglib-2.3.2.tar.gz",
+     "sha256": "3ca2d8afaa7f1cf7f6ed10e511ebc368bfacd6dcaa3dbfa690b89e502e8963dc"
+    }
+   ],
+   "lists": [
+    "kid3:taglib"
+   ],
+   "files": [
+    "bin/kid3-cli/plugins/libtaglibmetadata.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "utfcpp",
+   "version": "4.1.1",
+   "license": "BSL-1.0",
+   "sources": [
+    {
+     "url": "https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.1.1.tar.gz",
+     "sha256": "1ca68016f0abc24172998e39ce0d8f8e2b7a26f7579a0ff85d4e1b9a7aea56f8",
+     "name": "utfcpp-4.1.1.tar.gz"
+    }
+   ],
+   "lists": [
+    "kid3:utfcpp"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "zlib",
+   "version": "1.2.13",
+   "license": "Zlib",
+   "sources": [
+    {
+     "url": "https://snapshot.debian.org/file/4fec854a7c5fe543e44c12afa365642c0e6b5ded",
+     "sha256": "71feb7947e3c00ef125f83b79a4e529bde31171e5babe48b391f06758d1ab0a1",
+     "name": "zlib_1.2.13.dfsg.orig.tar.bz2"
+    },
+    {
+     "url": "https://snapshot.debian.org/file/41df4cb006cd857de65ec72f9538ffdf6d1d2f2c",
+     "sha256": "f66cf3d4f2d7defcd4d1fd1fb0a11ee39f1e01b42ec7d059c9dc5c1695133c44",
+     "name": "zlib_1.2.13.dfsg-1.debian.tar.xz"
+    }
+   ],
+   "lists": [
+    "kid3:zlib"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "libogg",
+   "version": "1.3.4",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://snapshot.debian.org/file/851cef020b346d44893e5d1c3dab83c675d479d9",
+     "sha256": "fe5670640bd49e828d64d2879c31cb4dde9758681bb664f9bdbf159a01b0c76e",
+     "name": "libogg_1.3.4.orig.tar.gz"
+    },
+    {
+     "url": "https://snapshot.debian.org/file/1299441f4eba513dc72a8a27314ce6c088842413",
+     "sha256": "31f2fa8a06ebc4521595666ea1aa023f6698afea80a7ac40dca1fc6c59607080",
+     "name": "libogg_1.3.4-0.1.diff.gz"
+    }
+   ],
+   "lists": [
+    "kid3:libogg"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "libvorbis",
+   "version": "1.3.7",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://snapshot.debian.org/file/2b415495f89b103138a23da5017a2a00837c6c94",
+     "sha256": "0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab",
+     "name": "libvorbis_1.3.7.orig.tar.gz"
+    },
+    {
+     "url": "https://snapshot.debian.org/file/677a79273d9343c07f334c3869b8e6cac46d48a7",
+     "sha256": "e6bd6b3ba76c784dffddd4e4f531a4e2d249dfef4c64bc4b262d27a0945268ed",
+     "name": "libvorbis_1.3.7-3.debian.tar.xz"
+    }
+   ],
+   "lists": [
+    "kid3:libvorbis"
+   ],
+   "files": [
+    "bin/kid3-cli/plugins/liboggflacmetadata.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "libFLAC",
+   "version": "1.5.0+ds",
+   "license": "BSD-3-Clause",
+   "sources": [
+    {
+     "url": "https://snapshot.debian.org/file/f1d2b46790c4880a5b4ca26e76f849660ba01781",
+     "sha256": "51d6a5bf5a37b67f9af847daa07c07091f6bf1583d5abb7fbb064bc68428b0f1",
+     "name": "flac_1.5.0+ds.orig.tar.xz"
+    },
+    {
+     "url": "https://snapshot.debian.org/file/769f42b714742b0787df202abeba8750cb5e49cb",
+     "sha256": "9dbd58f2b29652d570d6d8c8255bb124600e4f129b9e82ce02bcfcfb6e6f81be",
+     "name": "flac_1.5.0+ds-5.debian.tar.xz"
+    }
+   ],
+   "lists": [
+    "kid3:libflac"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "FFmpeg (kid3's)",
+   "version": "7.1.5",
+   "license": "LGPL-2.1-or-later",
+   "sources": [
+    {
+     "url": "https://snapshot.debian.org/file/280615051f0546371d20d8b119f3ff357e0fb948",
+     "sha256": "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f",
+     "name": "ffmpeg_7.1.5.orig.tar.xz"
+    },
+    {
+     "url": "https://snapshot.debian.org/file/af86a93cdf7bad826e249aaf9af574095fe00282",
+     "sha256": "a1be51d8a10744952fe94fa318bf71bbc8074bed0951382c079ab7ef227f74ef",
+     "name": "ffmpeg_7.1.5-0+deb13u1.debian.tar.xz"
+    }
+   ],
+   "lists": [
+    "kid3:ffmpeg"
+   ],
+   "files": [
+    "bin/kid3-cli/plugins/libacoustidimport.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "chromaprint",
+   "version": "1.6.1",
+   "license": "LGPL-2.1-or-later (MIT, with LGPL parts)",
+   "sources": [
+    {
+     "url": "https://snapshot.debian.org/file/11b5c14dd30344838ba794c0f76a2c220bb3bd9c",
+     "sha256": "092ea3f8f79651597a651949da986c186e94cf2e09010ff9de11d7466f50ab14",
+     "name": "chromaprint_1.6.1.orig.tar.gz"
+    },
+    {
+     "url": "https://snapshot.debian.org/file/8062699bb81fd00a06247379818b7cd0d4265899",
+     "sha256": "28452cadef107e465133b3e02aa451babe25ea06808f9a2457f7ee5fae4df993",
+     "name": "chromaprint_1.6.1-1.debian.tar.xz"
+    }
+   ],
+   "lists": [
+    "kid3:chromaprint"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "mp4v2",
+   "version": "2.1.3",
+   "license": "MPL-1.1",
+   "sources": [
+    {
+     "url": "https://github.com/enzo1982/mp4v2/releases/download/v2.1.3/mp4v2-2.1.3.tar.bz2",
+     "sha256": "033185c17bf3c5fdd94020c95f8325be2e5356558e3913c3d6547a85dd61f7f1"
+    }
+   ],
+   "lists": [
+    "kid3:mp4v2"
+   ],
+   "files": [
+    "bin/kid3-cli/plugins/libmp4v2metadata.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "Qt qtbase",
+   "version": "6.5.3",
+   "license": "LGPL-3.0 or GPL-3.0 (with bundled third-party code)",
+   "sources": [
+    {
+     "url": "https://download.qt.io/archive/qt/6.5/6.5.3/submodules/qtbase-everywhere-src-6.5.3.tar.xz",
+     "sha256": "df2f4a230be4ea04f9798f2c19ab1413a3b8ec6a80bef359f50284235307b546"
+    }
+   ],
+   "files": [
+    "bin/kid3-cli/Qt6Core.dll",
+    "bin/kid3-cli/Qt6Gui.dll",
+    "bin/kid3-cli/Qt6Network.dll",
+    "bin/kid3-cli/Qt6OpenGL.dll",
+    "bin/kid3-cli/Qt6Widgets.dll",
+    "bin/kid3-cli/Qt6Xml.dll",
+    "bin/kid3-cli/platforms/*.dll",
+    "bin/kid3-cli/styles/*.dll",
+    "bin/kid3-cli/tls/*.dll",
+    "bin/kid3-cli/imageformats/qjpeg.dll"
+   ],
+   "lists": [
+    "kid3:qt"
+   ],
+   "evidence": [
+    "bin/kid3-cli/Qt6Core.dll",
+    "Qt 6\\.5\\.3 .*GCC 11\\.2\\.0"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "Qt qtdeclarative",
+   "version": "6.5.3",
+   "license": "LGPL-3.0 or GPL-3.0 (with bundled third-party code)",
+   "sources": [
+    {
+     "url": "https://download.qt.io/archive/qt/6.5/6.5.3/submodules/qtdeclarative-everywhere-src-6.5.3.tar.xz",
+     "sha256": "404dd6d2d206bb882ecd6622f0c708c9d6bd724a4d83776e13c49761c159d215"
+    }
+   ],
+   "files": [
+    "bin/kid3-cli/Qt6Qml*.dll",
+    "bin/kid3-cli/Qt6Quick*.dll",
+    "bin/kid3-cli/plugins/imports/QtQml/*/*.dll",
+    "bin/kid3-cli/plugins/imports/QtQuick/*.dll",
+    "bin/kid3-cli/plugins/imports/QtQuick/*/*.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "Qt qtmultimedia",
+   "version": "6.5.3",
+   "license": "LGPL-3.0 or GPL-3.0 (with bundled third-party code)",
+   "sources": [
+    {
+     "url": "https://download.qt.io/archive/qt/6.5/6.5.3/submodules/qtmultimedia-everywhere-src-6.5.3.tar.xz",
+     "sha256": "ed64f3d2bb98c20cd12df19dbf84dc0233d9fcb2078fea812adf42eef9a0ff27"
+    }
+   ],
+   "files": [
+    "bin/kid3-cli/Qt6Multimedia.dll",
+    "bin/kid3-cli/multimedia/*.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "Qt qtsvg",
+   "version": "6.5.3",
+   "license": "LGPL-3.0 or GPL-3.0 (with bundled third-party code)",
+   "sources": [
+    {
+     "url": "https://download.qt.io/archive/qt/6.5/6.5.3/submodules/qtsvg-everywhere-src-6.5.3.tar.xz",
+     "sha256": "fc41c47b69ca1f80473cd4b11996394155781105345392961d064d04f95d5bef"
+    }
+   ],
+   "files": [
+    "bin/kid3-cli/Qt6Svg.dll",
+    "bin/kid3-cli/iconengines/*.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "Qt qtimageformats",
+   "version": "6.5.3",
+   "license": "LGPL-3.0 or GPL-3.0 (with bundled third-party code)",
+   "sources": [
+    {
+     "url": "https://download.qt.io/archive/qt/6.5/6.5.3/submodules/qtimageformats-everywhere-src-6.5.3.tar.xz",
+     "sha256": "49c026c49a738ed024c072a4b205cdc1235507da4a2d0ea740bd574fff138ccb"
+    }
+   ],
+   "files": [
+    "bin/kid3-cli/imageformats/qwebp.dll"
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "Qt qttranslations",
+   "version": "6.5.3",
+   "license": "LGPL-3.0 or GPL-3.0",
+   "sources": [
+    {
+     "url": "https://download.qt.io/archive/qt/6.5/6.5.3/submodules/qttranslations-everywhere-src-6.5.3.tar.xz",
+     "sha256": "83b44c0ddcf9c28e836f63c21a3fea2fb2c24cb630eefc79984f5bec44e949e3"
+    }
+   ]
+  },
+  {
+   "group": "kid3",
+   "name": "FFmpeg (Qt Multimedia's)",
+   "version": "6.0",
+   "license": "LGPL-2.1-or-later",
+   "sources": [
+    {
+     "url": "https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz",
+     "sha256": "57be87c22d9b49c112b6d24bc67d42508660e6b718b3db89c44e47e289137082"
+    },
+    {
+     "url": "https://raw.githubusercontent.com/qt/qt5/v6.5.3/coin/provisioning/common/shared/ffmpeg_config_options.txt",
+     "sha256": "5a012d88d518fc609d4557480422227722469733aff6a489a07fdc82b6f9018d"
+    },
+    {
+     "url": "https://raw.githubusercontent.com/qt/qt5/v6.5.3/coin/provisioning/common/windows/install-ffmpeg.ps1",
+     "sha256": "4c7a86d4481fc4cfb17af18d36224e70117a06020806676f8a8fa7ad06dd00ff"
+    }
+   ],
+   "evidence": [
+    "bin/kid3-cli/multimedia/ffmpegmediaplugin.dll",
+    "Lavc60\\.3"
+   ],
+   "note": "Linked into Qt's FFmpeg plugin; the two other files are Qt's build of it."
+  },
+  {
+   "group": "kid3",
+   "name": "GCC runtime (libstdc++, libgcc)",
+   "version": "11.2.0",
+   "license": "GPL-3.0-or-later with the GCC Runtime Library Exception",
+   "sources": [
+    {
+     "url": "https://ftp.gnu.org/gnu/gcc/gcc-11.2.0/gcc-11.2.0.tar.xz",
+     "sha256": "d08edc536b54c372a1010ff6619dd274c0f1603aa49212ba20f7aa2cda36fa8b"
+    }
+   ],
+   "files": [
+    "bin/kid3-cli/libstdc++-6.dll",
+    "bin/kid3-cli/libgcc_s_seh-1.dll"
+   ],
+   "basis": "inferred",
+   "note": "The MinGW 11.2.0 Qt was built with; the DLLs name no version themselves."
+  },
+  {
+   "group": "kid3",
+   "name": "winpthreads",
+   "version": "MinGW-w64",
+   "license": "MIT and BSD-3-Clause",
+   "files": [
+    "bin/kid3-cli/libwinpthread-1.dll"
+   ],
+   "source_not_needed": "permissive, and a separate library"
+  },
+  {
+   "group": "dcraw_emu",
+   "name": "LibRaw (dcraw_emu)",
+   "version": "0.22.3",
+   "license": "LGPL-2.1 (LibRaw offers it or CDDL-1.0)",
+   "sources": [
+    {
+     "url": "https://www.libraw.org/data/LibRaw-0.22.3.tar.gz",
+     "sha256": "789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4"
+    }
+   ],
+   "files": [
+    "bin/dcraw_emu/dcraw_emu.exe"
+   ],
+   "note": "Built by packaging/windows/fetch-tools.sh, which is in this archive."
+  },
+  {
+   "group": "dcraw_emu",
+   "name": "GCC runtime (libstdc++, libgcc)",
+   "version": "16.2.0",
+   "license": "GPL-3.0-or-later with the GCC Runtime Library Exception",
+   "sources": [
+    {
+     "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-6.src.tar.zst",
+     "sha256": "a901d8afb78438abcff9ed020cd9aa9431db76de1992171c2454c3c07ad289e8"
+    }
+   ],
+   "evidence": [
+    "bin/dcraw_emu/dcraw_emu.exe",
+    "GCC: \\(GNU\\) 16\\.2\\.0"
+   ],
+   "basis": "binary",
+   "note": "The same GCC release as ffmpeg's, so the same file."
+  },
+  {
+   "group": "dcraw_emu",
+   "name": "Homebrew mingw-w64 formula",
+   "version": "252a1314083d",
+   "license": "BSD-2-Clause (build recipe)",
+   "sources": [
+    {
+     "url": "https://raw.githubusercontent.com/Homebrew/homebrew-core/252a1314083da1443ac0b2b9604ca6b9c1629a8e/Formula/m/mingw-w64.rb",
+     "sha256": "0e2d5608286ef6a85c2b1a34944fabf1605fa88d192b8d2a4b0c71b3ab49818e"
+    }
+   ],
+   "basis": "inferred",
+   "note": "The cross compiler's recipe at the date dcraw_emu.exe was built."
+  },
+  {
+   "group": "exiftool",
+   "name": "ExifTool",
+   "version": "13.68",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://github.com/exiftool/exiftool/archive/refs/tags/13.68.tar.gz",
+     "sha256": "d258d058c14feaefbffcc6a1776c45cadd1d29ee3fa6ff5533f558ca8c8a9523",
+     "name": "exiftool-13.68.tar.gz"
+    }
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "Windows launcher (Oliver Betz)",
+   "version": "13.68",
+   "license": "CC0-1.0",
+   "files": [
+    "bin/exiftool/exiftool.exe"
+   ],
+   "source_not_needed": "public domain dedication"
+  },
+  {
+   "group": "exiftool",
+   "name": "Perl",
+   "version": "5.32.1",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://www.cpan.org/src/5.0/perl-5.32.1.tar.gz",
+     "sha256": "03b693901cd8ae807231b1787798cf1f2e0b8a56218d07b7da44f784a7caeb2c"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/perl.exe",
+    "bin/exiftool/exiftool_files/perl532.dll",
+    "bin/exiftool/exiftool_files/lib/auto/B/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Cwd/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Data/Dumper/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Digest/MD5/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Digest/SHA/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Encode/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Fcntl/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/File/Glob/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/IO/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/List/Util/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/MIME/Base64/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/POSIX/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/PerlIO/scalar/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Socket/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Storable/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Time/HiRes/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Time/Piece/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Win32/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Win32API/File/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/mro/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/re/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Compress/Raw/Bzip2/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Compress/Raw/Zlib/*.dll",
+    "bin/exiftool/exiftool_files/lib/auto/Math/BigInt/FastCalc/*.dll"
+   ],
+   "note": "With the modules Perl's own distribution carries, and the zlib and bzip2 inside two of them."
+  },
+  {
+   "group": "exiftool",
+   "name": "CryptX",
+   "version": "0.069",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://cpan.metacpan.org/authors/id/M/MI/MIK/CryptX-0.069.tar.gz",
+     "sha256": "b5503a35046a973174234a823dba63403b080957c4a370d60d66aa7c7587d850"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/lib/auto/CryptX/*.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "Math-BigInt-GMP",
+   "version": "1.6007",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://cpan.metacpan.org/authors/id/P/PJ/PJACKLAM/Math-BigInt-GMP-1.6007.tar.gz",
+     "sha256": "5d725e6d20ccb37e072673628f0b0dd10e5dd011619f70f50ad58aded454c01f"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/lib/auto/Math/BigInt/GMP/*.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "Unicode-LineBreak",
+   "version": "2019.001",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://cpan.metacpan.org/authors/id/N/NE/NEZUMI/Unicode-LineBreak-2019.001.tar.gz",
+     "sha256": "486762e4cacddcc77b13989f979a029f84630b8175e7fef17989e157d4b6318a"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/lib/auto/Unicode/LineBreak/*.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "Win32-API",
+   "version": "0.84",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://cpan.metacpan.org/authors/id/B/BU/BULKDD/Win32/Win32-API-0.84.tar.gz",
+     "sha256": "839b30b01b9b1bc260b5e6a0c8956d90438d8c301180069c515613d76d501f50"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/lib/auto/Win32/API/*.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "IO-Compress-Brotli",
+   "version": "0.004001",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://cpan.metacpan.org/authors/id/M/MG/MGV/IO-Compress-Brotli-0.004001.tar.gz",
+     "sha256": "8ba5c0167e966f487bde159c18bc1b3486528013b3235d39f2fcb375ca4bf410"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/lib/auto/IO/Compress/Brotli/*.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "Compress-Raw-Lzma",
+   "version": "2.100",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://cpan.metacpan.org/authors/id/P/PM/PMQS/Compress-Raw-Lzma-2.100.tar.gz",
+     "sha256": "5cef2d8ff53ab0361b5afb827b9d7e00d230bdbad577955622c43f933294f42b"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/lib/auto/Compress/Raw/Lzma/*.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "Win32-FindFile",
+   "version": "0.15",
+   "license": "Artistic or GPL-1.0-or-later",
+   "sources": [
+    {
+     "url": "https://cpan.metacpan.org/authors/id/G/GR/GRIAN/Win32-FindFile-0.15.tar.gz",
+     "sha256": "bfd4ef029f0a0e0d0c952d8bdc1bbfdf1ca63e4bb120752d35597e4e9a6e9578"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/lib/auto/Win32/FindFile/*.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "GMP",
+   "version": "6.1.2",
+   "license": "LGPL-3.0-or-later or GPL-2.0-or-later",
+   "sources": [
+    {
+     "url": "https://ftp.gnu.org/gnu/gmp/gmp-6.1.2.tar.xz",
+     "sha256": "87b565e89a9a684fe4ebeeddb8399dce2599f9c9049854ca8c0dfbdea0e21912"
+    }
+   ],
+   "basis": "builder",
+   "note": "Linked into Math-BigInt-GMP; Strawberry Perl's library list gives the version."
+  },
+  {
+   "group": "exiftool",
+   "name": "xz (liblzma)",
+   "version": "5.2.4",
+   "license": "public domain",
+   "sources": [
+    {
+     "url": "https://downloads.sourceforge.net/project/lzmautils/xz-5.2.4.tar.gz",
+     "sha256": "b512f3b726d3b37b6dc4c8570e137b9311e7552e8ccbab4d39d47ce5f4177145"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/liblzma-5__.dll"
+   ]
+  },
+  {
+   "group": "exiftool",
+   "name": "GCC runtime (libstdc++, libgcc)",
+   "version": "8.3.0",
+   "license": "GPL-3.0-or-later with the GCC Runtime Library Exception",
+   "sources": [
+    {
+     "url": "https://ftp.gnu.org/gnu/gcc/gcc-8.3.0/gcc-8.3.0.tar.xz",
+     "sha256": "64baadfe6cc0f4947a84cb12d7f0dfaf45bb58b7e92461639596c21e02d97d2c"
+    }
+   ],
+   "files": [
+    "bin/exiftool/exiftool_files/libstdc++-6.dll",
+    "bin/exiftool/exiftool_files/libgcc_s_seh-1.dll"
+   ],
+   "evidence": [
+    "bin/exiftool/exiftool_files/perl532.dll",
+    "strawberryperl\\.com project\\) 8\\.3\\.0"
+   ],
+   "note": "Strawberry Perl names patches of its own to GCC, which it does not publish beside the package; this is the release they apply to."
+  },
+  {
+   "group": "exiftool",
+   "name": "winpthreads",
+   "version": "MinGW-w64 6.0.0",
+   "license": "MIT and BSD-3-Clause",
+   "files": [
+    "bin/exiftool/exiftool_files/libwinpthread-1.dll"
+   ],
+   "source_not_needed": "permissive, and a separate library"
+  },
+  {
+   "group": "czkawka",
+   "name": "czkawka_cli",
+   "version": "12.0.2",
+   "license": "MIT; with its crates, LGPL-2.1 (rawler) and MPL-2.0 among them",
+   "sources": [
+    {
+     "url": "https://github.com/qarmin/czkawka/archive/refs/tags/12.0.2.tar.gz",
+     "sha256": "b9e1722ac2625aa0c5861eac6499cafe9e4e7cc0bc9a429c8c3ad6c1e8cd68f1",
+     "name": "czkawka-12.0.2.tar.gz"
+    },
+    {
+     "cargo_lock": "Cargo.lock"
+    }
+   ],
+   "files": [
+    "bin/czkawka/czkawka_cli.exe"
+   ],
+   "note": "Every crate of the lock is included, so the program can be rebuilt against a changed LGPL crate. The lock is a superset of what one build compiles."
+  },
+  {
+   "group": "czkawka",
+   "name": "Rust standard library and GCC runtime",
+   "version": "toolchain",
+   "license": "MIT or Apache-2.0; GPL with the GCC Runtime Library Exception",
+   "source_not_needed": "permissive, or covered by the exception, and czkawka_cli itself is under no GPL"
+  }
+ ]
+}

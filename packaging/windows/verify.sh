@@ -45,6 +45,13 @@ if command -v x86_64-w64-mingw32-objdump >/dev/null; then
     echo "DEPENDS  dcraw_emu.exe imports a runtime DLL that is not bundled"; fail=1
   else echo "ok       dcraw_emu.exe imports only system DLLs"; fi
 fi
+# No DVD or Blu-ray library ships in anything of ours, whether as a file or code
+# built into a program (TC-0207). A renamed, stripped copy would get past this.
+while IFS= read -r -d '' p; do
+  if LC_ALL=C grep -q -a -i -E 'libdvd|dvdcss|dvdread|dvdnav|libbluray|libaacs|libbdplus|dvdcpxm' "$p"; then
+    echo "DVD CODE ${p#"$S"}"; fail=1
+  fi
+done < <(find "$S" -type f \( -iname '*.exe' -o -iname '*.dll' -o -iname '*.pyd' \) -print0)
 # CRLF on batch files (cmd.exe mis-parses labels in LF-only files).
 for p in start.bat cleanup.bat; do
   grep -q $'\r' "$S$p" 2>/dev/null || { echo "NOT CRLF $p"; fail=1; }
