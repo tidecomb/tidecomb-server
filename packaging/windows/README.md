@@ -165,6 +165,9 @@ machine:
   build silently fails)
 - first launch of the unsigned `tidecomb.exe` shows the SmartScreen wording
   documented in `README-windows.txt`, and "Run anyway" works
+- connecting a phone by following `README-windows.txt` from a clean unzip: the
+  account, the `start.bat` edit, the firewall question, then the app finding the
+  server by itself (note whether it did, and whether a firewall rule was needed)
 - `cleanup.bat` works both ways: answering `N` leaves the data alone,
   answering `Y` (after the server has actually run once) removes both
   `%AppData%\tidecomb` and `%LocalAppData%\tidecomb`, and the
