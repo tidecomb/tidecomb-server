@@ -3,6 +3,8 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
 	"github.com/tidecomb/tidecomb-server/internal/hls"
+	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/search"
 )
 
@@ -143,5 +146,34 @@ func TestDownloadTranscodeArgsCapOnlyAReencode(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: -maxrate:v = %q, want %q (args %v)", tc.name, got, tc.want, args)
 		}
+	}
+}
+
+// TestDownloadTranscodeReencodesTenBitH264: an H.264 file is normally copied,
+// but a High 10 one copied is still unplayable where 8-bit is all that decodes,
+// so the download re-encodes it, as the live fallback does.
+func TestDownloadTranscodeReencodesTenBitH264(t *testing.T) {
+	requireFFmpeg(t)
+	srv, h, _, _ := newTestServer(t)
+	defer srv.fallbacks.Close()
+	id := synthVideoFile(t, srv, fixtureVideo{
+		rel: "download/high10.mkv", vcodec: "libx264", acodec: "aac",
+		indexVideo: "h264", indexAudio: "aac", seconds: 2, pixFmt: "yuv420p10le",
+	})
+
+	w := adminReq(t, h, "GET", "/api/files/"+id+"/stream?transcode=video", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("transcoded download: %d %s", w.Code, w.Body)
+	}
+	out := filepath.Join(t.TempDir(), "out.mp4")
+	if err := os.WriteFile(out, w.Body.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tech, err := mediainfo.Probe(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tech.VideoCodec != "h264" || tech.VideoFormat.PixFmt != "yuv420p" {
+		t.Errorf("got %s %s, want h264 yuv420p", tech.VideoCodec, tech.VideoFormat.PixFmt)
 	}
 }

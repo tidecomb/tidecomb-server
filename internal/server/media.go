@@ -172,6 +172,12 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 	}
 
 	plan := hls.PlanFor(strv(rec.VideoCodec), strv(rec.AudioCodec))
+	if plan.Video == hls.Copy {
+		// As on the live fallback: copying High 10 or 4:2:2 H.264 would hand
+		// the device the same picture it asked to have converted. No
+		// WithRotation here, since an MP4 keeps the rotation a copy carries.
+		plan = plan.WithPixFmt(s.videoFacts(abs).pixFmt)
+	}
 	if plan.EncodesVideo() {
 		// Priced the same as a live viewer (hlsstream.go): a real re-encode
 		// costs roughly a core of x264, so it draws from the same

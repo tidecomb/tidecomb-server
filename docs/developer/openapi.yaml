@@ -2509,6 +2509,8 @@ paths:
         and returns 503 with `Retry-After` when it is exhausted. The
         Content-Type is `video/mp4`; with `download`, the suggested filename
         uses the `.mp4` extension regardless of the source's own extension.
+        An H.264 picture is normally copied, but one that is not 8-bit 4:2:0
+        (High 10, 4:2:2) is re-encoded, as on the live fallback.
 
         A re-encoded picture is held under a **bitrate ceiling** (the live HLS
         fallback has none), computed from the file's own `bitrate` (the whole
