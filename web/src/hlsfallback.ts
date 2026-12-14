@@ -57,6 +57,9 @@ const STALL_MS = 12_000;
 // a static CDN and would abandon a segment this server is still writing.
 const FRAG_TIMEOUT_MS = 60_000;
 
+// How long the transcoding notice stays up.
+const NOTICE_MS = 4_000;
+
 // How long to let playback run before concluding the audio track is
 // missing rather than merely not decoded yet.
 //
@@ -166,6 +169,8 @@ export interface Fallback {
   src: string | undefined;
   // What to tell the viewer. Empty while direct play is working.
   notice: string;
+  // Present while the notice is one the viewer may close.
+  dismissNotice: (() => void) | undefined;
   // Wire to the element's own events.
   onError: (v: HTMLVideoElement) => void;
   onProgress: () => void;
@@ -294,6 +299,18 @@ export function useHlsFallback(opts: {
   // 1:40, hanging, and falling back landed the viewer at 0:00.
   const resumeAt = useRef(0);
   const progressAt = useRef(0);
+
+  // While the transcode is playing, the notice is only news the first time:
+  // over a folder of files that all need it, a banner that stays is a nag. It
+  // goes by itself after NOTICE_MS (as on the native clients). A failure is the
+  // only thing on screen that explains itself, so it stays.
+  const transcoding = (mode === "native" || mode === "mse") && notice !== "";
+  const dismissNotice = useCallback(() => setNotice(""), []);
+  useEffect(() => {
+    if (!transcoding) return;
+    const timer = window.setTimeout(dismissNotice, NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [transcoding, notice, dismissNotice]);
 
   const fail = useCallback((text: string) => {
     setMode("failed");
@@ -596,6 +613,8 @@ export function useHlsFallback(opts: {
     mode,
     src,
     notice,
+    // Set only for the dismissible kind of notice, not for a failure.
+    dismissNotice: transcoding ? dismissNotice : undefined,
     onError,
     onProgress,
     onLoadedMetadata,

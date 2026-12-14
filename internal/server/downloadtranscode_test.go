@@ -3,11 +3,17 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
+	"github.com/tidecomb/tidecomb-server/internal/hls"
+	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
+	"github.com/tidecomb/tidecomb-server/internal/search"
 )
 
 // TestDownloadTranscodeVideoWithoutMaterializingAFile is stage 3's own
@@ -112,5 +118,62 @@ func TestDownloadTranscodeVideoOnlyValidForVideo(t *testing.T) {
 	w := adminReq(t, h, "GET", "/api/files/"+audio.ID+"/stream?transcode=video", "")
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("transcode=video on a non-video file: got %d, want 400", w.Code)
+	}
+}
+
+// TestDownloadTranscodeArgsCapOnlyAReencode: the bitrate ceiling (TC-0246) goes
+// on a re-encoded picture whose source bitrate is known, and nowhere else.
+func TestDownloadTranscodeArgsCapOnlyAReencode(t *testing.T) {
+	str := func(s string) *string { return &s }
+	bitrate, width, height := int64(2_000_000), 1280, 720
+	for _, tc := range []struct {
+		name    string
+		codec   string
+		bitrate *int64
+		want    string // -maxrate:v value, "" = none
+	}{
+		{"re-encode", "hevc", &bitrate, "3000000"},
+		{"re-encode, bitrate unknown", "hevc", nil, ""},
+		{"picture copied", "h264", &bitrate, ""},
+	} {
+		rec := &search.Result{VideoCodec: str(tc.codec), AudioCodec: str("ac3"),
+			Bitrate: tc.bitrate, Width: &width, Height: &height}
+		args := downloadTranscodeArgs(hls.Options{Plan: hls.PlanFor(tc.codec, "ac3")}, rec)
+		got := ""
+		if i := slices.Index(args, "-maxrate:v"); i >= 0 {
+			got = args[i+1]
+		}
+		if got != tc.want {
+			t.Errorf("%s: -maxrate:v = %q, want %q (args %v)", tc.name, got, tc.want, args)
+		}
+	}
+}
+
+// TestDownloadTranscodeReencodesTenBitH264: an H.264 file is normally copied,
+// but a High 10 one copied is still unplayable where 8-bit is all that decodes,
+// so the download re-encodes it, as the live fallback does.
+func TestDownloadTranscodeReencodesTenBitH264(t *testing.T) {
+	requireFFmpeg(t)
+	srv, h, _, _ := newTestServer(t)
+	defer srv.fallbacks.Close()
+	id := synthVideoFile(t, srv, fixtureVideo{
+		rel: "download/high10.mkv", vcodec: "libx264", acodec: "aac",
+		indexVideo: "h264", indexAudio: "aac", seconds: 2, pixFmt: "yuv420p10le",
+	})
+
+	w := adminReq(t, h, "GET", "/api/files/"+id+"/stream?transcode=video", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("transcoded download: %d %s", w.Code, w.Body)
+	}
+	out := filepath.Join(t.TempDir(), "out.mp4")
+	if err := os.WriteFile(out, w.Body.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tech, err := mediainfo.Probe(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tech.VideoCodec != "h264" || tech.VideoFormat.PixFmt != "yuv420p" {
+		t.Errorf("got %s %s, want h264 yuv420p", tech.VideoCodec, tech.VideoFormat.PixFmt)
 	}
 }

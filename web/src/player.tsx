@@ -1297,7 +1297,16 @@ export const Player = forwardRef<
           </span>
         </div>
       )}
-      {fallback.notice && <div className="codec-warning">{fallback.notice}</div>}
+      {fallback.notice && (
+        <div className="codec-warning player-offer">
+          <span>{fallback.notice}</span>
+          {fallback.dismissNotice && (
+            <span className="player-offer-actions">
+              <button onClick={fallback.dismissNotice} aria-label="Dismiss" title="Dismiss">✕</button>
+            </span>
+          )}
+        </div>
+      )}
     </>
   );
 });

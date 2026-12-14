@@ -172,6 +172,12 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 	}
 
 	plan := hls.PlanFor(strv(rec.VideoCodec), strv(rec.AudioCodec))
+	if plan.Video == hls.Copy {
+		// As on the live fallback: copying High 10 or 4:2:2 H.264 would hand
+		// the device the same picture it asked to have converted. No
+		// WithRotation here, since an MP4 keeps the rotation a copy carries.
+		plan = plan.WithPixFmt(s.videoFacts(abs).pixFmt)
+	}
 	if plan.EncodesVideo() {
 		// Priced the same as a live viewer (hlsstream.go): a real re-encode
 		// costs roughly a core of x264, so it draws from the same
@@ -201,19 +207,11 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 	dst := filepath.Join(scratch, "out.mp4")
 
 	o := hls.Options{Plan: plan, MaxWidth: s.transcodeMaxWidth, MaxHeight: s.transcodeMaxHeight}
-	args := []string{"-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"}
-	args = append(args, o.EncodeArgs()...)
-	// +faststart, not the frag_keyframe flavour serveCappedAudio needs:
-	// remux.Run writes to a real, seekable temp file (unlike Stream's
-	// pipe), so the ordinary faststart pass — which needs to seek back and
-	// rewrite the header once the moov atom is known — is exactly what a
-	// file meant to be saved and played locally wants.
-	args = append(args, "-movflags", "+faststart")
 
 	start := time.Now()
 	err = remux.Run(r.Context(), remux.Spec{
 		Src: abs, Dst: dst, Label: "download transcode", Prefix: "dltc",
-		Args: args, Format: "mp4",
+		Args: downloadTranscodeArgs(o, rec), Format: "mp4",
 	})
 	elapsed := time.Since(start)
 	if err != nil {
@@ -243,6 +241,34 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 	counted := &countingWriter{ResponseWriter: w}
 	http.ServeContent(counted, r, "", time.Time{}, f)
 	s.metrics.MediaBytesSent(rec.Library, rec.Type, counted.n)
+}
+
+// downloadTranscodeArgs is the ffmpeg output arguments for a download
+// rendition: the shared codec recipe, plus the bitrate ceiling when the
+// picture is really re-encoded (a copy has no rate to limit).
+func downloadTranscodeArgs(o hls.Options, rec *search.Result) []string {
+	args := []string{"-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"}
+	args = append(args, o.EncodeArgs()...)
+	if o.Plan.EncodesVideo() {
+		var bitrate int64
+		var width, height int
+		if rec.Bitrate != nil {
+			bitrate = *rec.Bitrate
+		}
+		if rec.Width != nil && rec.Height != nil {
+			width, height = *rec.Width, *rec.Height
+		}
+		if maxrate, bufsize, ok := o.DownloadRateCap(strv(rec.VideoCodec), bitrate, width, height); ok {
+			args = append(args, "-maxrate:v", strconv.FormatInt(maxrate, 10),
+				"-bufsize:v", strconv.FormatInt(bufsize, 10))
+		}
+	}
+	// +faststart, not the frag_keyframe flavour serveCappedAudio needs:
+	// remux.Run writes to a real, seekable temp file (unlike Stream's
+	// pipe), so the ordinary faststart pass — which needs to seek back and
+	// rewrite the header once the moov atom is known — is exactly what a
+	// file meant to be saved and played locally wants.
+	return append(args, "-movflags", "+faststart")
 }
 
 // serveCappedAudio transcodes abs down to bitrate and writes the result

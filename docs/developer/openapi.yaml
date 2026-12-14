@@ -2509,6 +2509,22 @@ paths:
         and returns 503 with `Retry-After` when it is exhausted. The
         Content-Type is `video/mp4`; with `download`, the suggested filename
         uses the `.mp4` extension regardless of the source's own extension.
+        An H.264 picture is normally copied, but one that is not 8-bit 4:2:0
+        (High 10, 4:2:2) is re-encoded, as on the live fallback.
+
+        A re-encoded picture is held under a **bitrate ceiling** (the live HLS
+        fallback has none), computed from the file's own `bitrate` (the whole
+        file, audio included): **1.5 ×** it for an HEVC, VP9 or AV1 source,
+        **1.0 ×** for any other codec; never below **1,000,000** bit/s; and no
+        more than **8,000,000** bit/s when the source is larger than the
+        resolution ceiling (1920×1080 unless the operator lowered it) and is
+        therefore downscaled. It bounds the video stream only, so the file also
+        carries its audio (160k AAC when re-encoded), and a short clip can
+        overshoot slightly. A client estimating a download's size should treat
+        this as an upper bound, not a prediction. A file with no recorded
+        `bitrate` is not capped, and neither is a stream-copied picture. Older
+        servers apply no ceiling at all, and there is no capability to tell
+        them apart: check the response's `Content-Length`.
       parameters:
         - { $ref: "#/components/parameters/FileId" }
         - name: download
@@ -6775,6 +6791,7 @@ components:
         video_codec: { type: string }
         audio_codec: { type: string }
         bitrate: { type: integer, format: int64 }
+        pix_fmt: { type: string, description: "Video only: the ffprobe pixel format of the first real video stream. A client deciding whether it can decode a file needs it, since a decoder for the codec may not take 10-bit or 4:2:2. Absent when the file does not say, or on a record last extracted by a server older than the field (a metadata refresh fills it). Not a search filter.", example: "yuv420p10le" }
         camera: { type: string, description: "Photo only." }
         gps_lat: { type: number, description: "Capture latitude (photo or video)." }
         gps_lon: { type: number, description: "Capture longitude (photo or video)." }
@@ -6899,7 +6916,7 @@ components:
             audio_codec: { type: string }
             bitrate: { type: integer, format: int64 }
             chapters: { type: array, items: { $ref: "#/components/schemas/Chapter" } }
-            profile: { type: string, description: "Codec profile of the first real video stream, as ffprobe names it (`Main`, `High 10`). Raw record only: not in `MediaFile`, not a search filter. Like the fields below, absent (never `unknown`) when the file does not say, and absent on a record last extracted by a server older than the field; a re-extract (a rescan after the file changes, or a metadata refresh of the library) fills it.", example: "High 10" }
+            profile: { type: string, description: "Codec profile of the first real video stream, as ffprobe names it (`Main`, `High 10`). Raw record only: not in `MediaFile`, not a search filter. Like the fields below (`pix_fmt` is in `MediaFile` too), absent (never `unknown`) when the file does not say, and absent on a record last extracted by a server older than the field; a re-extract (a rescan after the file changes, or a metadata refresh of the library) fills it.", example: "High 10" }
             level: { type: integer, description: "Codec level as ffprobe gives it: 41 is H.264 4.1, 120 is HEVC 4.0, 150 is HEVC 5.0.", example: 120 }
             pix_fmt: { type: string, description: "ffprobe pixel format.", example: "yuv420p10le" }
             bit_depth: { type: integer, description: "Per-component bit depth derived from `pix_fmt` (8, 10, 12).", example: 10 }

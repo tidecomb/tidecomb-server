@@ -387,33 +387,37 @@ type Result struct {
 	// server rewrote this file" — a tag, chapter or convert edit — without
 	// fetching /files/{id}/raw for every candidate. Empty until a file's
 	// metadata has been extracted at least once.
-	Csig          string    `json:"csig,omitempty" yaml:"csig,omitempty"`
-	Title         *string   `json:"title,omitempty" yaml:"title,omitempty"`
-	Artist        *string   `json:"artist,omitempty" yaml:"artist,omitempty"`
-	Album         *string   `json:"album,omitempty" yaml:"album,omitempty"`
-	AlbumArtist   *string   `json:"album_artist,omitempty" yaml:"album_artist,omitempty"`
-	Genre         *string   `json:"genre,omitempty" yaml:"genre,omitempty"`
-	Comment       *string   `json:"comment,omitempty" yaml:"comment,omitempty"`
-	Date          *string   `json:"date,omitempty" yaml:"date,omitempty"`
-	CatalogNumber *string   `json:"catalog_number,omitempty" yaml:"catalog_number,omitempty"`
-	Rating        *int      `json:"rating,omitempty" yaml:"rating,omitempty"`
-	Keywords      []string  `json:"keywords,omitempty" yaml:"keywords,omitempty"`
-	Duration      *float64  `json:"duration,omitempty" yaml:"duration,omitempty"`
-	Width         *int      `json:"width,omitempty" yaml:"width,omitempty"`
-	Height        *int      `json:"height,omitempty" yaml:"height,omitempty"`
-	VideoCodec    *string   `json:"video_codec,omitempty" yaml:"video_codec,omitempty"`
-	AudioCodec    *string   `json:"audio_codec,omitempty" yaml:"audio_codec,omitempty"`
-	Bitrate       *int64    `json:"bitrate,omitempty" yaml:"bitrate,omitempty"`
-	Camera        *string   `json:"camera,omitempty" yaml:"camera,omitempty"`
-	GPSLat        *float64  `json:"gps_lat,omitempty" yaml:"gps_lat,omitempty"`
-	GPSLon        *float64  `json:"gps_lon,omitempty" yaml:"gps_lon,omitempty"`
-	Altitude      *float64  `json:"altitude,omitempty" yaml:"altitude,omitempty"`
-	Direction     *float64  `json:"direction,omitempty" yaml:"direction,omitempty"`
-	Accuracy      *float64  `json:"accuracy,omitempty" yaml:"accuracy,omitempty"`
-	Place         *db.Place `json:"place,omitempty" yaml:"place,omitempty"`
-	SampleRate    *int      `json:"sample_rate,omitempty" yaml:"sample_rate,omitempty"`
-	Channels      *int      `json:"channels,omitempty" yaml:"channels,omitempty"`
-	Track         *int      `json:"track,omitempty" yaml:"track,omitempty"`
+	Csig          string   `json:"csig,omitempty" yaml:"csig,omitempty"`
+	Title         *string  `json:"title,omitempty" yaml:"title,omitempty"`
+	Artist        *string  `json:"artist,omitempty" yaml:"artist,omitempty"`
+	Album         *string  `json:"album,omitempty" yaml:"album,omitempty"`
+	AlbumArtist   *string  `json:"album_artist,omitempty" yaml:"album_artist,omitempty"`
+	Genre         *string  `json:"genre,omitempty" yaml:"genre,omitempty"`
+	Comment       *string  `json:"comment,omitempty" yaml:"comment,omitempty"`
+	Date          *string  `json:"date,omitempty" yaml:"date,omitempty"`
+	CatalogNumber *string  `json:"catalog_number,omitempty" yaml:"catalog_number,omitempty"`
+	Rating        *int     `json:"rating,omitempty" yaml:"rating,omitempty"`
+	Keywords      []string `json:"keywords,omitempty" yaml:"keywords,omitempty"`
+	Duration      *float64 `json:"duration,omitempty" yaml:"duration,omitempty"`
+	Width         *int     `json:"width,omitempty" yaml:"width,omitempty"`
+	Height        *int     `json:"height,omitempty" yaml:"height,omitempty"`
+	VideoCodec    *string  `json:"video_codec,omitempty" yaml:"video_codec,omitempty"`
+	AudioCodec    *string  `json:"audio_codec,omitempty" yaml:"audio_codec,omitempty"`
+	Bitrate       *int64   `json:"bitrate,omitempty" yaml:"bitrate,omitempty"`
+	// PixFmt is the video's ffprobe pixel format, video only. A device needs
+	// it to tell a 10-bit or 4:2:2 picture, which its decoder for the codec
+	// may not take, from an ordinary one. nil when the record has none.
+	PixFmt     *string   `json:"pix_fmt,omitempty" yaml:"pix_fmt,omitempty"`
+	Camera     *string   `json:"camera,omitempty" yaml:"camera,omitempty"`
+	GPSLat     *float64  `json:"gps_lat,omitempty" yaml:"gps_lat,omitempty"`
+	GPSLon     *float64  `json:"gps_lon,omitempty" yaml:"gps_lon,omitempty"`
+	Altitude   *float64  `json:"altitude,omitempty" yaml:"altitude,omitempty"`
+	Direction  *float64  `json:"direction,omitempty" yaml:"direction,omitempty"`
+	Accuracy   *float64  `json:"accuracy,omitempty" yaml:"accuracy,omitempty"`
+	Place      *db.Place `json:"place,omitempty" yaml:"place,omitempty"`
+	SampleRate *int      `json:"sample_rate,omitempty" yaml:"sample_rate,omitempty"`
+	Channels   *int      `json:"channels,omitempty" yaml:"channels,omitempty"`
+	Track      *int      `json:"track,omitempty" yaml:"track,omitempty"`
 	// CoverStream is the ffprobe stream index of an embedded cover-art
 	// video stream, video only; nil = no embedded cover. See
 	// db.VideoMeta.CoverStream.
@@ -840,6 +844,7 @@ func toResult(f *db.File) Result {
 		r.VideoCodec = strp(f.Video.VideoCodec)
 		r.AudioCodec = strp(f.Video.AudioCodec)
 		r.Bitrate = i64p(f.Video.Bitrate)
+		r.PixFmt = strp(f.Video.PixFmt)
 		r.Chapters = f.Video.Chapters
 		r.Subtitles = f.Video.Subtitles
 		r.CoverStream = f.Video.CoverStream
