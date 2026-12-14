@@ -107,7 +107,8 @@ test on a second Mac. The build already has Gatekeeper assess the image and the 
 draft's downloads with the tested files. Not covered: a real first launch of a quarantined download.
 
 **Testing on this Mac.** `task macos:reinstall` rebuilds an ad-hoc signed app from the working tree and installs it: the same
-code and pinned helpers as a release, but not the release's signature or checks. `task macos:install:signed` installs the
+code and pinned helpers as a release, but not the release's signature or checks, and without the license texts
+(`SKIP_LICENSES`). `task macos:install:signed` installs the
 Developer ID signed app that `release:macos:build` left in `dist/macos` (it rebuilds nothing, refuses an app that is not
 signed for release, and prints when that app was built beside the current commit's time, so a stale build is easy to spot). Both replace the installed app
 and keep its data. The last test before publishing is still the notarized image, opened as a downloaded file.

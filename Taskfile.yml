@@ -195,7 +195,7 @@ tasks:
     platforms: [darwin]
     deps: [build:web]
     cmds:
-      - SKIP_DMG=1 ./packaging/macos/build-dmg.sh
+      - SKIP_DMG=1 SKIP_LICENSES=1 ./packaging/macos/build-dmg.sh
       - ./packaging/macos/verify-bundle.sh "dist/macos/Tidecomb Server.app"
       - ./packaging/macos/install-app.sh "dist/macos/Tidecomb Server.app"
       - 'echo "Reinstalled and relaunched — open http://127.0.0.1:8080/ (or reload it). Your library config + index are untouched at ~/Library/Application Support/tidecomb/index.db."'

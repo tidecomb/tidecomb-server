@@ -16,7 +16,9 @@
 #   VERSION=0.1.0 ./packaging/macos/build-dmg.sh
 #   DEVELOPER_ID="Developer ID Application: Name (TEAMID)" ./packaging/macos/build-dmg.sh
 #
-# Env knobs: VERSION, ARCH (arm64|amd64, default arm64), DEVELOPER_ID, SKIP_DMG.
+# Env knobs: VERSION, ARCH (arm64|amd64, default arm64), DEVELOPER_ID, SKIP_DMG,
+# SKIP_LICENSES (no license texts in the app; only with SKIP_DMG and no
+# DEVELOPER_ID, so a build that can be handed on always has them).
 
 set -euo pipefail
 
@@ -61,6 +63,11 @@ CONTENTS="$APPDIR/Contents"
 # The oldest macOS the app runs on. Must match LSMinimumSystemVersion in
 # Info.plist and the bottle tag in pins.py.
 MIN_MACOS=26.0
+
+if [ -n "${SKIP_LICENSES:-}" ] && { [ -z "${SKIP_DMG:-}" ] || [ -n "${DEVELOPER_ID:-}" ]; }; then
+    echo "build-dmg: SKIP_LICENSES is only for a local app: set SKIP_DMG and no DEVELOPER_ID" >&2
+    exit 1
+fi
 
 is_macos() { [ "$(uname -s)" = "Darwin" ]; }
 log()      { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -122,8 +129,12 @@ log "Bundling media tools into Contents/Helpers"
 python3 -I "$HERE/bundle.py" "$PINNED" "$CONTENTS"
 
 # --- license texts and source list ------------------------------------------
-log "Writing license texts and the source list"
-python3 -I "$HERE/licenses.py" "$PINNED" "$CONTENTS" "$ROOT/.cache/macos-pins" "$VERSION"
+if [ -n "${SKIP_LICENSES:-}" ]; then
+    log "Skipping license texts and the source list (local build)"
+else
+    log "Writing license texts and the source list"
+    python3 -I "$HERE/licenses.py" "$PINNED" "$CONTENTS" "$ROOT/.cache/macos-pins" "$VERSION"
+fi
 
 # --- signing ----------------------------------------------------------------
 if [ -n "${DEVELOPER_ID:-}" ]; then
