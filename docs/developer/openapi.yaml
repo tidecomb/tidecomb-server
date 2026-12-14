@@ -2509,6 +2509,20 @@ paths:
         and returns 503 with `Retry-After` when it is exhausted. The
         Content-Type is `video/mp4`; with `download`, the suggested filename
         uses the `.mp4` extension regardless of the source's own extension.
+
+        A re-encoded picture is held under a **bitrate ceiling** (the live HLS
+        fallback has none), computed from the file's own `bitrate` (the whole
+        file, audio included): **1.5 ×** it for an HEVC, VP9 or AV1 source,
+        **1.0 ×** for any other codec; never below **1,000,000** bit/s; and no
+        more than **8,000,000** bit/s when the source is larger than the
+        resolution ceiling (1920×1080 unless the operator lowered it) and is
+        therefore downscaled. It bounds the video stream only, so the file also
+        carries its audio (160k AAC when re-encoded), and a short clip can
+        overshoot slightly. A client estimating a download's size should treat
+        this as an upper bound, not a prediction. A file with no recorded
+        `bitrate` is not capped, and neither is a stream-copied picture. Older
+        servers apply no ceiling at all, and there is no capability to tell
+        them apart: check the response's `Content-Length`.
       parameters:
         - { $ref: "#/components/parameters/FileId" }
         - name: download
