@@ -61,6 +61,21 @@ def combine(title, texts):
     return b"\n".join(parts) + b"\n"
 
 
+def source_files(source, cache, keep):
+    """{path: bytes} of the files in a source archive that keep(path) accepts.
+
+    One pass in archive order: going back in a compressed tar decompresses it
+    again from the start, which on qtbase costs many times the whole pass.
+    """
+    found = {}
+    with tarfile.open(sources.source_archive(source, cache)) as tar:
+        for member in tar:
+            path = member.name.partition("/")[2]
+            if member.isfile() and keep(path):
+                found[path] = tar.extractfile(member).read()
+    return found
+
+
 def from_bottles(extracted, components, target):
     for c in components:
         if c["kind"] != "bottle":
@@ -78,56 +93,56 @@ def from_sources(components, cache, target):
         wanted, blocks = c.get("source_license_files", []), c.get("source_license_blocks", [])
         if not wanted and not blocks:
             continue
-        with tarfile.open(sources.source_archive(c["sources"][0], cache)) as tar:
-            members = {m.name.split("/", 1)[1]: m for m in tar.getmembers() if "/" in m.name and m.isfile()}
+        names = {*wanted, *(block["file"] for block in blocks)}
+        files = source_files(c["sources"][0], cache, names.__contains__)
 
-            def read(relative):
-                if relative not in members:
-                    die(f"{c['name']}: its source has no {relative}")
-                return tar.extractfile(members[relative]).read()
+        def read(relative):
+            if relative not in files:
+                die(f"{c['name']}: its source has no {relative}")
+            return files[relative]
 
-            for relative in wanted:
-                write(target / c["name"] / flat(relative), read(relative))
-            for block in blocks:
-                # A library kept in one source file states its license at the end.
-                data = read(block["file"])
-                start = data.rfind(block["from"].encode())
-                if start < 0:
-                    die(f"{c['name']}: no license block in {block['file']}")
-                write(target / c["name"] / block["name"], data[start:])
+        for relative in wanted:
+            write(target / c["name"] / flat(relative), read(relative))
+        for block in blocks:
+            # A library kept in one source file states its license at the end.
+            data = read(block["file"])
+            start = data.rfind(block["from"].encode())
+            if start < 0:
+                die(f"{c['name']}: no license block in {block['file']}")
+            write(target / c["name"] / block["name"], data[start:])
 
 
 def qt_notices(components, cache, target):
     qt = sources.component(components, "qtbase")
     texts = []
-    with tarfile.open(sources.source_archive(qt["sources"][0], cache)) as tar:
-        members = {m.name.split("/", 1)[1]: m for m in tar.getmembers() if "/" in m.name and m.isfile()}
+    # Every file an attribution names is in these parts or in LICENSES/.
+    tree = source_files(qt["sources"][0], cache, lambda p: p.startswith((*QT_AREAS, "LICENSES/")))
 
-        def read(relative):
-            if relative not in members:
-                die(f"qtbase: its source has no {relative}")
-            return tar.extractfile(members[relative]).read()
+    def read(relative):
+        if relative not in tree:
+            die(f"qtbase: its source has no {relative} under {', '.join(QT_AREAS)} or LICENSES/")
+        return tree[relative]
 
-        for name in sorted(members):
-            if not (name.endswith("/qt_attribution.json") and name.startswith(QT_AREAS)):
-                continue
-            found = json.loads(read(name).decode(), strict=False)
-            for item in found if isinstance(found, list) else [found]:
-                owner = f"{item.get('Name', name)} {item.get('Version', '')}".strip()
-                copyright_lines = item.get("Copyright", "")
-                if isinstance(copyright_lines, list):
-                    copyright_lines = "\n".join(copyright_lines)
-                header = f"License: {item.get('License', item.get('LicenseId', 'see below'))}\n{copyright_lines}"
-                texts.append((owner, "copyright", header.encode()))
-                files = item.get("LicenseFiles") or ([item["LicenseFile"]] if item.get("LicenseFile") else [])
-                if files:
-                    for relative in files:
-                        path = os.path.normpath(os.path.join(os.path.dirname(name), relative))
-                        texts.append((owner, relative, read(path)))
-                else:
-                    for word in item.get("LicenseId", "").replace("(", " ").replace(")", " ").split():
-                        if f"LICENSES/{word}.txt" in members:
-                            texts.append((owner, word, read(f"LICENSES/{word}.txt")))
+    for name in sorted(tree):
+        if not (name.endswith("/qt_attribution.json") and name.startswith(QT_AREAS)):
+            continue
+        found = json.loads(read(name).decode(), strict=False)
+        for item in found if isinstance(found, list) else [found]:
+            owner = f"{item.get('Name', name)} {item.get('Version', '')}".strip()
+            copyright_lines = item.get("Copyright", "")
+            if isinstance(copyright_lines, list):
+                copyright_lines = "\n".join(copyright_lines)
+            header = f"License: {item.get('License', item.get('LicenseId', 'see below'))}\n{copyright_lines}"
+            texts.append((owner, "copyright", header.encode()))
+            files = item.get("LicenseFiles") or ([item["LicenseFile"]] if item.get("LicenseFile") else [])
+            if files:
+                for relative in files:
+                    path = os.path.normpath(os.path.join(os.path.dirname(name), relative))
+                    texts.append((owner, relative, read(path)))
+            else:
+                for word in item.get("LicenseId", "").replace("(", " ").replace(")", " ").split():
+                    if f"LICENSES/{word}.txt" in tree:
+                        texts.append((owner, word, read(f"LICENSES/{word}.txt")))
     if len(texts) < 20:
         die("found too few Qt attributions: has qtbase's layout changed?")
     write(target / "qtbase" / "third-party.txt",
