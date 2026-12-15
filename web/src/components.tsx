@@ -2611,6 +2611,8 @@ export function SelectionActions(
     // library; one file opens the one-file dialog, more the bulk run (see
     // routeLookup).
     onArtworkLookup?: () => void;
+    // onDownload saves the selection as one ZIP.
+    onDownload?: () => void;
     // onDelete is offered only when the caller can write the active
     // library AND it is mounted — deleting touches bytes (see App).
     onDelete?: () => void;
@@ -2635,6 +2637,7 @@ export function SelectionActions(
     onTranscribe,
     onEncodeApply,
     onArtworkLookup,
+    onDownload,
     onDelete,
     onClear,
   } = props;
@@ -2661,10 +2664,12 @@ export function SelectionActions(
           else if (e.target.value === "transcribe") onTranscribe?.();
           else if (e.target.value === "encode") onEncodeApply?.();
           else if (e.target.value === "artwork") onArtworkLookup?.();
+          else if (e.target.value === "download") onDownload?.();
           else if (e.target.value === "delete") onDelete?.();
         }}
       >
         <option value="">Actions…</option>
+        {onDownload && <option value="download">Download…</option>}
         <option value="edit">Edit metadata…</option>
         {onAddToCollection && !allMode && (
           <option value="collection">Add to collection…</option>

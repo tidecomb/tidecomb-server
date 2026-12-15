@@ -8,7 +8,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   api,
   Collection,
-  CollectionDownloadSummary,
   CollectionExportDoc,
   CollectionShare,
   formatSize,
@@ -52,6 +51,7 @@ import {
   viewsForType,
   kindsForType,
 } from "./components";
+import { DownloadModal } from "./downloadfiles";
 import { ColumnsEditor, FormRow, SaveBar } from "./formparts";
 import { useLeaveGuard } from "./leaveguard";
 import { applyRange } from "./rangeselect";
@@ -661,100 +661,6 @@ function ShareModal({
         {error && <div className="form-error">{error}</div>}
         <div className="modal-footer">
           <button onClick={onClose}>Done</button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-// DownloadCollectionModal shows what the ZIP will hold before the browser is
-// sent to it: once a download starts there is nowhere left to report that a
-// collection is over the cap or has files missing.
-function DownloadCollectionModal({
-  collection,
-  ids,
-  onClose,
-}: {
-  collection: Collection;
-  // The selected files, or undefined for the whole collection.
-  ids?: string[];
-  onClose: () => void;
-}) {
-  const [summary, setSummary] = useState<CollectionDownloadSummary>();
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    api
-      .collectionDownloadSummary(collection.id, ids)
-      .then(setSummary)
-      .catch((e) => setError(String(e.message ?? e)));
-  }, [collection.id, ids]);
-
-  // A selection is posted as an ordinary form, which the browser saves as a
-  // download just as it does the plain link.
-  const start = () => {
-    const url = api.collectionDownloadURL(collection.id);
-    if (!ids) {
-      window.location.href = url;
-      return;
-    }
-    const form = document.createElement("form");
-    form.method = "post";
-    form.action = url;
-    const field = document.createElement("input");
-    field.type = "hidden";
-    field.name = "ids";
-    field.value = ids.join(",");
-    form.appendChild(field);
-    document.body.appendChild(form);
-    form.submit();
-    form.remove();
-  };
-
-  const s = summary;
-  const ready = !!s && s.files > 0 && !s.too_large;
-
-  return (
-    <Modal title={`Download "${collection.name}"`} onClose={onClose}>
-      <div className="modal-body">
-        {!s && !error && <div className="muted">Checking the files…</div>}
-        {s && (
-          <p>
-            {s.files.toLocaleString()} {ids ? "selected " : ""}file{s.files === 1 ? "" : "s"} ·{" "}
-            {formatSize(s.total_size)}
-          </p>
-        )}
-        {s && s.too_large && (
-          <div className="form-error">
-            Downloads are limited to {formatSize(s.max_size)}. Select fewer files and download
-            those.
-          </div>
-        )}
-        {s && s.skipped.length > 0 && (
-          <p className="hint">
-            {s.skipped.length === 1 ? "1 file is" : `${s.skipped.length} files are`} not available
-            and will be left out: {s.skipped.slice(0, 5).join(", ")}
-            {s.skipped.length > 5 ? ", …" : ""}
-          </p>
-        )}
-        {ready && (
-          <p className="hint">
-            Downloads as one ZIP file. If it is interrupted, it starts again from the beginning.
-          </p>
-        )}
-        {error && <div className="form-error">{error}</div>}
-        <div className="modal-footer">
-          <button onClick={onClose}>Cancel</button>
-          <button
-            className="primary"
-            disabled={!ready}
-            onClick={() => {
-              start();
-              onClose();
-            }}
-          >
-            Download
-          </button>
         </div>
       </div>
     </Modal>
@@ -1859,9 +1765,10 @@ export function CollectionView({
   const [error, setError] = useState("");
   const [showEdit, setShowEdit] = useState(false);
   const [showShare, setShowShare] = useState(false);
-  // What Download… was asked for: the selected ids, or the whole collection.
+  // What Download… was asked for: the selected ids. Download needs only read
+  // access, so every viewer gets it, in the selection bar.
   // Held as state so the dialog keeps one list while it is open.
-  const [download, setDownload] = useState<{ ids?: string[] } | null>(null);
+  const [download, setDownload] = useState<Selector | null>(null);
   const [showClone, setShowClone] = useState(false);
   // Explicit ids only — a collection's whole membership is already loaded
   // (no paging), so unlike the browse view there is no "all matching"
@@ -2039,6 +1946,8 @@ export function CollectionView({
   // endpoint exists server-side, so this is one request per file, same
   // shape as everything else on this page that must call the server once
   // per item.
+  // In the collection's order, and without any id no longer in it.
+  const startDownload = () => setDownload({ ids: fileIds.filter((f) => selIds.has(f)) });
   const bulkRemove = () => {
     const ids = [...selIds];
     Promise.all(ids.map((fid) => api.removeCollectionItem(id, fid)))
@@ -2111,6 +2020,7 @@ export function CollectionView({
         {!canEdit && selCount > 0 && (
           <>
             <span className="sel-count">{selCount} selected</span>
+            <button onClick={startDownload}>Download…</button>
             <button onClick={() => setSelIds(new Set())}>Clear</button>
           </>
         )}
@@ -2122,6 +2032,7 @@ export function CollectionView({
             onEdit={openBulk}
             onAddToCollection={openAddToColl}
             onRemove={bulkRemove}
+            onDownload={startDownload}
             onArtworkLookup={artworkLookup && artRoute.kind !== "none" ? openArtworkLookup : undefined}
             onClear={() => setSelIds(new Set())}
           />
@@ -2136,8 +2047,7 @@ export function CollectionView({
             {editIcon}
           </button>
         )}
-        {/* Download needs only read access, so every viewer gets the menu;
-            granting access to others stays the owner's. */}
+        {isOwner && (
         <MenuButton
           label="Share collection"
           triggerClass="share-trigger"
@@ -2159,26 +2069,10 @@ export function CollectionView({
                   }}
                 />
               )}
-              {selCount > 0 && (
-                <MenuItem
-                  label={`Download selected (${selCount})…`}
-                  onClick={() => {
-                    close();
-                    // In the collection's order, and without any id no longer in it.
-                    setDownload({ ids: fileIds.filter((f) => selIds.has(f)) });
-                  }}
-                />
-              )}
-              <MenuItem
-                label={selCount > 0 ? "Download all…" : "Download…"}
-                onClick={() => {
-                  close();
-                  setDownload({});
-                }}
-              />
             </>
           )}
         </MenuButton>
+        )}
         <MenuButton label="More actions">
           {(close) => (
             <>
@@ -2258,9 +2152,7 @@ export function CollectionView({
         />
       )}
       {showShare && <ShareModal collection={coll} onClose={() => setShowShare(false)} />}
-      {download && (
-        <DownloadCollectionModal collection={coll} ids={download.ids} onClose={() => setDownload(null)} />
-      )}
+      {download && <DownloadModal selector={download} onClose={() => setDownload(null)} />}
       {showClone && (
         <CloneCollectionModal
           collection={coll}

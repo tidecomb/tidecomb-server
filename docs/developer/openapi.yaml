@@ -3999,6 +3999,80 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/BatchSummary" }
 
+  /files/download/summary:
+    post:
+      tags: [batch]
+      summary: What a ZIP download of a selection would contain
+      description: |
+        Requires read access to each file's library; a file the caller cannot
+        read is not in the selection. Files are sized from disk. Call it before
+        `POST /files/download`, which a browser saves without a chance to show
+        an error. There is no download of everything: select the files, then
+        download the selection. A collection's files are downloaded by sending
+        its members' ids.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [selector]
+              properties:
+                selector:
+                  type: string
+                  description: "A `Selector` as JSON: `{\"ids\":[...]}`, or `{\"query\":{...}}` for everything a search matches. A form field because a long list of ids does not fit in a URL."
+      responses:
+        "200":
+          description: What the ZIP would hold.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files, total_size, max_size, too_large, skipped]
+                properties:
+                  files: { type: integer, description: "Files the ZIP would hold." }
+                  total_size: { type: integer, format: int64, description: "Their total bytes." }
+                  max_size: { type: integer, format: int64, description: "The download cap in bytes (2 GiB)." }
+                  too_large: { type: boolean, description: "total_size is over max_size; the download would be refused." }
+                  skipped: { type: array, items: { type: string }, description: "Names of files that cannot be read (offline library, missing file)." }
+        "400": { description: "The selector is not valid.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { description: "The selection is more than 2000 files.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /files/download:
+    post:
+      tags: [batch]
+      summary: Download a selection of files as one ZIP
+      description: |
+        Streams an uncompressed ZIP of the original files in one flat folder,
+        named `files.zip`. With `ids`, entries follow the order named; duplicate
+        names get " (2)". Unreadable files are left out (see
+        `/files/download/summary`). Nothing is written on the server. There is
+        no `Content-Length` and no Range support, so a broken download starts
+        over. A file that fails partway aborts the connection. A browser submits
+        it as a plain form so the response is saved as a download.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [selector]
+              properties:
+                selector:
+                  type: string
+                  description: "A `Selector` as JSON: `{\"ids\":[...]}`, or `{\"query\":{...}}` for everything a search matches. A form field because a long list of ids does not fit in a URL."
+      responses:
+        "200":
+          description: "The archive, `Content-Disposition: attachment`."
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": { description: "The selector is not valid.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "No file is available to download.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "413": { description: "More than 2000 files, or the files total more than the cap (2 GiB).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
   /files/organize:
     post:
       tags: [batch]
@@ -5367,103 +5441,6 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /collections/{id}/download/summary:
-    parameters:
-      - $ref: "#/components/parameters/CollectionId"
-    get:
-      tags: [collections]
-      summary: What a ZIP download of a collection would contain
-      description: |
-        Requires read access. Members are resolved as
-        `GET /collections/{id}/items` does, and sized from disk. Call it
-        before `GET /collections/{id}/download`, which a browser saves
-        without a chance to show an error.
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [files, total_size, max_size, too_large, skipped]
-                properties:
-                  files: { type: integer, description: "Files the ZIP would hold." }
-                  total_size: { type: integer, format: int64, description: "Their total bytes." }
-                  max_size: { type: integer, format: int64, description: "The download cap in bytes (2 GiB)." }
-                  too_large: { type: boolean, description: "total_size is over max_size; the download would be refused." }
-                  skipped: { type: array, items: { type: string }, description: "Names of members whose file cannot be read (offline library, missing file)." }
-        "400": { description: "The saved search is not valid.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "404": { $ref: "#/components/responses/NotFound" }
-    post:
-      tags: [collections]
-      summary: The same summary for selected files
-      description: |
-        As `GET`, limited to the named members. A form post, because a long
-        selection does not fit in a URL.
-      requestBody:
-        required: true
-        content:
-          application/x-www-form-urlencoded:
-            schema:
-              type: object
-              required: [ids]
-              properties:
-                ids: { type: string, description: "Comma-separated file ids. Ids that are not members are ignored." }
-      responses:
-        "200": { description: "The same object as `GET` returns." }
-        "400": { description: "`ids` names no files, or the saved search is not valid.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "404": { $ref: "#/components/responses/NotFound" }
-
-  /collections/{id}/download:
-    parameters:
-      - $ref: "#/components/parameters/CollectionId"
-    get:
-      tags: [collections]
-      summary: Download a collection's files as one ZIP
-      description: |
-        Requires read access. Streams an uncompressed ZIP of the original
-        files in one flat folder, in collection order; an ordered
-        collection's names are prefixed with their position, and duplicate
-        names get " (2)". Unreadable files are left out (see
-        `/download/summary`). Nothing is written on the server. There is no
-        `Content-Length` and no Range support, so a broken download starts
-        over. A file that fails partway aborts the connection.
-      responses:
-        "200":
-          description: The archive, `Content-Disposition: attachment`.
-          content:
-            application/zip:
-              schema: { type: string, format: binary }
-        "400": { description: "The saved search is not valid.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "No file is available to download.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "413": { description: "The files total more than the cap (2 GiB).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-    post:
-      tags: [collections]
-      summary: Download selected files of a collection as one ZIP
-      description: |
-        As `GET`, limited to the named members, in collection order. The cap
-        applies to the selection. A browser submits it as a plain form so the
-        response is saved as a download.
-      requestBody:
-        required: true
-        content:
-          application/x-www-form-urlencoded:
-            schema:
-              type: object
-              required: [ids]
-              properties:
-                ids: { type: string, description: "Comma-separated file ids. Ids that are not members are ignored." }
-      responses:
-        "200":
-          description: The archive, `Content-Disposition: attachment`.
-          content:
-            application/zip:
-              schema: { type: string, format: binary }
-        "400": { description: "`ids` names no files, or the saved search is not valid.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: "No file is available to download.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "413": { description: "The files total more than the cap (2 GiB).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-
   /collections/{id}/export:
     parameters:
       - $ref: "#/components/parameters/CollectionId"
