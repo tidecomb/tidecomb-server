@@ -759,6 +759,8 @@ export interface User {
   roles: Record<string, string>;
   created_at: number;
   language: string; // "" = Auto
+  last_login?: number; // unix seconds; absent = never
+  last_seen?: number;
 }
 
 // Collection is a user-owned group of media files (audio playlist, photo
@@ -2051,6 +2053,20 @@ export interface DeviceTokenRow extends DeviceToken {
   username: string;
 }
 
+// SessionRow is one signed-in browser or app, for the admin listing. id
+// names the row for revoking; it is not the session cookie.
+export interface SessionRow {
+  id: string;
+  user_id?: string;
+  username: string; // "" = signed in with the API token
+  created_at: number;
+  last_seen?: number;
+  expires_at: number;
+  user_agent?: string;
+  ip?: string;
+  current?: boolean; // the session making the request
+}
+
 export const api = {
   login: (creds: Credentials) => post<SessionInfo>("/api/login", creds),
   logout: () => post<{ ok: boolean }>("/api/logout", {}),
@@ -2328,6 +2344,9 @@ export const api = {
   deviceTokens: () => request<{ tokens: DeviceToken[] }>("/api/device-tokens"),
   // Every device on the server, with its owner. Admin-only, and the one
   // place "which devices can reach my libraries" is answerable.
+  sessions: () => request<{ sessions: SessionRow[] }>("/api/sessions/all"),
+  revokeSession: (id: string) =>
+    request<void>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   allDeviceTokens: () =>
     request<{ tokens: DeviceTokenRow[] }>("/api/device-tokens/all"),
   createDeviceToken: (body: { name: string; library: string; days?: number }) =>

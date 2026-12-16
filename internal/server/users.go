@@ -26,6 +26,8 @@ type userView struct {
 	Roles     map[string]string `json:"roles"`
 	CreatedAt int64             `json:"created_at"`
 	Language  string            `json:"language"` // "" = Auto
+	LastLogin int64             `json:"last_login,omitempty"`
+	LastSeen  int64             `json:"last_seen,omitempty"`
 }
 
 func toUserView(u *db.User) userView {
@@ -36,6 +38,7 @@ func toUserView(u *db.User) userView {
 	return userView{
 		ID: u.ID, Username: u.Username, Admin: u.Admin,
 		Roles: roles, CreatedAt: u.CreatedAt, Language: u.Language,
+		LastLogin: u.LastLogin, LastSeen: u.LastSeen,
 	}
 }
 
@@ -46,6 +49,10 @@ func errBadUserLanguage() string {
 }
 
 func (s *Server) handleUsersList(w http.ResponseWriter, r *http.Request) {
+	if err := s.flushSeen(r.Context()); err != nil {
+		s.internalError(w, err)
+		return
+	}
 	users, err := s.store.ListUsers(r.Context())
 	if err != nil {
 		s.internalError(w, err)

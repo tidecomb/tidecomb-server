@@ -217,11 +217,13 @@ type Server struct {
 	// ingest serializes an upload commit's placement step against the scan
 	// walk and a conversion pass. See ingestgate.go.
 	ingest *ingestGate
-	// devTokenSeen coalesces device-token last_used stamps in memory;
-	// session_sweep flushes them. Writing one per request would put a
-	// contended SQLite write in front of every 8 MiB upload chunk.
-	devTokenMu   sync.Mutex
-	devTokenSeen map[string]int64
+	// tokenSeen, sessionSeen and userSeen coalesce "last seen" stamps in
+	// memory, and renewing holds the credentials whose expiry is being
+	// written right now. See lastseen.go.
+	tokenSeen   seenMap
+	sessionSeen seenMap
+	userSeen    seenMap
+	renewing    sync.Map
 	// convertWorkers is how many files a conversion pass encodes at once;
 	// 0 means DefaultConvertWorkers.
 	convertWorkers int
@@ -473,6 +475,9 @@ func (s *Server) Close() error {
 	// this is what makes an ordinary restart — `docker stop`, which reaches tidecomb
 	// as PID 1 — lose nothing at all.
 	s.flushRollup(context.Background(), time.Now())
+	if err := s.flushSeen(context.Background()); err != nil {
+		slog.Warn("saving last-seen times", "err", err)
+	}
 	// Withdraw the mDNS advertisement, if any, so its goodbye packet goes
 	// out before the process exits — without it clients keep offering a dead
 	// server from cache for minutes. Independent of s.ctx, so this runs
@@ -606,6 +611,9 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.Handle("GET /api/session", s.auth(s.handleSession))
+	// Every sign-in on the server, and revoking one. Admin only.
+	mux.Handle("GET /api/sessions/all", s.adminOnly(s.handleSessionsAll))
+	mux.Handle("DELETE /api/sessions/{id}", s.adminOnly(s.handleSessionRevoke))
 	// Reachable by a device token: an uploader has to resolve the library
 	// id it was scoped to, and this already filters to what the caller can
 	// read — which for a device token is exactly that one library.

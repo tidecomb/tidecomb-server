@@ -12,48 +12,17 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/db"
 )
 
-// deviceTokenTTL is how long a device token lives when the caller does not
-// say. Long on purpose: the point of the credential is that a background
+// deviceTokenTTL is how long a device token survives unused when the caller
+// does not say how long it should live. Long on purpose: the point of the credential is that a background
 // backup does not stop working while nobody is looking at the phone.
 const deviceTokenTTL = 365 * 24 * time.Hour
-
-// noteDeviceTokenUse records that a token was seen, in memory.
-//
-// ⚠️ Never write this through to SQLite here. An upload is one PATCH per
-// 8 MiB, so a write on this path would put a contended statement in front
-// of every chunk of every upload — the exact shape eventsink.go documents
-// as wrong (one writer, so each chunk could wait up to busy_timeout behind
-// a scan's batch). The map is flushed by session_sweep.
-func (s *Server) noteDeviceTokenUse(id string) {
-	now := time.Now().Unix()
-	s.devTokenMu.Lock()
-	if s.devTokenSeen == nil {
-		s.devTokenSeen = map[string]int64{}
-	}
-	if s.devTokenSeen[id] < now {
-		s.devTokenSeen[id] = now
-	}
-	s.devTokenMu.Unlock()
-}
-
-// takeDeviceTokenUses drains the coalesced last_used map for the sweep.
-func (s *Server) takeDeviceTokenUses() map[string]int64 {
-	s.devTokenMu.Lock()
-	defer s.devTokenMu.Unlock()
-	if len(s.devTokenSeen) == 0 {
-		return nil
-	}
-	seen := s.devTokenSeen
-	s.devTokenSeen = nil
-	return seen
-}
 
 // ---- API ----
 
 type deviceTokenCreateReq struct {
 	Name    string `json:"name"`
 	Library string `json:"library"`
-	Days    int    `json:"days,omitempty"` // 0 = the default lifetime
+	Days    int    `json:"days,omitempty"` // 0 = expires after a year unused
 }
 
 // deviceTokenCreateResp carries the secret. It is the only time it exists
@@ -74,11 +43,9 @@ func (s *Server) handleDeviceTokensList(w http.ResponseWriter, r *http.Request) 
 	}
 	// Same reason as the admin listing: a "last used" that can be a day
 	// stale does not answer the question the row is there to answer.
-	if seen := s.takeDeviceTokenUses(); len(seen) > 0 {
-		if err := s.store.TouchDeviceTokens(r.Context(), seen); err != nil {
-			s.internalError(w, err)
-			return
-		}
+	if err := s.flushSeen(r.Context()); err != nil {
+		s.internalError(w, err)
+		return
 	}
 	tokens, err := s.store.ListDeviceTokens(r.Context(), id.userID)
 	if err != nil {
@@ -135,6 +102,8 @@ func (s *Server) handleDeviceTokenCreate(w http.ResponseWriter, r *http.Request)
 		Scope:     db.ScopeIngest,
 		CreatedAt: time.Now().Unix(),
 		ExpiresAt: expires,
+
+		IdleExpiry: req.Days <= 0,
 	}
 	if err := s.store.CreateDeviceToken(r.Context(), t, secret); err != nil {
 		s.internalError(w, err)
@@ -156,11 +125,9 @@ func (s *Server) handleDeviceTokenCreate(w http.ResponseWriter, r *http.Request)
 // show is 23 hours old. Flushing here costs one small write on an
 // admin-only page view, not on the upload path.
 func (s *Server) handleDeviceTokensAll(w http.ResponseWriter, r *http.Request) {
-	if seen := s.takeDeviceTokenUses(); len(seen) > 0 {
-		if err := s.store.TouchDeviceTokens(r.Context(), seen); err != nil {
-			s.internalError(w, err)
-			return
-		}
+	if err := s.flushSeen(r.Context()); err != nil {
+		s.internalError(w, err)
+		return
 	}
 	tokens, err := s.store.AllDeviceTokens(r.Context())
 	if err != nil {

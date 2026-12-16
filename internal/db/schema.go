@@ -291,7 +291,9 @@ CREATE TABLE IF NOT EXISTS users (
   admin         INTEGER NOT NULL DEFAULT 0,
   roles         TEXT NOT NULL DEFAULT '{}',
   created_at    INTEGER NOT NULL,
-  language      TEXT NOT NULL DEFAULT ''  -- interface language, '' = Auto (TC-0220)
+  language      TEXT NOT NULL DEFAULT '', -- interface language, '' = Auto (TC-0220)
+  last_login    INTEGER NOT NULL DEFAULT 0,
+  last_seen     INTEGER NOT NULL DEFAULT 0  -- coalesced in memory, see lastseen.go
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -299,14 +301,18 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id     TEXT NOT NULL DEFAULT '',
   impersonate TEXT NOT NULL DEFAULT '',
   created_at  INTEGER NOT NULL,
-  expires_at  INTEGER NOT NULL
+  expires_at  INTEGER NOT NULL,           -- pushed out while used (user sessions)
+  public_id   TEXT NOT NULL DEFAULT '',   -- names the row in the admin listing; id is the secret
+  last_seen   INTEGER NOT NULL DEFAULT 0,
+  user_agent  TEXT NOT NULL DEFAULT '',
+  ip          TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_exp  ON sessions(expires_at);
 
 -- Per-device credentials. A phone backing up in the background cannot be
--- served by either existing credential: the tidecomb_session cookie is 30 days
--- and does not renew, and the static --token authenticates as global admin
+-- served by either existing credential: the tidecomb_session cookie belongs to
+-- a person's sign-in and carries their full access, and the static --token authenticates as global admin
 -- over every library. Neither is right for a request the OS replays hours
 -- after the app was suspended.
 --
@@ -322,7 +328,8 @@ CREATE TABLE IF NOT EXISTS device_tokens (
   scope      TEXT NOT NULL DEFAULT '',   -- 'ingest' = upload only, and nothing else
   created_at INTEGER NOT NULL DEFAULT 0,
   last_used  INTEGER NOT NULL DEFAULT 0, -- coalesced in memory, flushed by session_sweep
-  expires_at INTEGER NOT NULL DEFAULT 0  -- 0 = never; swept alongside sessions
+  expires_at INTEGER NOT NULL DEFAULT 0, -- 0 = never; swept alongside sessions
+  idle_expiry INTEGER NOT NULL DEFAULT 0 -- 1 = expires_at moves while the token is used
 );
 CREATE INDEX IF NOT EXISTS idx_devtokens_user ON device_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_devtokens_exp  ON device_tokens(expires_at);

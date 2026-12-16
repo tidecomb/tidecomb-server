@@ -24,7 +24,15 @@ import (
 
 const (
 	sessionCookie = "tidecomb_session"
-	sessionTTL    = 30 * 24 * time.Hour
+	// sessionTTL is how long a user's sign-in survives without being used.
+	sessionTTL = 365 * 24 * time.Hour
+	// tokenSessionTTL is the fixed life of a session with no account behind
+	// it (opened with the static API token, or in open mode). It is never
+	// renewed: a leaked token's session would otherwise stay a global admin
+	// for as long as it is used, even after the token is changed.
+	tokenSessionTTL = 30 * 24 * time.Hour
+	// renewEvery bounds how often use writes a new expiry to the database.
+	renewEvery = 24 * time.Hour
 )
 
 // identity is the resolved caller of a request. The API token and the
@@ -53,6 +61,8 @@ type identity struct {
 	scope string
 	// tokenID is the device token this identity came from, for last_used.
 	tokenID string
+	// session is the cookie session this identity came from, nil otherwise.
+	session *db.Session
 }
 
 // canRead reports whether the caller may see a library at all.
@@ -129,6 +139,9 @@ func (s *Server) authScoped(next http.HandlerFunc, allowScoped bool) http.Handle
 				"this credential may only upload; sign in for anything else")
 			return
 		}
+		if id.session != nil {
+			s.useSession(w, r, id.session)
+		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, id)))
 	})
 }
@@ -196,9 +209,11 @@ func (s *Server) sessionIdentity(ctx context.Context, sid string) (identity, boo
 			return identity{
 				username: t.Username, admin: t.Admin, roles: t.Roles, userID: t.ID,
 				language: t.Language, impersonated: true, realUsername: real.username,
+				session: sess,
 			}, true
 		}
 	}
+	real.session = sess
 	return real, true
 }
 
@@ -249,7 +264,7 @@ func (s *Server) deviceIdentity(ctx context.Context, raw string) (identity, bool
 	if len(roles) == 0 {
 		return identity{}, false
 	}
-	s.noteDeviceTokenUse(t.ID)
+	s.useDeviceToken(ctx, t)
 	return identity{
 		username: u.Username,
 		admin:    false, // always, even when the owner is a global admin
@@ -265,21 +280,39 @@ func tokenEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// sessionLifetime is how long a session lasts from its last renewal.
+func sessionLifetime(userID string) time.Duration {
+	if userID == "" {
+		return tokenSessionTTL
+	}
+	return sessionTTL
+}
+
 // newSession creates a server-side session for userID (zero = token
 // login), optionally already impersonating another user, and returns
 // the random session id for the cookie.
-func (s *Server) newSession(ctx context.Context, userID, impersonate string) (string, error) {
+func (s *Server) newSession(r *http.Request, userID, impersonate string) (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}
 	sid := hex.EncodeToString(buf)
 	now := time.Now()
-	err := s.store.CreateSession(ctx, db.Session{
+	err := s.store.CreateSession(r.Context(), db.Session{
 		ID: sid, UserID: userID, Impersonate: impersonate,
-		CreatedAt: now, ExpiresAt: now.Add(sessionTTL),
+		CreatedAt: now, ExpiresAt: now.Add(sessionLifetime(userID)),
+		LastSeen: now.Unix(), UserAgent: clientAgent(r), IP: s.clientIP(r),
 	})
 	return sid, err
+}
+
+// clientAgent is the request's User-Agent, cut to a size worth storing.
+func clientAgent(r *http.Request) string {
+	ua := r.UserAgent()
+	if len(ua) > 300 {
+		ua = strings.ToValidUTF8(ua[:300], "")
+	}
+	return ua
 }
 
 // setSessionCookie sets (or, with maxAge -1, clears) the session cookie.
@@ -355,12 +388,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.loginLimiter.succeeded(addr, username)
 	s.metrics.LoginAttempt(metrics.LoginOK)
 
-	sid, err := s.newSession(r.Context(), userID, "")
+	sid, err := s.newSession(r, userID, "")
 	if err != nil {
 		s.internalError(w, err)
 		return
 	}
-	s.setSessionCookie(w, r, sid, int(sessionTTL.Seconds()))
+	if userID != "" {
+		// Best effort: the sign-in itself has already succeeded.
+		if err := s.store.RecordLogin(r.Context(), userID, time.Now().Unix()); err != nil {
+			slog.Warn("recording a sign-in", "err", err)
+		}
+	}
+	s.setSessionCookie(w, r, sid, int(sessionLifetime(userID).Seconds()))
 	s.writeSessionInfo(w, r, sid)
 }
 
@@ -414,8 +453,16 @@ func toSessionInfo(id identity) sessionInfo {
 	}
 }
 
+// handleSession reports who the caller is. It also re-sends the session
+// cookie with its current lifetime: every client calls this at start, so a
+// renewal that first landed on a request whose Set-Cookie nothing stored (a
+// media player's) still reaches the client's cookie store.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, toSessionInfo(caller(r)))
+	id := caller(r)
+	if id.session != nil && w.Header().Get("Set-Cookie") == "" {
+		s.setSessionCookie(w, r, id.session.ID, int(time.Until(id.session.ExpiresAt).Seconds()))
+	}
+	writeJSON(w, toSessionInfo(id))
 }
 
 // writeSessionInfo responds to a successful login (or impersonation
@@ -452,11 +499,11 @@ func (s *Server) handleImpersonateStart(w http.ResponseWriter, r *http.Request) 
 	}
 	if sid == "" {
 		var err error
-		if sid, err = s.newSession(r.Context(), "", target.ID); err != nil {
+		if sid, err = s.newSession(r, "", target.ID); err != nil {
 			s.internalError(w, err)
 			return
 		}
-		s.setSessionCookie(w, r, sid, int(sessionTTL.Seconds()))
+		s.setSessionCookie(w, r, sid, int(tokenSessionTTL.Seconds()))
 	}
 	s.writeSessionInfo(w, r, sid)
 }

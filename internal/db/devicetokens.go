@@ -33,7 +33,11 @@ type DeviceToken struct {
 	CreatedAt int64  `json:"created_at"`
 	LastUsed  int64  `json:"last_used,omitempty"` // unix seconds; 0 = never
 	ExpiresAt int64  `json:"expires_at,omitempty"`
-	hash      []byte
+	// IdleExpiry means ExpiresAt is pushed out while the token is used, so it
+	// runs out only after a stretch of inactivity. False for a token created
+	// with an explicit number of days, whose date is fixed.
+	IdleExpiry bool `json:"idle_expiry,omitempty"`
+	hash       []byte
 }
 
 // Expired reports whether the token's lifetime has run out. A zero
@@ -48,12 +52,12 @@ func (t DeviceToken) CheckSecret(secret string) bool {
 }
 
 const deviceTokenCols = `id, user_id, name, hash, library, scope,
-       created_at, last_used, expires_at`
+       created_at, last_used, expires_at, idle_expiry`
 
 func scanDeviceToken(row interface{ Scan(...any) error }) (DeviceToken, error) {
 	var t DeviceToken
 	err := row.Scan(&t.ID, &t.UserID, &t.Name, &t.hash, &t.Library, &t.Scope,
-		&t.CreatedAt, &t.LastUsed, &t.ExpiresAt)
+		&t.CreatedAt, &t.LastUsed, &t.ExpiresAt, &t.IdleExpiry)
 	return t, err
 }
 
@@ -68,9 +72,9 @@ func (s *Store) CreateDeviceToken(ctx context.Context, t DeviceToken, secret str
 		t.CreatedAt = time.Now().Unix()
 	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO device_tokens (`+deviceTokenCols+`) VALUES (?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO device_tokens (`+deviceTokenCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.UserID, t.Name, hash, t.Library, t.Scope,
-		t.CreatedAt, t.LastUsed, t.ExpiresAt)
+		t.CreatedAt, t.LastUsed, t.ExpiresAt, t.IdleExpiry)
 	return err
 }
 
@@ -121,7 +125,7 @@ type DeviceTokenRow struct {
 func (s *Store) AllDeviceTokens(ctx context.Context) ([]DeviceTokenRow, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT t.id, t.user_id, t.name, t.hash, t.library, t.scope,
-		        t.created_at, t.last_used, t.expires_at,
+		        t.created_at, t.last_used, t.expires_at, t.idle_expiry,
 		        COALESCE(u.username, '')
 		   FROM device_tokens t
 		   LEFT JOIN users u ON u.id = t.user_id
@@ -134,7 +138,7 @@ func (s *Store) AllDeviceTokens(ctx context.Context) ([]DeviceTokenRow, error) {
 	for rows.Next() {
 		var r DeviceTokenRow
 		if err := rows.Scan(&r.ID, &r.UserID, &r.Name, &r.hash, &r.Library, &r.Scope,
-			&r.CreatedAt, &r.LastUsed, &r.ExpiresAt, &r.Username); err != nil {
+			&r.CreatedAt, &r.LastUsed, &r.ExpiresAt, &r.IdleExpiry, &r.Username); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -171,26 +175,16 @@ func (s *Store) SweepDeviceTokens(ctx context.Context, now int64) (int, error) {
 // path would put a contended write in front of every chunk of every upload. The server coalesces in
 // memory and flushes from the sweep instead.
 func (s *Store) TouchDeviceTokens(ctx context.Context, seen map[string]int64) error {
-	if len(seen) == 0 {
-		return nil
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx,
-		`UPDATE device_tokens SET last_used = ? WHERE id = ? AND last_used < ?`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for id, at := range seen {
-		if _, err := stmt.ExecContext(ctx, at, id, at); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return s.touch(ctx, "UPDATE device_tokens SET last_used = ? WHERE id = ? AND last_used < ?", seen)
+}
+
+// RenewDeviceToken pushes out the expiry of an idle-expiry token and stamps
+// its use. The server calls it at most once a day per token.
+func (s *Store) RenewDeviceToken(ctx context.Context, id string, used, expires int64) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE device_tokens SET expires_at = ?, last_used = max(last_used, ?)
+		  WHERE id = ? AND idle_expiry = 1`, expires, used, id)
+	return err
 }
 
 // DeleteUserDeviceTokens revokes every token a user owns. A device token

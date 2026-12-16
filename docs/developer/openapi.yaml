@@ -34,14 +34,18 @@ info:
       username+password. HttpOnly, `SameSite=Strict`, 30-day expiry, revocable
       server-side. **This is what an end-user mobile client should use** — keep
       a cookie jar and send the cookie on every request. It also lets
-      `<video>`/`<img>` elements authenticate.
+      `<video>`/`<img>` elements authenticate. A user's session ends after
+      **365 days without use**: at most once a day, a request made with it gets
+      a new `Set-Cookie` with a fresh lifetime, so a client must store cookies
+      from any response, not only from login. A session opened with the static
+      token lasts a fixed 30 days.
     - **bearerToken**: a single static machine credential (`--token`/`$TIDECOMB_TOKEN`)
       sent as `Authorization: Bearer <token>`. It authenticates as a **global
       admin**, so it is appropriate for automation, **not** for per-user clients.
     - **deviceToken**: a long-lived per-device credential,
       `Authorization: Bearer tcd_<id>_<secret>`, minted by a signed-in user at
       `POST /api/device-tokens`. It exists because neither credential above
-      suits a **background** upload: the cookie is 30 days and does not renew,
+      suits a **background** upload: the cookie is a person's whole sign-in,
       and the static token is global admin over everything. A device token is
       scoped to **one library**, is **never an admin** (even when its owner is),
       and reaches **only** the upload routes, `GET /api/libraries` and
@@ -212,7 +216,10 @@ paths:
     get:
       tags: [auth]
       summary: Who am I
-      description: Returns the caller's identity, admin flag, and per-library roles.
+      description: >
+        Returns the caller's identity, admin flag, and per-library roles. For a
+        cookie session it also re-sends the cookie with its current lifetime, so
+        a client that calls this at start always has an up-to-date expiry.
       responses:
         "200":
           description: Caller identity.
@@ -220,6 +227,42 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SessionInfo" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /sessions/all:
+    get:
+      tags: [auth]
+      summary: Every signed-in session on the server (admin)
+      description: >
+        Unexpired cookie sessions, most recently seen first. `id` names a row for
+        revoking and is not the cookie value, which no response ever carries.
+        Reading this saves the coalesced last-seen times first.
+      responses:
+        "200":
+          description: The sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: "#/components/schemas/SessionRow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [auth]
+      summary: Sign a session out (admin)
+      description: Its next request gets 401.
+      responses:
+        "204": { description: Revoked. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /users/me/password:
     post:
       tags: [auth]
@@ -4877,7 +4920,7 @@ paths:
                 library: { type: string, description: "The one library this token may upload into." }
                 days:
                   type: integer
-                  description: "Lifetime in days; omitted or 0 means the default (365). A background backup must not stop working while nobody is watching the phone."
+                  description: "A fixed lifetime in days. Omitted or 0: the token expires after 365 days without use instead, so a backup in regular use never stops."
       responses:
         "201":
           description: Created. `token` is shown here and nowhere else, ever.
@@ -7619,6 +7662,7 @@ components:
         created_at: { type: integer, format: int64 }
         last_used: { type: integer, format: int64, description: "Unix seconds; 0 = never. Coalesced in memory and flushed by the session_sweep job — an upload is one PATCH per 8 MiB, and SQLite has one writer, so this is never written on the request path." }
         expires_at: { type: integer, format: int64, description: "Unix seconds; 0 = never." }
+        idle_expiry: { type: boolean, description: "True when expires_at moves forward (at most daily) while the token is used." }
 
     UploadSession:
       type: object
@@ -8496,6 +8540,21 @@ components:
           additionalProperties: { type: string, enum: [admin, viewer] }
         created_at: { type: integer, format: int64 }
         language: { $ref: "#/components/schemas/UserLanguage" }
+        last_login: { type: integer, format: int64, description: "Unix seconds of the last password sign-in; absent = never. Admin listing only is guaranteed current." }
+        last_seen: { type: integer, format: int64, description: "Unix seconds of the last request with a session or API token of theirs; absent = never." }
+
+    SessionRow:
+      type: object
+      properties:
+        id: { type: string, description: "Names the row for DELETE /sessions/{id}. Not the cookie value." }
+        user_id: { type: string, description: "Absent for a session opened with the static token." }
+        username: { type: string, description: "Empty for a session opened with the static token." }
+        created_at: { type: integer, format: int64 }
+        last_seen: { type: integer, format: int64 }
+        expires_at: { type: integer, format: int64 }
+        user_agent: { type: string }
+        ip: { type: string, description: "Client address at sign-in or at the last daily renewal." }
+        current: { type: boolean, description: "The session making this request." }
 
     UserLanguage:
       type: string

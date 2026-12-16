@@ -580,24 +580,21 @@ func (m *maintenance) runTempSweep(ctx context.Context, lib config.Library) erro
 	return nil
 }
 
-// runSessionSweep deletes expired sessions and device tokens, and flushes
-// the coalesced device-token last_used stamps.
+// runSessionSweep flushes the coalesced last-seen stamps, then deletes
+// expired sessions and device tokens.
 //
 // Device tokens ride along with sessions rather than getting a job of
 // their own for two reasons: they expire the same way (SQLite has no TTL
-// index, so expiry is swept, not enforced), and last_used has to be
-// written *somewhere* off the request path — an upload is one PATCH per
-// 8 MiB, and a write per request would sit in front of every chunk.
+// index, so expiry is swept, not enforced), and "last seen" has to be
+// written *somewhere* off the request path (see lastseen.go).
 func (m *maintenance) runSessionSweep(ctx context.Context) error {
-	if _, err := m.srv.store.SweepSessions(ctx); err != nil {
+	// Flush before sweeping, so a credential used moments before it expired
+	// still leaves its owner's last-seen time behind.
+	if err := m.srv.flushSeen(ctx); err != nil {
 		return err
 	}
-	// Flush before sweeping, so a token used moments before it expired is
-	// not reported as never used in whatever the sweep leaves behind.
-	if seen := m.srv.takeDeviceTokenUses(); len(seen) > 0 {
-		if err := m.srv.store.TouchDeviceTokens(ctx, seen); err != nil {
-			return err
-		}
+	if _, err := m.srv.store.SweepSessions(ctx); err != nil {
+		return err
 	}
 	_, err := m.srv.store.SweepDeviceTokens(ctx, time.Now().Unix())
 	return err

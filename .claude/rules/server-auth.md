@@ -1,6 +1,8 @@
 ---
 paths:
   - "internal/server/auth.go"
+  - "internal/server/lastseen.go"
+  - "internal/server/sessions.go"
   - "internal/server/users.go"
   - "internal/server/libraries.go"
   - "internal/server/settings.go"
@@ -32,6 +34,8 @@ Both ride `GET /api/version` (also settable via `GET`/`PATCH /api/settings`) so 
 Auth (see `TC-0196` (User access and authentication)): user accounts (`users` table, bcrypt, per-library roles admin/viewer, global-admin flag) with server-side sessions (`sessions` table, random-id `tidecomb_session` cookie; SQLite has no TTL index, so expiry is swept both on open and by the scheduler's `session_sweep`), plus the static bearer token as a machine credential acting as global admin; open only on loopback with no token *and* no users; first admin seeded from `$TIDECOMB_ADMIN_USER`/`$TIDECOMB_ADMIN_PASSWORD`.
 
 Non-admins only see libraries they hold a role on (`identity.canRead`/`canWrite`).
+
+**Sign-in lifetime and last seen** (`TC-0175`, `internal/server/lastseen.go`): a user's session and a default API token expire after a year **without use**. The expiry is rewritten (and the cookie re-sent) at most once a day, and `GET /api/session` always re-sends the cookie. A session with no account (static token, open mode) is **never renewed** and lasts 30 days, or a leaked token's session would stay admin for as long as it is used. "Seen" stamps are coalesced in memory, **never written per request**. A session's id is its credential: listings and revoke use `public_id`.
 
 User management UI/API (`/api/users`) is admin-only; admins can impersonate a user (session-flag based, "View as" in the UI) to see their view.
 
