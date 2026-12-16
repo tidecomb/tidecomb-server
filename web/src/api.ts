@@ -759,6 +759,8 @@ export interface User {
   roles: Record<string, string>;
   created_at: number;
   language: string; // "" = Auto
+  last_login?: number; // unix seconds; absent = never
+  last_seen?: number;
 }
 
 // Collection is a user-owned group of media files (audio playlist, photo
@@ -822,8 +824,8 @@ export interface CollectionShare {
   role: "admin" | "viewer";
 }
 
-// CollectionDownloadSummary is GET /api/collections/{id}/download/summary.
-export interface CollectionDownloadSummary {
+// DownloadSummary is POST /api/files/download/summary.
+export interface DownloadSummary {
   files: number;
   total_size: number;
   max_size: number;
@@ -2051,6 +2053,20 @@ export interface DeviceTokenRow extends DeviceToken {
   username: string;
 }
 
+// SessionRow is one signed-in browser or app, for the admin listing. id
+// names the row for revoking; it is not the session cookie.
+export interface SessionRow {
+  id: string;
+  user_id?: string;
+  username: string; // "" = signed in with the API token
+  created_at: number;
+  last_seen?: number;
+  expires_at: number;
+  user_agent?: string;
+  ip?: string;
+  current?: boolean; // the session making the request
+}
+
 export const api = {
   login: (creds: Credentials) => post<SessionInfo>("/api/login", creds),
   logout: () => post<{ ok: boolean }>("/api/logout", {}),
@@ -2328,6 +2344,9 @@ export const api = {
   deviceTokens: () => request<{ tokens: DeviceToken[] }>("/api/device-tokens"),
   // Every device on the server, with its owner. Admin-only, and the one
   // place "which devices can reach my libraries" is answerable.
+  sessions: () => request<{ sessions: SessionRow[] }>("/api/sessions/all"),
+  revokeSession: (id: string) =>
+    request<void>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   allDeviceTokens: () =>
     request<{ tokens: DeviceTokenRow[] }>("/api/device-tokens/all"),
   createDeviceToken: (body: { name: string; library: string; days?: number }) =>
@@ -2978,16 +2997,16 @@ export const api = {
   // attachment, so a plain navigation saves the file rather than trying to
   // render JSON in the tab.
   exportCollectionURL: (id: string) => `/api/collections/${id}/export`,
-  // collectionDownloadSummary says what the ZIP would hold; ask it before
-  // navigating to collectionDownloadURL, which cannot show an error.
-  // ids limits it to those members; they go in a form body, since a long
-  // selection does not fit in a URL.
-  collectionDownloadSummary: (id: string, ids?: string[]) =>
-    request<CollectionDownloadSummary>(
-      `/api/collections/${id}/download/summary`,
-      ids && { method: "POST", body: new URLSearchParams({ ids: ids.join(",") }) }
-    ),
-  collectionDownloadURL: (id: string) => `/api/collections/${id}/download`,
+  // downloadSummary says what the ZIP would hold; ask it before submitting
+  // the form downloadZipURL names, which cannot show an error. The selector
+  // goes in a form body (field "selector", JSON), since a long list of ids
+  // does not fit in a URL. There is no download of "everything": select first.
+  downloadSummary: (selector: Selector) =>
+    request<DownloadSummary>("/api/files/download/summary", {
+      method: "POST",
+      body: new URLSearchParams({ selector: JSON.stringify(selector) }),
+    }),
+  downloadZipURL: "/api/files/download",
   // collectionItems returns every member file in the /search envelope,
   // unpaginated, in membership order. Passing a seed switches it to the
   // same seeded random order /api/search uses — which deliberately

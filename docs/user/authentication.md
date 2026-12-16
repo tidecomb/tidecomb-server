@@ -60,13 +60,41 @@ username filled in, because the open session it was running in no longer works.
 2. Sign in with username + password (or "Sign in with an API token"
    for the legacy token flow).
 3. The server creates a session document and sets an `tidecomb_session`
-   cookie (`HttpOnly`, `SameSite=Strict`, 30 days). The cookie is what
+   cookie (`HttpOnly`, `SameSite=Strict`). The cookie is what
    lets `<video>`/`<img>` element requests authenticate. It contains a
    random id only — never the password or token.
 
+## How long a sign-in lasts
+
+A browser or app stays signed in until it goes a year without being used.
+Each day of use starts the year again. A sign-in made with the API token
+lasts 30 days, used or not.
+
+API tokens created without a number of days follow the same one-year rule.
+A token created with `days` expires on that date.
+
+**Settings › Users** shows when each account last signed in and was last
+seen, and lists the signed-in devices, where an administrator can sign any
+of them out. The times are saved to disk about once a day, so after a crash
+"last seen" can be up to a day behind.
+
+Each line in that list is one sign-in, not one device: signing in again
+without signing out first adds another. A sign-in from before the server
+recorded these details shows "unknown" and "never" until it is next used.
+
+For each sign-in the server stores, in its own database:
+
+- when it was made, when it was last used and when it expires;
+- the client's network address, as of the sign-in or the last daily renewal;
+- the client's `User-Agent`, which names the browser or app.
+
+This is shown to administrators only. Signing out or revoking deletes it, and
+expired sign-ins are removed by daily maintenance. Each account's last
+sign-in and last seen times stay until the account is deleted.
+
 Sign out from the account menu (top right); it deletes the session
 server-side. The menu also has self-service **change password**, which
-revokes the user's *other* sessions.
+revokes the user's *other* sessions and all their API tokens.
 
 ## Calling the API directly (CLI / scripts)
 
@@ -86,6 +114,8 @@ these):
 | Route | Action |
 |-------|--------|
 | `GET /api/users` | list accounts (never includes password hashes) |
+| `GET /api/sessions/all` | list signed-in devices |
+| `DELETE /api/sessions/{id}` | sign one out |
 | `POST /api/users` | create: `{username, password, admin, roles}` |
 | `PATCH /api/users/{id}` | update `password` / `admin` / `roles` (each optional); password reset revokes the user's sessions |
 | `DELETE /api/users/{id}` | delete account + its sessions |
@@ -176,5 +206,5 @@ banner. Bearer-token callers get a session created on the fly.
   and should not replace them.
 - The API token remains one shared secret; rotate it by changing
   `$TIDECOMB_TOKEN` and restarting. Sessions opened *with the token* survive
-  rotation until they expire or their rows are deleted from the
-  `sessions` table.
+  rotation until they expire (30 days) or are signed out on
+  **Settings › Users**.

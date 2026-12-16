@@ -146,9 +146,8 @@ type AnnounceOptions struct {
 
 // Server is the dashboard HTTP handler.
 type Server struct {
-	// collectionZipMax is the largest total a collection downloads as a ZIP
-	// (collectionzip.go). A field so a test can lower it.
-	collectionZipMax int64
+	// zipMax is the largest total one download holds as a ZIP (filezip.go). A field so a test can lower it.
+	zipMax int64
 
 	store        *db.Store
 	token        string
@@ -218,11 +217,13 @@ type Server struct {
 	// ingest serializes an upload commit's placement step against the scan
 	// walk and a conversion pass. See ingestgate.go.
 	ingest *ingestGate
-	// devTokenSeen coalesces device-token last_used stamps in memory;
-	// session_sweep flushes them. Writing one per request would put a
-	// contended SQLite write in front of every 8 MiB upload chunk.
-	devTokenMu   sync.Mutex
-	devTokenSeen map[string]int64
+	// tokenSeen, sessionSeen and userSeen coalesce "last seen" stamps in
+	// memory, and renewing holds the credentials whose expiry is being
+	// written right now. See lastseen.go.
+	tokenSeen   seenMap
+	sessionSeen seenMap
+	userSeen    seenMap
+	renewing    sync.Map
 	// convertWorkers is how many files a conversion pass encodes at once;
 	// 0 means DefaultConvertWorkers.
 	convertWorkers int
@@ -474,6 +475,9 @@ func (s *Server) Close() error {
 	// this is what makes an ordinary restart — `docker stop`, which reaches tidecomb
 	// as PID 1 — lose nothing at all.
 	s.flushRollup(context.Background(), time.Now())
+	if err := s.flushSeen(context.Background()); err != nil {
+		slog.Warn("saving last-seen times", "err", err)
+	}
 	// Withdraw the mDNS advertisement, if any, so its goodbye packet goes
 	// out before the process exits — without it clients keep offering a dead
 	// server from cache for minutes. Independent of s.ctx, so this runs
@@ -517,7 +521,7 @@ func newServer(o Options) (*Server, http.Handler) {
 		store: o.Store, token: o.Token, dbPath: o.DBPath,
 		thumbDir: o.ThumbDir, dataDir: o.DataDir,
 		static:           o.Static,
-		collectionZipMax: defaultCollectionZipMax,
+		zipMax:           defaultZipMax,
 		loginLimiter:     newLoginLimiter(),
 		checkMissingUser: db.CheckPasswordForMissingUser,
 		passwordFloor:    o.PasswordPolicy,
@@ -607,6 +611,9 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.Handle("GET /api/session", s.auth(s.handleSession))
+	// Every sign-in on the server, and revoking one. Admin only.
+	mux.Handle("GET /api/sessions/all", s.adminOnly(s.handleSessionsAll))
+	mux.Handle("DELETE /api/sessions/{id}", s.adminOnly(s.handleSessionRevoke))
 	// Reachable by a device token: an uploader has to resolve the library
 	// id it was scoped to, and this already filters to what the caller can
 	// read — which for a device token is exactly that one library.
@@ -636,6 +643,11 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("POST /api/tools/similar", s.adminOnly(s.handleSimilarStart))
 	mux.Handle("POST /api/files/batch", s.auth(s.handleBatchUpdate))
 	mux.Handle("POST /api/files/batch/summary", s.auth(s.handleBatchSummary))
+	// Selected files as one streamed ZIP — see filezip.go. POST only: a
+	// selection has too many ids for a URL, and there is deliberately no
+	// "download everything" (select all, then download the selection).
+	mux.Handle("POST /api/files/download/summary", s.auth(s.handleDownloadSummary))
+	mux.Handle("POST /api/files/download", s.auth(s.handleDownload))
 	mux.Handle("POST /api/files/organize", s.auth(s.handleOrganize))
 	mux.Handle("POST /api/files/organize/summary", s.auth(s.handleOrganizeSummary))
 	mux.Handle("POST /api/files/move", s.auth(s.handleMove))
@@ -834,12 +846,6 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("POST /api/collections/{id}/freeze", s.auth(s.handleCollectionFreeze))
 	mux.Handle("GET /api/collections/{id}/items", s.auth(s.handleCollectionItems))
 	mux.Handle("GET /api/collections/{id}/export", s.auth(s.handleCollectionExport))
-	// The collection's files as one streamed ZIP — see collectionzip.go.
-	mux.Handle("GET /api/collections/{id}/download/summary", s.auth(s.handleCollectionDownloadSummary))
-	mux.Handle("GET /api/collections/{id}/download", s.auth(s.handleCollectionDownload))
-	// POST is the same pair for a selection: too many ids for a URL.
-	mux.Handle("POST /api/collections/{id}/download/summary", s.auth(s.handleCollectionDownloadSummary))
-	mux.Handle("POST /api/collections/{id}/download", s.auth(s.handleCollectionDownload))
 	mux.Handle("POST /api/collections/{id}/items", s.auth(s.handleCollectionItemsAdd))
 	mux.Handle("DELETE /api/collections/{id}/items/{file_id}", s.auth(s.handleCollectionItemRemove))
 	mux.Handle("PATCH /api/collections/{id}/items", s.auth(s.handleCollectionItemsReorder))

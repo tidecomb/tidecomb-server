@@ -2374,7 +2374,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .settings-content .admin { padding: 0; }
 
 /* Admin page */
-.admin { padding: 18px 22px; max-width: 860px; }
+.admin { padding: 18px 22px; max-width: 1100px; }
 .admin h2 { margin: 0 0 4px; }
 /* A second section on the same page (Users, then Devices). */
 .admin h2.section-gap { margin-top: 32px; }

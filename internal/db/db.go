@@ -125,6 +125,12 @@ func (s *Store) ensureSchema(ctx context.Context) error {
 	if err := s.reconcileEncodingProfiles(ctx); err != nil {
 		return err
 	}
+	if err := s.reconcileSessions(ctx); err != nil {
+		return err
+	}
+	if err := s.reconcileDeviceTokens(ctx); err != nil {
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx, controlPlaneSchemaSQL); err != nil {
 		return err
 	}
@@ -409,6 +415,48 @@ func (s *Store) reconcileUsers(ctx context.Context) error {
 		return nil // created with the full shape by controlPlaneSchemaSQL
 	}
 	return s.addMissingColumns(ctx, "users", have, lateUserColumns)
+}
+
+// reconcileSessions adds the sessions columns and gives every row that lacks
+// one a public id. The backfill runs on every open, so a session written by an
+// older build after a downgrade is still listable and revocable.
+func (s *Store) reconcileSessions(ctx context.Context) error {
+	have, exists, err := s.tableColumns(ctx, "sessions")
+	if err != nil || !exists {
+		return err
+	}
+	if err := s.addMissingColumns(ctx, "sessions", have, lateSessionColumns); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx,
+		"UPDATE sessions SET public_id = lower(hex(randomblob(12))) WHERE public_id = ''")
+	return err
+}
+
+// reconcileDeviceTokens adds idle_expiry. Tokens made with the default
+// lifetime (365 days, give or take the two clock reads at creation) become
+// idle-expiry ones; a chosen number of days stays a fixed date. The backfill
+// must run only with the ALTER, so both share a transaction.
+func (s *Store) reconcileDeviceTokens(ctx context.Context) error {
+	have, exists, err := s.tableColumns(ctx, "device_tokens")
+	if err != nil || !exists || have["idle_expiry"] {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		"ALTER TABLE device_tokens ADD COLUMN idle_expiry INTEGER NOT NULL DEFAULT 0",
+		`UPDATE device_tokens SET idle_expiry = 1
+		  WHERE expires_at > 0 AND abs(expires_at - created_at - 365*86400) <= 5`,
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("adding device_tokens column idle_expiry: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // reconcileArtworkLookups adds artwork_lookups columns that reached the
@@ -719,6 +767,17 @@ var lateCollectionColumns = []struct{ name, def string }{
 // meant before the column existed.
 var lateUserColumns = []struct{ name, def string }{
 	{"language", "TEXT NOT NULL DEFAULT ''"},
+	{"last_login", "INTEGER NOT NULL DEFAULT 0"},
+	{"last_seen", "INTEGER NOT NULL DEFAULT 0"},
+}
+
+// lateSessionColumns are sessions columns that reached the schema after the
+// table did.
+var lateSessionColumns = []struct{ name, def string }{
+	{"public_id", "TEXT NOT NULL DEFAULT ''"},
+	{"last_seen", "INTEGER NOT NULL DEFAULT 0"},
+	{"user_agent", "TEXT NOT NULL DEFAULT ''"},
+	{"ip", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // lateUploadColumns are upload_sessions columns that reached the schema

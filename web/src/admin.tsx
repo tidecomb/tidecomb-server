@@ -2,7 +2,7 @@
 // account menu. Libraries themselves (paths, types, scanning) are managed
 // on the Settings > Libraries section, not here.
 import { useEffect, useRef, useState } from "react";
-import { api, DeviceTokenRow, Library, SessionInfo, User } from "./api";
+import { api, DeviceTokenRow, Library, SessionInfo, SessionRow, User } from "./api";
 import { GlobeIcon } from "./components";
 import { languageOptionLabel, useInterfaceLanguages } from "./languages";
 import { PasswordField } from "./passwordfield";
@@ -219,6 +219,46 @@ function UserForm({
   );
 }
 
+// when formats unix seconds. "never" is a real answer: an account that has
+// not signed in, or a token minted and not yet used.
+const when = (unix?: number) =>
+  unix ? new Date(unix * 1000).toLocaleString() : "never";
+
+// clientLabel names a signed-in client from its User-Agent. The apps send
+// their HTTP library's, not a browser's.
+function clientLabel(ua?: string): string {
+  if (!ua) return "unknown";
+  if (!ua.startsWith("Mozilla/")) {
+    if (/okhttp|ExoPlayer|Dalvik/i.test(ua)) return "Android app";
+    if (/CFNetwork|AppleCoreMedia/.test(ua)) return "Apple app";
+    if (/^Roku/.test(ua)) return "Roku app";
+    return ua.split(" ")[0];
+  }
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /Firefox\/|FxiOS/.test(ua)
+      ? "Firefox"
+      : /Chrome\/|CriOS/.test(ua)
+        ? "Chrome"
+        : /Safari\//.test(ua)
+          ? "Safari"
+          : "Browser";
+  const os = /iPhone/.test(ua)
+    ? "iPhone"
+    : /iPad/.test(ua)
+      ? "iPad"
+      : /Android/.test(ua)
+        ? "Android"
+        : /Mac OS X/.test(ua)
+          ? "macOS"
+          : /Windows/.test(ua)
+            ? "Windows"
+            : /Linux/.test(ua)
+              ? "Linux"
+              : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+
 function roleSummary(u: User, libs: Library[]): string {
   if (u.admin) return "all libraries";
   const parts = libs
@@ -280,6 +320,8 @@ export function AdminPage({
             <th>Username</th>
             <th>Access</th>
             <th>Created</th>
+            <th>Last sign-in</th>
+            <th>Last seen</th>
             <th />
           </tr>
         </thead>
@@ -297,6 +339,8 @@ export function AdminPage({
               <td className="path-dim">
                 {new Date(u.created_at * 1000).toISOString().slice(0, 10)}
               </td>
+              <td className="path-dim">{when(u.last_login)}</td>
+              <td className="path-dim">{when(u.last_seen)}</td>
               <td className="row-actions">
                 {u.username !== session.username && (
                   <button
@@ -331,7 +375,7 @@ export function AdminPage({
           ))}
           {users.length === 0 && (
             <tr>
-              <td colSpan={4} className="path-dim">
+              <td colSpan={6} className="path-dim">
                 No user accounts yet.
               </td>
             </tr>
@@ -354,8 +398,82 @@ export function AdminPage({
           Add user
         </button>
       )}
+      <SessionsPanel />
       <DevicesPanel />
     </div>
+  );
+}
+
+// SessionsPanel lists every signed-in browser and app, and signs one out.
+function SessionsPanel() {
+  const [rows, setRows] = useState<SessionRow[]>([]);
+  const [error, setError] = useState("");
+
+  const reload = () =>
+    api
+      .sessions()
+      .then((r) => {
+        setRows(r.sessions ?? []);
+        setError("");
+      })
+      .catch((e) => setError(String(e.message ?? e)));
+
+  useEffect(() => {
+    reload();
+  }, []);
+
+  const signOut = async (s: SessionRow) => {
+    const who = s.username || "the API token";
+    if (!confirm(`Sign out ${clientLabel(s.user_agent)} (${who})?`)) return;
+    try {
+      await api.revokeSession(s.id);
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+      return;
+    }
+    await reload();
+  };
+
+  if (rows.length === 0 && !error) return null;
+  return (
+    <>
+      <h2 className="section-gap">Signed-in devices</h2>
+      <p className="hint">
+        Browsers and apps signed in to this server. A sign-in ends after a year
+        without use (30 days, used or not, when made with the API token). Signing
+        one out takes effect on its next request.
+      </p>
+      {error && <div className="error">{error}</div>}
+      <table className="files users">
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Device</th>
+            <th>Address</th>
+            <th>Signed in</th>
+            <th>Last seen</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => (
+            <tr key={s.id}>
+              <td>{s.username || <span className="path-dim">API token</span>}</td>
+              <td title={s.user_agent}>
+                {clientLabel(s.user_agent)}
+                {s.current && <span className="badge you">this one</span>}
+              </td>
+              <td className="path-dim">{s.ip}</td>
+              <td className="path-dim">{when(s.created_at)}</td>
+              <td className="path-dim">{when(s.last_seen)}</td>
+              <td className="row-actions">
+                {!s.current && <button onClick={() => signOut(s)}>Sign out</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
@@ -412,11 +530,6 @@ function DevicesPanel() {
       setError(String((e as Error).message ?? e));
     }
   };
-
-  // "never" is a real answer for last_used — a token minted and not yet
-  // used reads as such rather than as a missing value.
-  const when = (unix?: number) =>
-    unix ? new Date(unix * 1000).toLocaleString() : "never";
 
   if (rows.length === 0 && !error) return null;
   return (

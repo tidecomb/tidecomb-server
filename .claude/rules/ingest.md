@@ -61,7 +61,7 @@ A library with no template uses the inbox too, so the old `no_structure` refusal
 
 The first exposed a **latent `PutFile` bug**, now fixed with a regression test: its upsert kept the row's `id` column but took `doc.id` from the caller, leaving the two disagreeing when every collection membership is keyed on the column.
 
-**Device tokens shipped 2026-08-22** (`internal/db/devicetokens.go`, `internal/server/devicetokens.go`, `auth.go`), because a phone had only the 30-day non-renewing cookie or the global-admin static token — neither right for a background `URLSession` the OS replays hours after suspending the app.
+**Device tokens shipped 2026-08-22** (`internal/db/devicetokens.go`, `internal/server/devicetokens.go`, `auth.go`), because a phone had only a person's session cookie (then 30 days, not renewed) or the global-admin static token — neither right for a background `URLSession` the OS replays hours after suspending the app.
 
 `Authorization: Bearer tcd_<id>_<secret>`, **dispatched on the `tcd_` prefix before** the static token's constant-time compare, so that path is byte-for-byte unchanged.
 

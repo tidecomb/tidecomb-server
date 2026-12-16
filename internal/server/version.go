@@ -65,7 +65,7 @@ var capabilities = []string{
 	// Per-device credentials: POST /api/device-tokens mints one, scoped to
 	// a single library and to uploading only. A client feature-detects this
 	// before offering background backup, because without it the only
-	// credentials available are a 30-day non-renewing cookie and a
+	// credentials available are a person's session cookie and a
 	// global-admin static token — neither of which a background uploader
 	// can safely hold.
 	"auth.device_tokens",

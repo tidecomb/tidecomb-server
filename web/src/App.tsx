@@ -48,6 +48,7 @@ import {
 import { BulkEditModal } from "./bulkedit";
 import { OrganizeModal } from "./organize";
 import { SetDateModal } from "./setdate";
+import { DownloadModal } from "./downloadfiles";
 import { RefreshModal } from "./refreshfiles";
 import { ValidateModal } from "./validatefiles";
 import { MovConvertModal } from "./movconvert";
@@ -468,6 +469,7 @@ export default function App() {
   const [organizeSel, setOrganizeSel] = useState<Selector | null>(null);
   const [setDateSel, setSetDateSel] = useState<Selector | null>(null);
   const [refreshSel, setRefreshSel] = useState<Selector | null>(null);
+  const [downloadSel, setDownloadSel] = useState<Selector | null>(null);
   const [validateSel, setValidateSel] = useState<Selector | null>(null);
   const [movConvertSel, setMovConvertSel] = useState<Selector | null>(null);
   const [deleteSel, setDeleteSel] = useState<Selector | null>(null);
@@ -565,6 +567,8 @@ export default function App() {
     setOrganizeSel(selection.mode === "all" ? { query: params } : { ids: [...selection.ids] });
   const openSetDate = () =>
     setSetDateSel(selection.mode === "all" ? { query: params } : { ids: [...selection.ids] });
+  const openDownload = () =>
+    setDownloadSel(selection.mode === "all" ? { query: params } : { ids: [...selection.ids] });
   const openRefresh = () =>
     setRefreshSel(selection.mode === "all" ? { query: params } : { ids: [...selection.ids] });
   const openValidate = () =>
@@ -1391,6 +1395,7 @@ export default function App() {
                         onSetDate={
                           currentLib && currentLib.writable ? openSetDate : undefined
                         }
+                        onDownload={openDownload}
                         onRefresh={
                           // Unlike the byte-touching actions below, this
                           // never needs a currentLib: it only reads the
@@ -1677,6 +1682,7 @@ export default function App() {
           }}
         />
       )}
+      {downloadSel && <DownloadModal selector={downloadSel} onClose={() => setDownloadSel(null)} />}
       {refreshSel && (
         <RefreshModal
           selector={refreshSel}
