@@ -78,9 +78,23 @@ seen, and lists the signed-in devices, where an administrator can sign any
 of them out. The times are saved to disk about once a day, so after a crash
 "last seen" can be up to a day behind.
 
+Each line in that list is one sign-in, not one device: signing in again
+without signing out first adds another. A sign-in from before the server
+recorded these details shows "unknown" and "never" until it is next used.
+
+For each sign-in the server stores, in its own database:
+
+- when it was made, when it was last used and when it expires;
+- the client's network address, as of the sign-in or the last daily renewal;
+- the client's `User-Agent`, which names the browser or app.
+
+This is shown to administrators only. Signing out or revoking deletes it, and
+expired sign-ins are removed by daily maintenance. Each account's last
+sign-in and last seen times stay until the account is deleted.
+
 Sign out from the account menu (top right); it deletes the session
 server-side. The menu also has self-service **change password**, which
-revokes the user's *other* sessions.
+revokes the user's *other* sessions and all their API tokens.
 
 ## Calling the API directly (CLI / scripts)
 
