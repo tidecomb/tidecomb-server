@@ -215,7 +215,7 @@ def check_image(dmg, team):
     must("xcrun", "stapler", "validate", str(dmg))
     gatekeeper(["spctl", "-a", "-t", "open", "--context", "context:primary-signature", "-vv", str(dmg)], dmg.name)
     with tempfile.TemporaryDirectory() as mount:
-        must("hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint", mount, str(dmg))
+        read("diskutil", "image", "attach", "--nobrowse", "--readOnly", "--mountPoint", mount, str(dmg))
         try:
             app = pathlib.Path(mount) / APP.name
             signing.require_signed(app, team)
@@ -224,7 +224,7 @@ def check_image(dmg, team):
             must(str(HERE / "verify-bundle.sh"), str(app))
             must(sys.executable, "-I", str(HERE / "check_bundle.py"), str(app), str(EXTRACTED), str(CACHE))
         finally:
-            subprocess.run(["hdiutil", "detach", "-quiet", mount], check=False)
+            subprocess.run(["diskutil", "eject", mount], stdout=subprocess.DEVNULL, check=False)
 
 
 # --- build --------------------------------------------------------------------
