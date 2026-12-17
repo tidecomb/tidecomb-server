@@ -244,30 +244,17 @@ func TestRenderHeifProducesJPEG(t *testing.T) {
 	}
 }
 
-// A phone's HEIC says which way up it goes; the render has to be turned that
-// way itself, with no tag left over, because not every client reads one (a
-// Roku Poster draws the pixels as they are).
+// testdata/rotated.heic is stored the way a phone stores a portrait: 160x120
+// pixels, red on the left and blue on the right, with a quarter turn clockwise
+// recorded both in the container and as EXIF Orientation 6. Upright it is
+// 120x160, red above blue. It is a checked-in file so that the sips path and
+// the libheif path (the container image) are held to the same input.
 func TestHEICRenderIsUpright(t *testing.T) {
-	if _, err := exec.LookPath("sips"); err != nil {
-		t.Skip("builds its fixture with sips")
+	if !haveSips() && !haveHeifThumbnailer() && !haveHeifConvert() {
+		t.Skip("no HEIC decoder available")
 	}
-	if _, err := exec.LookPath("exiftool"); err != nil {
-		t.Skip("exiftool not available")
-	}
-	dir := t.TempDir()
-	jpg, heic, dst := filepath.Join(dir, "src.jpg"), filepath.Join(dir, "a.heic"), filepath.Join(dir, "out.jpg")
-	run := func(name string, args ...string) string {
-		out, err := exec.Command(name, args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v: %s", name, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x480", "-frames:v", "1", jpg)
-	run("exiftool", "-q", "-overwrite_original", "-n", "-Orientation=6", jpg)
-	run("sips", "-s", "format", "heic", jpg, "--out", heic)
-
-	if err := generateImage(heic, dst, 0, 320, nil); err != nil {
+	dst := filepath.Join(t.TempDir(), "out.jpg")
+	if err := generateImage(filepath.Join("testdata", "rotated.heic"), dst, 0, 160, nil); err != nil {
 		t.Fatalf("generateImage: %v", err)
 	}
 	f, err := os.Open(dst)
@@ -275,15 +262,29 @@ func TestHEICRenderIsUpright(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	cfg, _, err := image.DecodeConfig(f)
+	img, _, err := image.Decode(f)
 	if err != nil {
 		t.Fatalf("decoding the render: %v", err)
 	}
-	if cfg.Width != 240 || cfg.Height != 320 {
-		t.Errorf("render is %dx%d, want 240x320", cfg.Width, cfg.Height)
+	size := img.Bounds().Size()
+	if size.X != 120 || size.Y != 160 {
+		t.Fatalf("render is %dx%d, want 120x160", size.X, size.Y)
 	}
-	if o := run("exiftool", "-s3", "-n", "-Orientation", dst); o != "" && o != "1" {
-		t.Errorf("render still carries orientation %s", o)
+	if r, _, b, _ := img.At(60, 40).RGBA(); r < b {
+		t.Error("top of the render is not red: turned the wrong way")
+	}
+	if r, _, b, _ := img.At(60, 120).RGBA(); b < r {
+		t.Error("bottom of the render is not blue: turned the wrong way")
+	}
+	// A viewer that reads the tag would turn these upright pixels again.
+	if haveExiftool() {
+		out, err := exec.Command("exiftool", "-s3", "-n", "-Orientation", dst).CombinedOutput()
+		if err != nil {
+			t.Fatalf("exiftool: %v: %s", err, out)
+		}
+		if o := strings.TrimSpace(string(out)); o != "" && o != "1" {
+			t.Errorf("render still carries orientation %s", o)
+		}
 	}
 }
 
