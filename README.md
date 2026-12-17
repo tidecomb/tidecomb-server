@@ -9,7 +9,7 @@ The SQLite index is derived and disposable. Delete it, run `tidecomb scan`, and 
 rebuilds from the files. Nothing about your library is locked inside this tool,
 which is the entire point.
 
-[Screenshots of the web dashboard](https://tidecomb.com/screenshots)
+[Screenshots](https://tidecomb.com/screenshots) · [Downloads](https://tidecomb.com/download) · [iPhone and iPad app](https://apps.apple.com/app/id6838970804)
 
 ---
 
@@ -223,10 +223,11 @@ Native clients live in separate repos — Android (Kotlin/Compose) and Apple
 (SwiftUI, one universal app for iPhone, iPad and Mac). Both are solid in day-to-day
 use: log in, browse, search, direct-play video, background audio, and
 automatic discovery of servers on your network. The Apple app also has
-Picture-in-Picture and a play queue, and plays in your vehicle through CarPlay
-in its next release. Android Auto is not supported yet. Both apps can sync
-collections for offline use. Neither is distributed through an app store yet;
-a Google Play release of the Android app is coming soon.
+Picture-in-Picture and a play queue. CarPlay support, to play in your vehicle, is
+coming soon. Android Auto is not supported yet. Both apps can sync
+collections for offline use. The app for iPhone and iPad is
+[on the App Store](https://apps.apple.com/app/id6838970804); the Mac app and a Google Play
+release of the Android app are coming soon.
 
 ## Status
 
