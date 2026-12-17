@@ -9,6 +9,8 @@ The SQLite index is derived and disposable. Delete it, run `tidecomb scan`, and 
 rebuilds from the files. Nothing about your library is locked inside this tool,
 which is the entire point.
 
+[Screenshots of the web dashboard](https://tidecomb.com/screenshots)
+
 ---
 
 ## Why this, and not Plex or Jellyfin
