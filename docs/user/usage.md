@@ -1,8 +1,6 @@
 # Setup and usage
 
-The command is `tidecomb`. `mm` works as a short alias for it on Linux and macOS (the
-container image has it, and `task build` creates it next to the binary); the Windows
-package ships `tidecomb.exe` only.
+The command is `tidecomb`.
 
 ## Libraries
 
