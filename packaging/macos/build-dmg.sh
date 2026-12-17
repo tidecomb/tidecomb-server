@@ -75,7 +75,7 @@ warn()     { printf '\033[1;33m warn:\033[0m %s\n' "$*" >&2; }
 
 # --- Phase 1: cross-compile tidecomb + stage the .app tree (any OS) ----------------
 if [ ! -d "$ROOT/web/dist" ] || [ -z "$(ls -A "$ROOT/web/dist" 2>/dev/null)" ]; then
-    warn "web/dist is empty — run 'make web' first so the dashboard is embedded."
+    warn "web/dist is empty — run 'task build:web' first so the dashboard is embedded."
 fi
 
 log "Building tidecomb for darwin/$ARCH (version $VERSION)"

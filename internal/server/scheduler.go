@@ -66,7 +66,7 @@ const (
 	// not per-library: they belong to state the server owns outright.
 	sessionSweepFreq = schedule.Daily
 	thumbEvictFreq   = schedule.Weekly
-	// Daily, matching the 24h session TTL: a sweep much rarer than the TTL
+	// Daily, matching the 24h upload session TTL: a sweep much rarer than the TTL
 	// leaves abandoned bytes sitting inside a user's library, which is
 	// exactly the unmanaged growth the trash plan warns about.
 	uploadSweepFreq = schedule.Daily

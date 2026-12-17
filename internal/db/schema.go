@@ -425,7 +425,7 @@ CREATE TABLE IF NOT EXISTS library_events (
   library TEXT NOT NULL,
   ts      INTEGER NOT NULL,          -- unix seconds
   level   TEXT NOT NULL,             -- 'warn' | 'error'
-  event   TEXT NOT NULL,             -- 'extract_failed' | 'scan_done' | 'scan_error'
+  event   TEXT NOT NULL,             -- an Event* name from events.go
   file_id TEXT NOT NULL DEFAULT '',  -- '' for library-level events
   path    TEXT NOT NULL DEFAULT '',  -- library-relative
   detail  TEXT NOT NULL DEFAULT ''

@@ -1,6 +1,5 @@
 # built binary
 /tidecomb
-/mm
 *.swp
 
 # macOS packaging output (staged .app / .dmg)

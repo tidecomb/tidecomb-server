@@ -99,15 +99,15 @@ func TestAssignments(t *testing.T) {
 
 // TestParseErrors covers the attribution rule that matters in practice:
 // exiftool prints "Error: <message> - <path>", and real library paths
-// contain " - " (e.g. a "07 - California" album directory), so the path
+// contain " - " (e.g. a "03 - Example Trip" album directory), so the path
 // cannot be recovered by splitting on that separator.
 func TestParseErrors(t *testing.T) {
 	paths := []string{
-		"/m/07 - California/a - b.jpg",
+		"/m/03 - Example Trip/a - b.jpg",
 		"/m/ok.jpg",
 		"/m/b.jpg",
 	}
-	out := "Error: Not a valid JPG (looks more like a TXT) - /m/07 - California/a - b.jpg\n" +
+	out := "Error: Not a valid JPG (looks more like a TXT) - /m/03 - Example Trip/a - b.jpg\n" +
 		"Warning: [minor] something advisory - /m/ok.jpg\n" +
 		"Error: File not found - /m/b.jpg"
 
@@ -118,7 +118,7 @@ func TestParseErrors(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %d attributed errors, want 2: %v", len(got), got)
 	}
-	if msg := got["/m/07 - California/a - b.jpg"]; msg != "Not a valid JPG (looks more like a TXT)" {
+	if msg := got["/m/03 - Example Trip/a - b.jpg"]; msg != "Not a valid JPG (looks more like a TXT)" {
 		t.Errorf("path containing \" - \": got %q", msg)
 	}
 	if msg := got["/m/b.jpg"]; msg != "File not found" {

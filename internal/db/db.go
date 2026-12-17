@@ -22,8 +22,8 @@ import (
 // schemaVersion stamps the scan-derived schema (PRAGMA user_version).
 // The files/FTS index is a derived index (files are the source of truth),
 // so there is no migration framework for it: when this constant is bumped
-// the store drops and recreates the derived tables and a rescan
-// repopulates. The control-plane tables (libraries/users/sessions) hold
+// the store rebuilds the derived tables in the current shape, carrying each
+// row's id and document across (see reshapeDerived). The control-plane tables (libraries/users/sessions) hold
 // authoritative, non-derived state and are preserved across bumps — they
 // are ensured with CREATE TABLE IF NOT EXISTS, never dropped here.
 //

@@ -461,7 +461,7 @@ func run(args []string) string {
 // whatever could not be attributed to one of the given paths.
 //
 // Each failure prints as "Error: <message> - <path>". The message is
-// free-form and real paths routinely contain " - " (e.g. a "07 - California"
+// free-form and real paths routinely contain " - " (e.g. a "03 - Example Trip"
 // album directory), so splitting on that separator is ambiguous. Instead
 // each line is matched against the paths actually passed to this
 // invocation, longest first so a path that is a suffix of another cannot

@@ -160,7 +160,7 @@ Field mapping:
 |----------|--------|
 | `date` | EXIF `DateTimeOriginal`, normalized to `YYYY-MM-DD HH:MM:SS` |
 | `rating` | **XMP `Rating` (0–5)** — the cross-tool star standard written by Lightroom, digiKam, Windows Explorer, XnView. Set it from the dashboard (click the stars under a photo, or press `0`–`5`), or externally with e.g. `exiftool -Rating=4 photo.heic`. A photo without an XMP `Rating` is unrated |
-| `album` | the file's **parent directory name** (there is no in-file album standard) — e.g. `2026/07 - California/IMG_x.heic` → album `07 - California` |
+| `album` | the file's **parent directory name** (there is no in-file album standard) — e.g. `2026/03 - Example Trip/IMG_x.heic` → album `03 - Example Trip` |
 | `title`, `comment` | XMP/IPTC Title and ImageDescription/Description |
 | `width`, `height` | image dimensions |
 | `camera`, `gps_lat`, `gps_lon` | EXIF camera model and GPS coordinates (photo-specific table) |
