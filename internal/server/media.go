@@ -712,8 +712,15 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, kind string,
 	// size still closes the gap for anything that could otherwise collide,
 	// so a converted photo can never hit the cache entry rendered from the
 	// file it replaced.
+	// HEIC photos carry a render revision: renders made before they were
+	// turned upright must not be served again. thumb_evict collects the old
+	// ones.
+	rev := ""
+	if mediaKind == config.MediaTypePhoto && isHeif(abs) {
+		rev = "-r1"
+	}
 	cache := filepath.Join(s.thumbDir,
-		fmt.Sprintf("%s%d-%s-%d-%d-%g.jpg", kind, maxEdge, rec.ID, info.ModTime().UnixNano(), info.Size(), t))
+		fmt.Sprintf("%s%d-%s-%d-%d-%g%s.jpg", kind, maxEdge, rec.ID, info.ModTime().UnixNano(), info.Size(), t, rev))
 	cacheHit := true
 	var generateMs int64
 	if _, err := os.Stat(cache); err != nil {
@@ -942,11 +949,9 @@ func renderEmbeddedCover(mediaPath, dst string, streamIndex, maxEdge int) error 
 }
 
 // sipsJPEGQuality is sips's own 1-100 scale (not comparable to ffmpeg's
-// -q:v), chosen by measurement to land near ffmpegFrame's -q:v 4 output
-// size on the same file (2026-09-21: 935KB against 894KB at 3840px on a
-// real 12MP iPhone photo) rather than sips's own default, which is
-// visibly larger for no visible quality gain at this size.
-const sipsJPEGQuality = 45
+// -q:v). It is high because the output is an intermediate: ffmpegFrame
+// re-encodes it, and sets the size of what is served.
+const sipsJPEGQuality = 90
 
 // renderHeif decodes a HEIC/HEIF primary image to a sized JPEG.
 //
@@ -966,12 +971,20 @@ const sipsJPEGQuality = 45
 // is near 1.5 MB, and that is paid on every view of every HEIC.
 func renderHeif(mediaPath, dst string, maxEdge int) error {
 	if haveSips() {
+		// sips keeps the source's orientation tag over unturned pixels, so
+		// it writes an intermediate and ffmpeg turns it.
+		sized, err := os.CreateTemp(filepath.Dir(dst), ".heic-*.jpg")
+		if err != nil {
+			return err
+		}
+		sized.Close()
+		defer os.Remove(sized.Name())
 		execStart := time.Now()
 		out, err := exec.Command("sips",
 			"-s", "format", "jpeg",
 			"-s", "formatOptions", strconv.Itoa(sipsJPEGQuality),
 			"-Z", strconv.Itoa(maxEdge),
-			mediaPath, "--out", dst).CombinedOutput()
+			mediaPath, "--out", sized.Name()).CombinedOutput()
 		execMs := time.Since(execStart).Milliseconds()
 		slog.Info("nav-trace renderHeif", "tool", "sips", "max_edge", maxEdge, "exec_ms", execMs)
 		if err != nil {
@@ -980,10 +993,10 @@ func renderHeif(mediaPath, dst string, maxEdge int) error {
 		// sips exits 0 while printing "Error N" to stderr for some
 		// unreadable inputs (the same gotcha photoconvert's sipsBackend
 		// works around) — a missing or empty output is the real signal.
-		if st, serr := os.Stat(dst); serr != nil || st.Size() == 0 {
+		if st, serr := os.Stat(sized.Name()); serr != nil || st.Size() == 0 {
 			return fmt.Errorf("sips wrote no output: %s", out)
 		}
-		return nil
+		return ffmpegFrame(sized.Name(), dst, 0, maxEdge)
 	}
 	if haveHeifThumbnailer() {
 		sized, err := os.CreateTemp(filepath.Dir(dst), ".heic-*.png")

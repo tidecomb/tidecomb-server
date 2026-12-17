@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
@@ -243,6 +244,49 @@ func TestRenderHeifProducesJPEG(t *testing.T) {
 	}
 }
 
+// A phone's HEIC says which way up it goes; the render has to be turned that
+// way itself, with no tag left over, because not every client reads one (a
+// Roku Poster draws the pixels as they are).
+func TestHEICRenderIsUpright(t *testing.T) {
+	if _, err := exec.LookPath("sips"); err != nil {
+		t.Skip("builds its fixture with sips")
+	}
+	if _, err := exec.LookPath("exiftool"); err != nil {
+		t.Skip("exiftool not available")
+	}
+	dir := t.TempDir()
+	jpg, heic, dst := filepath.Join(dir, "src.jpg"), filepath.Join(dir, "a.heic"), filepath.Join(dir, "out.jpg")
+	run := func(name string, args ...string) string {
+		out, err := exec.Command(name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", name, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x480", "-frames:v", "1", jpg)
+	run("exiftool", "-q", "-overwrite_original", "-n", "-Orientation=6", jpg)
+	run("sips", "-s", "format", "heic", jpg, "--out", heic)
+
+	if err := generateImage(heic, dst, 0, 320, nil); err != nil {
+		t.Fatalf("generateImage: %v", err)
+	}
+	f, err := os.Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		t.Fatalf("decoding the render: %v", err)
+	}
+	if cfg.Width != 240 || cfg.Height != 320 {
+		t.Errorf("render is %dx%d, want 240x320", cfg.Width, cfg.Height)
+	}
+	if o := run("exiftool", "-s3", "-n", "-Orientation", dst); o != "" && o != "1" {
+		t.Errorf("render still carries orientation %s", o)
+	}
+}
+
 // synthHEIC is a small HEIC, made by whichever encoder this machine has.
 func synthHEIC(t *testing.T) string {
 	t.Helper()
@@ -272,6 +316,7 @@ func TestRenderCacheNamesArePrunable(t *testing.T) {
 		"view3840-0123456789abcdef01234567-1764642553-4096-0.jpg",
 		"full6000-0123456789abcdef01234567-1764642553-4096-0.jpg",
 		"thumb640-0123456789abcdef01234567-1764642553-4096-5.jpg",
+		"thumb320-0123456789abcdef01234567-1764642553-4096-0-r1.jpg",
 	} {
 		if _, _, _, ok := thumbcache.ParseName(name); !ok {
 			t.Errorf("ParseName(%q) = false; thumb_evict would never collect it", name)
