@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { PhotoView, PhotoViewHandle } from "./photoview";
 import { useCapability } from "./capabilities";
+import { audioCutSupported } from "./audiocut";
 import {
   MenuBar,
   MenuButton,
@@ -212,6 +213,7 @@ export function FileDetail({
   // said about the last one, and how many times the photo on screen has
   // been turned here, which is what starts PhotoView over.
   const canTransform = useCapability("files.transform");
+  const canCutAudio = useCapability("audio.cut");
   const [rotating, setRotating] = useState<ReadonlySet<string>>(new Set());
   const [rotateNotice, setRotateNotice] = useState<{ id: string; text: string }>();
   const [turn, setTurn] = useState(0);
@@ -834,6 +836,17 @@ export function FileDetail({
                 onSelect: nav(thumbnailHref ?? `#/file/${id}/thumbnail`),
               },
               { label: "Cut video", enabled: !!writable, onSelect: nav(cutHref ?? `#/file/${id}/cut`) },
+            ]
+          : []),
+        // Audio: shown for every track, enabled for the formats the server
+        // cuts (audioCutSupported) once it says it can (audio.cut).
+        ...(isAudio
+          ? [
+              {
+                label: "Cut audio",
+                enabled: !!writable && audioCutSupported(file.path) && canCutAudio,
+                onSelect: nav(cutHref ?? `#/file/${id}/cut`),
+              },
             ]
           : []),
       ]

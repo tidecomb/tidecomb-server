@@ -75,6 +75,7 @@ import {
   InfoTip,
   MenuItem,
   Modal,
+  defaultSortForType,
   resolveColumns,
   sortableColumns,
   ViewKind,
@@ -3157,7 +3158,7 @@ interface LibDraft extends CoreValues {
 
 function draftOf(lib: Library): LibDraft {
   const views = viewsForType(lib.type);
-  const sortable = sortableColumns(lib.type, lib.columns);
+  const sortable = sortableColumns(lib.type);
   return {
     path: lib.path,
     name: lib.name,
@@ -3171,7 +3172,7 @@ function draftOf(lib: Library): LibDraft {
       lib.default_view && views.includes(lib.default_view as ViewKind)
         ? lib.default_view
         : defaultViewForType(lib.type),
-    // A stored sort that is no longer a displayed sortable column reads as
+    // A stored sort that no longer applies to the type reads as
     // the default order; saving anything then clears it.
     default_sort: lib.default_sort && sortable.includes(lib.default_sort) ? lib.default_sort : "",
     default_sort_dir: lib.default_sort_dir === "desc" ? "desc" : "asc",
@@ -3356,24 +3357,13 @@ function useLibraryDraft(lib: Library, onSaved: (rescan: boolean) => void) {
         sameValue(cur.columns, defaultColumns(cur.type)) || kept.length === 0
           ? defaultColumns(type)
           : kept;
-      if (cur.default_sort && !sortableColumns(type, next.columns).includes(cur.default_sort)) {
+      if (cur.default_sort && !sortableColumns(type).includes(cur.default_sort)) {
         next.default_sort = "";
       }
       return { ...e, ...next };
     });
 
-  // Removing the column the library sorts by would leave the sort pointing
-  // at a hidden column, which the server refuses; it falls back to the
-  // library order instead.
-  const setColumns = (columns: string[]) =>
-    setEdits((e) => {
-      const cur = { ...base, ...e };
-      const next: Partial<LibDraft> = { columns };
-      if (cur.default_sort && !sortableColumns(cur.type, columns).includes(cur.default_sort)) {
-        next.default_sort = "";
-      }
-      return { ...e, ...next };
-    });
+  const setColumns = (columns: string[]) => setEdits((e) => ({ ...e, columns }));
 
   const save = async () => {
     if (changed.length === 0 || problems.length > 0) return;
@@ -3417,7 +3407,8 @@ function LibrarySettings({
   const dirty = ctl.changed.length > 0;
   useLeaveGuard(dirty, `Discard your unsaved changes to ${lib.name}?`);
 
-  const sortOptions = sortableColumns(d.type, d.columns);
+  const sortOptions = sortableColumns(d.type);
+  const typeDefault = defaultSortForType(d.type);
   const views = viewsForType(d.type);
   const frames = Number(d.hover_preview_frames);
   const interval = Number(d.hover_preview_interval_ms);
@@ -3473,15 +3464,28 @@ function LibrarySettings({
             label="Default sort"
             htmlFor={`${fid}-sort`}
             changed={ch("default_sort") || ch("default_sort_dir")}
-            info="The column this library opens sorted by. Viewers can re-sort by clicking a column header; their choice holds until they reset. Only the table columns below can be chosen."
+            info="What this library opens sorted by, newest first unless you choose otherwise: the default is the Date column for video, photo and mixed libraries and Modified for audio. Date sorts by the date tag, or by the file's modified time when it has none. Pick Path to list alphabetically. Viewers can re-sort by clicking a column header; their choice holds until they reset. A text search is always ranked by how well it matches, not by this. The column does not have to be one of the table columns below."
           >
             <div className="inline-controls">
               <select
                 id={`${fid}-sort`}
                 value={d.default_sort}
-                onChange={(e) => set({ default_sort: e.target.value })}
+                onChange={(e) =>
+                  // Choosing a column from the default starts in the default's
+                  // direction (newest first), not ascending.
+                  set({
+                    default_sort: e.target.value,
+                    ...(d.default_sort === "" && e.target.value !== ""
+                      ? { default_sort_dir: typeDefault.desc ? "desc" : "asc" }
+                      : {}),
+                  })
+                }
               >
-                <option value="">Library order</option>
+                <option value="">
+                  {`Default (${COLUMN_DEFS[typeDefault.key]?.label ?? typeDefault.key}, ${
+                    typeDefault.desc ? "newest first" : "oldest first"
+                  })`}
+                </option>
                 {sortOptions.map((k) => (
                   <option key={k} value={k}>
                     {COLUMN_DEFS[k]?.label ?? k}
@@ -3490,7 +3494,7 @@ function LibrarySettings({
               </select>
               <select
                 aria-label="Sort direction"
-                value={d.default_sort_dir}
+                value={d.default_sort === "" ? (typeDefault.desc ? "desc" : "asc") : d.default_sort_dir}
                 disabled={d.default_sort === ""}
                 onChange={(e) => set({ default_sort_dir: e.target.value })}
               >

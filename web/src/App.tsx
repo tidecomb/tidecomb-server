@@ -36,7 +36,7 @@ import {
   PLAYABLE_KINDS,
   PlayControls,
   resolveColumns,
-  sortableColumns,
+  librarySort,
   SelectionActions,
   Sidebar,
   TableSelection,
@@ -65,7 +65,7 @@ import { EncodeApplyModal } from "./encodeapply";
 import { DuplicatesView } from "./duplicates";
 import { ChapterEditor } from "./chapters";
 import { ThumbnailPicker } from "./thumbnailpicker";
-import { VideoCutter } from "./videocut";
+import { CutRoute } from "./cutroute";
 import { SubtitleEditor } from "./subtitles";
 import { FileDetail, loadAutoAdvance } from "./detail";
 import { PopupPlayer, useAudioSession } from "./popup";
@@ -311,8 +311,14 @@ export default function App() {
   // params.sort) re-applies it. It is threaded through the query, the list's
   // sort indicator, and the play/queue entry points so the queue order
   // matches what is shown. A column-header click writes params.sort and
-  // overrides this; a stale default (its column no longer displayed) is
-  // ignored, falling back to the server's library/path order.
+  // overrides this; a stale default (a column that no longer applies to the
+  // library's type) is ignored, falling back to the server's library/path order.
+  //
+  // The default is the server's effective_sort (the library's own, else its
+  // type's: newest first), and it is **never applied to a text search**: with
+  // search text and no sort the viewer chose, the server ranks by relevance,
+  // and sending a sort would replace that ranking with a list of every match by
+  // date. A filter without text (rating, keyword, kind) is browsing and gets it.
   //
   // The home (no scope, no filter) with home_screen "newest" lists every
   // readable file newest capture date first — what the Apple client's All
@@ -320,15 +326,10 @@ export default function App() {
   const homeNewest = !hasActiveQuery(params) && homeScreen === "newest";
   const effectiveParams = useMemo<SearchParams>(() => {
     if (homeNewest && !params.sort) return { ...params, sort: "date", order: "desc" };
-    if (params.sort || !currentLib?.default_sort) return params;
-    if (!sortableColumns(currentLib.type, currentLib.columns).includes(currentLib.default_sort)) {
-      return params;
-    }
-    return {
-      ...params,
-      sort: currentLib.default_sort,
-      order: currentLib.default_sort_dir === "desc" ? "desc" : undefined,
-    };
+    if (params.sort || params.q?.trim() || !currentLib) return params;
+    const s = librarySort(currentLib);
+    if (!s) return params;
+    return { ...params, sort: s.key, order: s.desc ? "desc" : undefined };
   }, [params, currentLib, homeNewest]);
 
   // openSearchColl is the saved search currently open, if any — hoisted
@@ -1101,7 +1102,7 @@ export default function App() {
       ) : fileRoute?.cut ? (
         <div className="main">
           <div className="content">
-            <VideoCutter
+            <CutRoute
               id={fileRoute.id}
               libTypes={libTypes}
               libWritable={libWritable}

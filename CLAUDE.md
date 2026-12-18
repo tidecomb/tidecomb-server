@@ -130,6 +130,7 @@ topic's file from this table first.
 | Hover-preview slideshow | `hover-preview.md` |
 | Thumbnail picker | `thumbnail-picker.md` |
 | Video cutter, smart cut | `video-cutter.md` |
+| Audio cutter | `audio-cutter.md` |
 | Job Queue | `job-queue.md` |
 | Encode quality check | `quality-check.md` |
 | Server identity, auth, library management, folder browsing | `server-auth.md` |

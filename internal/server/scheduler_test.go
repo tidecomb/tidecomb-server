@@ -422,3 +422,21 @@ func TestMaintenanceStopsOnShutdown(t *testing.T) {
 		t.Error("the scheduler ran work after the server context was cancelled")
 	}
 }
+
+// The planner's statistics are refreshed by a registered global job (TC-0142):
+// the library-scoped date-sort index is only safe beside idx_files_no_gps while
+// they exist, and they go stale as a library grows.
+func TestAnalyzeJobIsRegisteredAndRuns(t *testing.T) {
+	srv, _, _, _ := newTestServer(t)
+	m := testMaintenance(srv, time.Now())
+	found := false
+	for _, j := range m.globalJobs() {
+		found = found || j.name == db.JobAnalyze
+	}
+	if !found {
+		t.Fatal("analyze is not registered as a global job")
+	}
+	if err := m.runAnalyze(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

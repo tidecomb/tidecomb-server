@@ -881,6 +881,14 @@ type libraryInfo struct {
 	TrashBytes    int64 `json:"trash_bytes"`
 	TrashFiles    int64 `json:"trash_files"`
 	TrashMeasured int64 `json:"trash_measured,omitempty"`
+	// EffectiveSort and EffectiveSortDir are what a client opens this library
+	// sorted by when the viewer has not chosen: the library's own default sort,
+	// else its type's (config.DefaultSortFor). Read-only and computed, so a
+	// type's default can change without touching a stored library. Advertised
+	// by the library.effective_sort capability; a client without it keeps its
+	// own fallback.
+	EffectiveSort    string `json:"effective_sort"`
+	EffectiveSortDir string `json:"effective_sort_dir"`
 }
 
 func (s *Server) handleLibraries(w http.ResponseWriter, r *http.Request) {
@@ -914,6 +922,7 @@ func (s *Server) handleLibraries(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		info := libraryInfo{Library: lib}
+		info.EffectiveSort, info.EffectiveSortDir = lib.EffectiveSort()
 		if mounted(lib.Path) {
 			info.Mounted = true
 			info.Writable = pathWritable(lib.Path)

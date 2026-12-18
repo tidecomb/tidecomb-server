@@ -386,6 +386,16 @@ func (m *maintenance) globalJobs() []job {
 			run:   m.runArtworkPrune,
 		},
 		{
+			// Query-planner statistics (db.Store.Analyze). The library-scoped
+			// date-sort index only stays out of the "needs location" filter's
+			// way while the planner has them, and they go stale as a library
+			// grows, so they are refreshed daily rather than once.
+			scope: db.GlobalScope,
+			name:  db.JobAnalyze,
+			freq:  analyzeFreq,
+			run:   m.runAnalyze,
+		},
+		{
 			// The same log_prune job the libraries run, at the server-wide
 			// scope — server-wide events (a scheduler failure has no library)
 			// are stored with the empty library id, exactly as job_runs stores
@@ -639,4 +649,14 @@ func scopeLabel(scope string) string {
 		return "server"
 	}
 	return scope
+}
+
+// analyzeFreq: daily, like the other housekeeping that runs at the maintenance
+// hour. A library that doubles in a day is still planned on the right side of
+// the choice the statistics exist for.
+const analyzeFreq = sessionSweepFreq
+
+// runAnalyze refreshes the planner's statistics.
+func (m *maintenance) runAnalyze(ctx context.Context) error {
+	return m.srv.store.Analyze(ctx)
 }

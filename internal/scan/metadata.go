@@ -1184,6 +1184,17 @@ func videoLocation(t mediainfo.Tech) (lat, lon, alt, accuracy *float64) {
 	return &la, &lo, a, accuracy
 }
 
+// DisplayRotation converts ffprobe's rotation (counter-clockwise degrees, a
+// signed multiple of 90) to the clockwise turn a player applies to show the
+// frame upright: 0, 90, 180 or 270. A phone held upright records -90 and
+// this returns 90. Anything that is not a multiple of 90 is 0.
+func DisplayRotation(ffprobe int) int {
+	if ffprobe%90 != 0 {
+		return 0
+	}
+	return ((-ffprobe)%360 + 360) % 360
+}
+
 func videoSubdoc(t mediainfo.Tech) map[string]any {
 	m := compact(map[string]any{
 		"duration": t.Duration, "video_codec": t.VideoCodec,
@@ -1205,6 +1216,9 @@ func videoSubdoc(t mediainfo.Tech) map[string]any {
 	}
 	if bd := mediainfo.BitDepth(vf.PixFmt); bd > 0 {
 		m["bit_depth"] = bd
+	}
+	if r := DisplayRotation(t.Rotation); r != 0 {
+		m["rotation"] = r
 	}
 	if t.FrameRate > 0 {
 		// Two decimals: 29.97, not 29.97002997.

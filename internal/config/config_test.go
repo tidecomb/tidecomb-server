@@ -83,12 +83,19 @@ func TestValidateLibraryDefaultSort(t *testing.T) {
 		t.Errorf("valid size default_sort rejected: %v", err)
 	}
 
-	// A sortable column that is NOT displayed is rejected: mtime is not in
+	// A sortable column that is NOT displayed is accepted: mtime is not in
 	// the video default columns and Columns is empty.
-	notShown := Library{ID: "c", Path: "/media/c", Type: MediaTypeVideo,
-		DefaultSort: "mtime"}
-	if err := ValidateLibrary(&notShown); err == nil {
-		t.Error("expected a default_sort not among displayed columns to be rejected")
+	hidden := Library{ID: "c", Path: "/media/c", Type: MediaTypeVideo,
+		DefaultSort: "mtime", DefaultSortDir: "desc"}
+	if err := ValidateLibrary(&hidden); err != nil {
+		t.Errorf("a default_sort that is not displayed was rejected: %v", err)
+	}
+
+	// A column that does not apply to the type is rejected, displayed or not.
+	wrongType := Library{ID: "f", Path: "/media/f", Type: MediaTypePhoto,
+		DefaultSort: "album"}
+	if err := ValidateLibrary(&wrongType); err == nil {
+		t.Error("expected a default_sort that does not apply to the type to be rejected")
 	}
 
 	// A bad direction is rejected.
@@ -479,5 +486,50 @@ func TestResolveDBPath(t *testing.T) {
 	got, err = ResolveDBPath("")
 	if err != nil || !strings.HasSuffix(got, filepath.Join("tidecomb", "index.db")) {
 		t.Errorf("default path: got %q, %v", got, err)
+	}
+}
+
+// The default order a library opens in, when it sets none (TC-0142): newest
+// first, by capture date for the types whose files carry one and by modified
+// time for audio.
+func TestDefaultSortFor(t *testing.T) {
+	for _, c := range []struct {
+		typ      MediaType
+		key, dir string
+	}{
+		{MediaTypeVideo, "date", "desc"},
+		{MediaTypePhoto, "date", "desc"},
+		{MediaTypeMixed, "date", "desc"},
+		{MediaTypeAudio, "mtime", "desc"},
+		{"music", "mtime", "desc"}, // an alias normalizes to audio
+		{"photos", "date", "desc"}, // and to photo
+		{"", "mtime", "desc"},      // an unknown type never gets an unsortable key
+	} {
+		if key, dir := DefaultSortFor(c.typ); key != c.key || dir != c.dir {
+			t.Errorf("%q: %s %s, want %s %s", c.typ, key, dir, c.key, c.dir)
+		}
+		// Whatever the default is, a library must be allowed to choose it.
+		if c.typ != "" && !sortableColumns[c.key] {
+			t.Errorf("%q: default key %q is not a sortable column", c.typ, c.key)
+		}
+	}
+}
+
+func TestEffectiveSort(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		lib      Library
+		key, dir string
+	}{
+		{"unset audio", Library{Type: MediaTypeAudio}, "mtime", "desc"},
+		{"unset video", Library{Type: MediaTypeVideo}, "date", "desc"},
+		{"own sort, no direction is ascending", Library{Type: MediaTypeVideo, DefaultSort: "title"}, "title", "asc"},
+		{"own sort descending", Library{Type: MediaTypeAudio, DefaultSort: "rating", DefaultSortDir: "desc"}, "rating", "desc"},
+		{"alphabetical is a choice, not the default", Library{Type: MediaTypePhoto, DefaultSort: "path"}, "path", "asc"},
+		{"a direction alone does not change the default", Library{Type: MediaTypeAudio, DefaultSortDir: "asc"}, "mtime", "desc"},
+	} {
+		if key, dir := c.lib.EffectiveSort(); key != c.key || dir != c.dir {
+			t.Errorf("%s: %s %s, want %s %s", c.name, key, dir, c.key, c.dir)
+		}
 	}
 }

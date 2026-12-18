@@ -733,6 +733,14 @@ func TestOrderBy(t *testing.T) {
 	if got != "rating DESC NULLS LAST, library, path" {
 		t.Errorf("rating desc: %q", got)
 	}
+	// The date sort orders by sort_date, then by modified time within a tie.
+	got, err = OrderBy(Query{Sort: "date", Desc: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "sort_date DESC NULLS LAST, mtime DESC NULLS LAST, library, path" {
+		t.Errorf("date desc: %q", got)
+	}
 	// size is a generated column like rating, not a JSON scan — see
 	// SortKeys' doc comment.
 	got, err = OrderBy(Query{Sort: "size"})
@@ -862,6 +870,60 @@ func TestSearchDateAndSort(t *testing.T) {
 	}
 }
 
+// A file with no date tag takes its modified time in a date sort instead of
+// sinking to the end, and files that tie on the date order by modified time
+// (TC-0142). Audio is the case that matters: its date is usually a bare year,
+// so one year is one large tie.
+func TestSearchDateSortFallsBackToMtime(t *testing.T) {
+	s := mtest.Store(t)
+	ctx := context.Background()
+	// Unix seconds: 2023-11-14, 2024-03-01, 2024-09-10, 2025-06-01 (UTC).
+	const (
+		nov23 = 1699920000
+		mar24 = 1709251200
+		sep24 = 1725926400
+		jun25 = 1748736000
+	)
+	docs := []db.File{
+		// Two albums tagged with the same bare year, copied at different times.
+		{Library: "music", Path: "a-2024-late.m4a", Type: "audio", Date: "2024", Mtime: sep24},
+		{Library: "music", Path: "b-2024-early.m4a", Type: "audio", Date: "2024", Mtime: mar24},
+		// An old recording, retagged long after: its date, not its mtime, places it.
+		{Library: "music", Path: "c-1968-retagged.m4a", Type: "audio", Date: "1968", Mtime: jun25},
+		// No date tag: placed by modified time.
+		{Library: "music", Path: "d-undated.m4a", Type: "audio", Mtime: nov23},
+		// Nothing to go on at all: last in both directions.
+		{Library: "music", Path: "e-nothing.m4a", Type: "audio"},
+	}
+	for _, d := range docs {
+		if err := s.PutFile(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Oldest first: 1968, then the undated file (Nov 2023, so it falls before
+	// 2024-01-01), then the 2024 pair by modified time, then the file with no
+	// date information.
+	expect(t, s, Query{Sort: "date"},
+		"c-1968-retagged.m4a", "d-undated.m4a", "b-2024-early.m4a", "a-2024-late.m4a", "e-nothing.m4a")
+	// Newest first reverses the ties as well: the later-copied 2024 album leads.
+	expect(t, s, Query{Sort: "date", Desc: true},
+		"a-2024-late.m4a", "b-2024-early.m4a", "d-undated.m4a", "c-1968-retagged.m4a", "e-nothing.m4a")
+	// Editing a dated file advances its mtime and must not move it: the old
+	// recording keeps its place however recently it was touched.
+	if err := s.PutFile(ctx, db.File{Library: "music", Path: "c-1968-retagged.m4a", Type: "audio",
+		Date: "1968", Mtime: jun25 + 86400}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, s, Query{Sort: "date", Desc: true},
+		"a-2024-late.m4a", "b-2024-early.m4a", "d-undated.m4a", "c-1968-retagged.m4a", "e-nothing.m4a")
+	// A date range still ignores the modified time: the undated file is not
+	// "in 2023" just because it was last touched then.
+	expect(t, s, Query{DateFrom: "2023", DateTo: "2023"})
+	// The modified sort is untouched.
+	expect(t, s, Query{Sort: "mtime", Desc: true},
+		"c-1968-retagged.m4a", "a-2024-late.m4a", "b-2024-early.m4a", "d-undated.m4a", "e-nothing.m4a")
+}
+
 // TestSearchProjectsCsig covers the content signature's trip from the
 // stored document into a result. An offline sync planner uses it to tell
 // "these are still the same bytes" from "the server rewrote this file"
@@ -958,5 +1020,36 @@ func TestDuplicatesLargestReclaimableFirst(t *testing.T) {
 	}
 	if want := []string{"CCCC", "BBBB", "AAAA", "DDDD"}; !slices.Equal(order, want) {
 		t.Errorf("group order = %v, want %v", order, want)
+	}
+}
+
+// The all-libraries newest-first date sort must be served by its index: it is
+// the home screen's list, and a scan and sort of every row (about 170 ms per
+// 100k files, measured) would run on every open. This pins the plan, as the geo
+// tests do for theirs. A one-library sort has no index yet, on purpose; see the
+// note on idx_files_sortdate in internal/db/schema.go.
+func TestDateSortDescUsesItsIndex(t *testing.T) {
+	s := mtest.Store(t)
+	ctx := context.Background()
+	order, err := OrderBy(Query{Sort: "date", Desc: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.DB().QueryContext(ctx, "EXPLAIN QUERY PLAN SELECT id FROM files ORDER BY "+order+" LIMIT 100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if joined := strings.Join(plan, "; "); !strings.Contains(joined, "idx_files_sortdate") {
+		t.Errorf("plan %q does not use idx_files_sortdate", joined)
 	}
 }

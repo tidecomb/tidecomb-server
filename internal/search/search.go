@@ -94,17 +94,22 @@ const dateExpr = `CASE
   ELSE substr(date,1,10)
 END`
 
-// dateSortExpr pads partial dates the same way dateExpr does, but keeps
-// the full stored value rather than truncating to 10 characters, so
-// files captured on the same day still order by time of day. Filtering
-// wants day granularity (an inclusive bound covers the whole day);
-// sorting should not throw the timestamp away.
-const dateSortExpr = `CASE
-  WHEN date IS NULL THEN NULL
-  WHEN length(date) = 4 THEN date || '-01-01'
-  WHEN length(date) = 7 THEN date || '-01'
-  ELSE date
-END`
+// The date sort key orders by the sort_date column (db.sortDateSQL), not by
+// an expression written here. It pads partial dates the same way dateExpr
+// does but keeps the full stored value rather than truncating to 10
+// characters, so files captured on the same day still order by time of day,
+// and a file with no date tag at all takes its modified time (TC-0142).
+// Filtering stays on dateExpr: a date range wants day granularity and must not
+// match a file by its mtime.
+const dateSortColumn = "sort_date"
+
+// sortTiebreak names a second key some sorts apply before the library/path
+// tiebreaker. Music tags usually hold a bare year, so one year is one large
+// tie; the modified time lists the newest-added first within it, and a file
+// edited later moves only to the top of its own tie group.
+var sortTiebreak = map[string]string{
+	"date": "mtime",
+}
 
 // SortKeys are the accepted Query.Sort values, mapped to the SQL they
 // order by. Only generated columns (plus the normalized date) are
@@ -118,7 +123,7 @@ var SortKeys = map[string]string{
 	"album":        "album",
 	"album_artist": "album_artist",
 	"genre":        "genre",
-	"date":         dateSortExpr,
+	"date":         dateSortColumn,
 	"rating":       "rating",
 	"mtime":        "mtime",
 	"size":         "size",
@@ -244,7 +249,11 @@ func OrderBy(q Query) (string, error) {
 	if q.Desc {
 		dir = " DESC"
 	}
-	return expr + dir + " NULLS LAST, library, path", nil
+	out := expr + dir + " NULLS LAST"
+	if tb, ok := sortTiebreak[q.Sort]; ok {
+		out += ", " + tb + dir + " NULLS LAST"
+	}
+	return out + ", library, path", nil
 }
 
 // SortKeyNames lists the valid sort keys in a stable order (map
@@ -407,7 +416,12 @@ type Result struct {
 	// PixFmt is the video's ffprobe pixel format, video only. A device needs
 	// it to tell a 10-bit or 4:2:2 picture, which its decoder for the codec
 	// may not take, from an ordinary one. nil when the record has none.
-	PixFmt     *string   `json:"pix_fmt,omitempty" yaml:"pix_fmt,omitempty"`
+	PixFmt *string `json:"pix_fmt,omitempty" yaml:"pix_fmt,omitempty"`
+	// Rotation is the clockwise turn (90, 180 or 270) a player must apply to
+	// show a video upright: a phone clip keeps landscape pixels plus a flag.
+	// Width and height stay the coded size. nil when the video needs none or
+	// the record predates the field.
+	Rotation   *int      `json:"rotation,omitempty" yaml:"rotation,omitempty"`
 	Camera     *string   `json:"camera,omitempty" yaml:"camera,omitempty"`
 	GPSLat     *float64  `json:"gps_lat,omitempty" yaml:"gps_lat,omitempty"`
 	GPSLon     *float64  `json:"gps_lon,omitempty" yaml:"gps_lon,omitempty"`
@@ -845,6 +859,7 @@ func toResult(f *db.File) Result {
 		r.AudioCodec = strp(f.Video.AudioCodec)
 		r.Bitrate = i64p(f.Video.Bitrate)
 		r.PixFmt = strp(f.Video.PixFmt)
+		r.Rotation = intp(f.Video.Rotation)
 		r.Chapters = f.Video.Chapters
 		r.Subtitles = f.Video.Subtitles
 		r.CoverStream = f.Video.CoverStream

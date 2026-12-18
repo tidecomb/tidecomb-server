@@ -1825,6 +1825,15 @@ paths:
             size are stored inside the JSON document rather than in a column and are not
             sortable. `random` is a seeded shuffle — see `seed`. An unknown key is
             rejected with 400.
+
+            `date` orders by the file's date tag, and by its modified time (`mtime`) when
+            it has no date tag at all, so an undated file takes its place in the timeline
+            instead of sorting last. A date tag counts whatever its precision: a bare year
+            sorts as January 1st of that year, so a file with any date does not move when
+            it is edited. Files that tie on the date (one year is one tie for most music)
+            are ordered by modified time in the same direction. A date range filter
+            (`date_from`, `date_to`) is unaffected and never matches a file by its
+            modified time.
           schema:
             type: string
             enum: [path, title, artist, album, album_artist, genre, date, rating, mtime, random, relevance]
@@ -1832,7 +1841,7 @@ paths:
           in: query
           description: >
             Sort direction; `desc` reverses it. Files missing the sort field sort last in
-            both directions. Ignored for `sort=random`: the reverse of a shuffle is just
+            both directions (for `date`, a file with neither a date tag nor a modified time). Ignored for `sort=random`: the reverse of a shuffle is just
             another shuffle, so one seed always means one order.
           schema: { type: string, enum: [asc, desc], default: asc }
         - name: seed
@@ -3641,9 +3650,10 @@ paths:
   /files/{id}/cut:
     post:
       tags: [edit]
-      summary: Start a lossless or smart (frame-exact) trim
+      summary: Start a lossless or smart (frame-exact) trim of a video or audio file
       description: >
-        Requires library write access + a writable mount; video files only.
+        Requires library write access + a writable mount; video and audio
+        files only.
         Keeps `[start, end)` and discards the rest — either **Save cut**
         (in place, the original retired to the library's trash) or **Save
         as new** (`save_as_new: true`, a second file and record, original
@@ -3660,6 +3670,22 @@ paths:
         checking can catch; only the remux itself (and, for a smart cut,
         the wait for a shared `--transcode-sessions` slot) runs in the
         background. Poll `GET .../cut` until the job leaves `"running"`.
+
+
+        **An audio file** (capability `audio.cut`; `.m4a`, `.mp3`, `.flac`
+        and `.wav`) is cut losslessly with none of the video machinery: no
+        keyframe probe and so no 422, and `smart`/`profile_id` are a 400.
+        `.m4a` and `.mp3` are stream copies whose start is sample-exact (a
+        priming frame is written ahead of it); their end is the end of the
+        audio frame that holds it, so the result can run up to about one
+        frame (23 ms AAC, 26 ms MP3) past `end`, never short. `.flac` and
+        `.wav` are decoded and encoded again to the same codec, which is
+        bit-exact PCM, so both ends are exact to the sample and the header
+        lengths are right. `result.notes` says which. Tags, cover art and
+        rating are kept. A file with **chapters** is refused (the trim
+        would drop them), as is any format not supported (Ogg Opus and
+        Vorbis name why), both as a 400 (the chapter refusal as the job's
+        error).
 
 
         **`smart: true`** requests a frame-exact cut instead: `start`/`end`
@@ -6688,7 +6714,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "library.effective_sort", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"
@@ -6812,6 +6838,18 @@ components:
         audio_codec: { type: string }
         bitrate: { type: integer, format: int64 }
         pix_fmt: { type: string, description: "Video only: the ffprobe pixel format of the first real video stream. A client deciding whether it can decode a file needs it, since a decoder for the codec may not take 10-bit or 4:2:2. Absent when the file does not say, or on a record last extracted by a server older than the field (a metadata refresh fills it). Not a search filter.", example: "yuv420p10le" }
+        rotation:
+          type: integer
+          enum: [90, 180, 270]
+          description: >
+            Video only: the clockwise turn, in degrees, a player must apply to show the video
+            upright. A phone records landscape pixels plus a rotation flag, so `width` and
+            `height` stay the coded (sensor) size and a portrait clip reports `rotation: 90`
+            with width greater than height. A player that honors the flag needs nothing; one
+            that ignores it (a Roku, say) should play the compatible version, which the
+            server already turns. Absent when the video needs no turn, or on a record last
+            extracted by a server older than the field (a metadata refresh fills it). Not a
+            search filter.
         camera: { type: string, description: "Photo only." }
         gps_lat: { type: number, description: "Capture latitude (photo or video)." }
         gps_lon: { type: number, description: "Capture longitude (photo or video)." }
@@ -7093,11 +7131,11 @@ components:
           description: "Layout the library opens in; empty falls back to the per-type default (video→list, audio→table, photo/mixed→grid). All three layouts are valid for every library type. A viewer's manual toggle is remembered client-side and overrides this."
         default_sort:
           type: string
-          description: "List-view column the library opens sorted by when the viewer has not chosen an explicit sort; empty means the server default order (library, then path). Must be one of the library's displayed, sortable columns (path, title, artist, album, album_artist, genre, date, rating, mtime). A column-header sort overrides it for that viewer until reset."
+          description: "List-view column the library opens sorted by when the viewer has not chosen an explicit sort. Empty means the type's default (see `effective_sort` on `GET /api/libraries`): newest first, by date for video, photo and mixed libraries and by modified time for audio. To open alphabetically, set `path`. Never applied to a text search, which stays ranked by relevance. Must be a sortable column that applies to the library's type, displayed or not (path, title, artist, album, album_artist, genre, date, rating, mtime). A column-header sort overrides it for that viewer until reset."
         default_sort_dir:
           type: string
           enum: [asc, desc]
-          description: "Direction default_sort orders in; empty means ascending. Ignored when default_sort is empty."
+          description: "Direction default_sort orders in; empty means ascending. Ignored when default_sort is empty, in which case the type's default direction applies."
         convert_quality:
           type: string
           enum: [low, medium, high]
@@ -7192,7 +7230,7 @@ components:
         structure: { type: string }
         columns: { type: array, items: { type: string } }
         default_view: { type: string, enum: [list, table, grid] }
-        default_sort: { type: string, description: "List-view column the library opens sorted by; empty means the server default order. Must be a displayed, sortable column." }
+        default_sort: { type: string, description: "List-view column the library opens sorted by; empty means the type's default (newest first). Must be a sortable column that applies to the library's type; it need not be one of the displayed columns." }
         default_sort_dir: { type: string, enum: [asc, desc], description: "Direction default_sort orders in; empty means ascending." }
         convert_quality: { type: string, enum: [low, medium, high], description: "Audio re-encode preset for the `tidecomb convert` action (video- or audio-bearing library types only); empty means medium." }
         diagnostics: { type: string, enum: [errors, off], description: "Whether scans record per-file problems; empty means \"errors\". \"off\" also discards existing history on the next scan." }
@@ -7225,6 +7263,8 @@ components:
             trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.tc-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
             trash_files: { type: integer, format: int64, description: "Cached file count of this library's trash, measured alongside trash_bytes." }
             trash_measured: { type: integer, format: int64, description: "Unix seconds when trash_bytes/trash_files were last measured. Omitted if never measured." }
+            effective_sort: { type: string, description: "The sort this library opens in when the viewer has not chosen one (capability `library.effective_sort`): its own `default_sort`, else its type's default, which is `date` for video, photo and mixed libraries and `mtime` for audio. Read-only and computed, so a type's default can change without a stored library changing. A client sends it as `sort` only for a query with no search text: a text search with no sort is ranked by relevance, and sending this would replace that ranking. A client without the capability keeps its own fallback." }
+            effective_sort_dir: { type: string, enum: [asc, desc], description: "The direction of effective_sort: the library's own default_sort_dir (empty is asc) when default_sort is set, else the type's default, which is desc for every type." }
 
     Collection:
       type: object
@@ -7895,7 +7935,7 @@ components:
         path: { type: string }
         new_id: { type: string, description: "Set only for \"Save as new\" — the id of the newly created file. A client resolves whichever of id/new_id names the record it should now show." }
         new_path: { type: string }
-        notes: { type: string, description: "Smart cut only, and only when it dropped something: names each audio or subtitle track the cut could not keep, with why, then the audio it kept — the same wording as an encode's notes (e.g. \"Audio 2: Apple spatial audio (APAC), 4 ch (dropped) — ffmpeg cannot decode it, so no MP4 can carry it. Kept Audio 1: AAC, stereo (encode)\"). A smart cut keeps every decodable audio track, every text subtitle (re-timed to the cut) and embedded cover art; a plain cut keeps every stream, so it never sets this." }
+        notes: { type: string, description: "Set by a smart cut that dropped something, and by every audio cut: names each audio or subtitle track the cut could not keep, with why, then the audio it kept — the same wording as an encode's notes (e.g. \"Audio 2: Apple spatial audio (APAC), 4 ch (dropped) — ffmpeg cannot decode it, so no MP4 can carry it. Kept Audio 1: AAC, stereo (encode)\"). A smart cut keeps every decodable audio track, every text subtitle (re-timed to the cut) and embedded cover art; a plain video cut keeps every stream, so it never sets this. An audio cut always sets it, to a line saying either that the start is exact and the end falls on the next audio frame boundary (m4a, mp3) or that the cut is exact to the sample (flac, wav)." }
 
     EncodingProfile:
       type: object

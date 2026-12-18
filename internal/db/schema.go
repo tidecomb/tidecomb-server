@@ -99,9 +99,40 @@ CREATE TABLE {{table}} (
     json_extract(doc,'$.video.cover_stream') IS NOT NULL
     OR json_extract(doc,'$.audio.has_cover') IS NOT NULL
   ) VIRTUAL,
+  -- sort_date is what sort=date orders by (internal/search): the date tag
+  -- padded to a full date, else the file's modified time, so a file with no
+  -- date tag takes its place in the timeline instead of sinking to the end.
+  -- See sortDateSQL for the rules and why a missing date is the only fallback.
+  sort_date      TEXT    GENERATED ALWAYS AS (` + sortDateSQL + `) VIRTUAL,
   UNIQUE(library, path)
 );
 `
+
+// sortDateSQL is the expression behind the sort_date generated column
+// (TC-0142). It is written against doc, not against the date and mtime
+// columns, so it does not depend on one generated column reading another.
+//
+//   - A date tag counts as present whatever its precision. A year pads to
+//     January 1st and a year and month to the 1st, so a year-only album sorts
+//     with its year; the full value is kept otherwise, so two files from one
+//     day still order by time of day.
+//   - Only a missing (or empty) tag falls back to the file's modified time,
+//     (an unset 0 counts as missing) rendered in dateset.Layout so the two
+//     forms compare as text. A file
+//     that has any date therefore does not move when it is edited: its mtime
+//     advances and its sort_date does not.
+//   - A file with neither is NULL and sorts last, as before.
+//
+// Must stay identical in filesTableSQL and lateDerivedColumns (db.go).
+const sortDateSQL = `COALESCE(
+    CASE
+      WHEN NULLIF(json_extract(doc,'$.date'),'') IS NULL THEN NULL
+      WHEN length(json_extract(doc,'$.date')) = 4 THEN json_extract(doc,'$.date') || '-01-01'
+      WHEN length(json_extract(doc,'$.date')) = 7 THEN json_extract(doc,'$.date') || '-01'
+      ELSE json_extract(doc,'$.date')
+    END,
+    strftime('%Y-%m-%d %H:%M:%S', NULLIF(json_extract(doc,'$.mtime'),0), 'unixepoch')
+  )`
 
 // filesIndexSQL indexes the files table. Separate from the table DDL
 // because a reshape creates the indexes only after the new table has been
@@ -160,6 +191,32 @@ CREATE INDEX IF NOT EXISTS idx_files_has_subtitles ON files(library, has_subtitl
 -- shape (library-scoped, partial on the missing side) rather than
 -- idx_files_has_chapters's.
 CREATE INDEX IF NOT EXISTS idx_files_no_cover ON files(library) WHERE has_cover = 0;
+-- The date sort (sort_date, then mtime), newest first, across all libraries:
+-- the home screen's "newest" list. Measured over 100k synthetic audio files:
+-- 169 ms without, 0.9 ms with; a 5000-row update cost 204 ms without and
+-- 213 ms with; it is about 3 MB and builds in about 0.25 s. DESC because
+-- SQLite sorts NULL first, so DESC is the direction that matches "NULLS
+-- LAST"; an ascending date sort cannot use it and sorts the rows, exactly as
+-- the mtime sort does today.
+--
+-- The same sort scoped to one library, which is the query every library opens
+-- with (TC-0142): 98 ms -> 3.7 ms over 100k files in a library holding a
+-- third of them.
+--
+-- ⚠️ idx_files_lib_sortdate is only safe because Open runs ANALYZE when it
+-- creates it (ensureSortIndexStats) and the scheduler runs it daily
+-- (JobAnalyze). It ties with idx_files_no_gps on "library = ? AND gps_lat IS
+-- NULL": both match the equality, and with no statistics SQLite takes the index
+-- created later. On an upgraded database that is always the new one, so the
+-- "needs location" filter would fall back to a library-sized scan (3.8 ms became
+-- about 63 ms at 100k) while a fresh database kept the fast plan, the exact
+-- fresh-versus-upgraded split this block exists to prevent.
+-- TestOpenUpgradesGeoColumnsAndIndex caught it. Measured: PRAGMA optimize does
+-- not break the tie; a full ANALYZE does (and keeps the genre, rating and
+-- date-sort plans right), at 159 ms per 100k files. Do not drop the ANALYZE, and
+-- do not add another (library, ...) index without re-checking that test.
+CREATE INDEX IF NOT EXISTS idx_files_lib_sortdate ON files(library, sort_date DESC, mtime DESC);
+CREATE INDEX IF NOT EXISTS idx_files_sortdate ON files(sort_date DESC, mtime DESC);
 `
 
 // ftsSchemaSQL is the FTS5 index over files plus the triggers that keep it
@@ -447,7 +504,7 @@ CREATE INDEX IF NOT EXISTS idx_libevents_lib ON library_events(library, ts DESC,
 -- library id, or '' for a server-wide job with no library.
 CREATE TABLE IF NOT EXISTS job_runs (
   scope      TEXT NOT NULL,              -- library id, or '' for a server-wide job
-  job        TEXT NOT NULL,              -- 'scan'|'log_prune'|'temp_sweep'|'session_sweep'|'thumb_evict'|'upload_sweep'|'history_prune'|'artwork_prune'
+  job        TEXT NOT NULL,              -- 'scan'|'log_prune'|'temp_sweep'|'session_sweep'|'thumb_evict'|'upload_sweep'|'history_prune'|'artwork_prune'|'analyze'
   last_run   INTEGER NOT NULL DEFAULT 0, -- unix seconds, when the attempt started
   last_ok    INTEGER NOT NULL DEFAULT 0, -- unix seconds of the last success
   last_error TEXT NOT NULL DEFAULT '',   -- '' when the last run succeeded

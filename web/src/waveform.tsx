@@ -21,7 +21,10 @@
 // No spinner while data is pending or never arrives — [[no-loading-
 // indicators-wait-instead]], the same posture the cutter's keyframe lane
 // already takes (finding 7's own "no spinner" story): the lane just stays
-// an empty track.
+// an empty track. One exception: a lane that loaded itself (autoLoad) says
+// so, in words and not an animation, while it is pending and if it turns out
+// unavailable. A viewer who clicked to load knows what they asked for and is
+// waiting on it; one who did nothing is left wondering why the lane is empty.
 //
 // Zoom (TC-0136): Timeline, below, wraps
 // the waveform canvas *and* the ScrubBar under it, and zooms the two
@@ -123,7 +126,11 @@ export function Timeline({
   // Fetch the waveform on mount instead of waiting for the "Click to load"
   // strip. Off by default: a render decodes the whole file's audio, which
   // the cutter and chapter editor leave to an explicit click. The subtitle
-  // editor opts in because timing a cue by ear is its job.
+  // editor opts in because timing a cue by ear is its job, and so does the
+  // audio cutter, whose files are short enough that the render is quick.
+  // A lane that loads itself labels its wait ("Loading waveform…") and its
+  // failure ("Waveform unavailable"), since nothing the viewer did explains
+  // an empty lane; a click-to-load lane stays unlabelled.
   autoLoad?: boolean;
   // A higher magnification ceiling than ZOOM_CAP, with the peaks-per-column
   // limit lifted: past that the waveform turns to blocks, but the bar under
@@ -442,6 +449,11 @@ export function Timeline({
             {...dragHandlers}
           >
             <canvas ref={canvasRef} />
+            {autoLoad && status.state !== "ready" && (
+              <span className="waveform-status" role="status">
+                {status.state === "pending" ? "Loading waveform…" : "Waveform unavailable"}
+              </span>
+            )}
           </div>
         ) : (
           // A plain button, not the lane: a click here loads, never seeks.

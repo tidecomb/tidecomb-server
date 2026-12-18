@@ -104,11 +104,11 @@ type Library struct {
 	// remembered client-side and overrides this default.
 	DefaultView string `json:"default_view,omitempty"`
 	// DefaultSort is the list-view column the dashboard sorts this library
-	// by when the viewer has not chosen an explicit sort. Empty = the
-	// server default order (library, then path). It must be a *sortable*
-	// column (see sortableColumns) that is also one of the library's
-	// displayed Columns — sorting by a hidden column would be invisible.
-	// Validated in ValidateLibrary.
+	// by when the viewer has not chosen an explicit sort. Empty = the type's
+	// default (EffectiveSort), newest first; to list alphabetically, set it
+	// to "path" explicitly. It must be a *sortable*
+	// column (see sortableColumns) that applies to the library's type. It
+	// need not be one of the displayed Columns. Validated in ValidateLibrary.
 	DefaultSort string `json:"default_sort,omitempty"`
 	// DefaultSortDir is the direction DefaultSort orders in: "asc" or
 	// "desc". Empty = ascending. Ignored when DefaultSort is empty.
@@ -420,6 +420,40 @@ const (
 // is valid and means the default (ascending).
 func ValidSortDir(s string) bool {
 	return s == "" || s == SortAsc || s == SortDesc
+}
+
+// DefaultSortFor is the sort a library of this type opens in when it has no
+// DefaultSort of its own: newest first (TC-0142). Video, photo and mixed
+// libraries sort by date, which falls back to the modified time for a file with
+// no date tag, so a capture date places a file and an edit does not move it.
+// Audio sorts by the modified time: its date tags are mostly a bare year or
+// nothing, and what a music library's "newest" means is what was added or
+// touched lately. An unknown type gets the modified time too.
+//
+// A text search is not sorted by this: the server ranks it by relevance when
+// no sort is given, and clients must send none for a query with search text.
+func DefaultSortFor(t MediaType) (key, dir string) {
+	switch NormalizeType(t) {
+	case MediaTypeVideo, MediaTypePhoto, MediaTypeMixed:
+		return "date", SortDesc
+	default:
+		return "mtime", SortDesc
+	}
+}
+
+// EffectiveSort is the sort and direction a client should open the library in
+// when the viewer has not chosen one: the library's own DefaultSort and
+// DefaultSortDir (an empty direction is ascending), else the type's default.
+// Clients read this from the library listing rather than each keeping its own
+// table, so they cannot disagree.
+func (l Library) EffectiveSort() (key, dir string) {
+	if l.DefaultSort == "" {
+		return DefaultSortFor(l.Type)
+	}
+	if l.DefaultSortDir == SortDesc {
+		return l.DefaultSort, SortDesc
+	}
+	return l.DefaultSort, SortAsc
 }
 
 // DefaultColumns returns the default ordered list-view columns for a media
@@ -873,21 +907,11 @@ func ValidateLibrary(lib *Library) error {
 		if !sortableColumns[lib.DefaultSort] {
 			return fmt.Errorf("default_sort %q is not a sortable column", lib.DefaultSort)
 		}
-		// It must be a column the library actually shows: sorting by a
-		// hidden field gives an order the viewer cannot see or toggle.
-		cols := lib.Columns
-		if len(cols) == 0 {
-			cols = DefaultColumns(lib.Type)
-		}
-		shown := false
-		for _, c := range cols {
-			if c == lib.DefaultSort {
-				shown = true
-				break
-			}
-		}
-		if !shown {
-			return fmt.Errorf("default_sort %q must be one of the library's displayed columns", lib.DefaultSort)
+		// The column need not be displayed: a viewer who hides a column can
+		// still have the library open sorted by it. It must exist for the
+		// type, though: album on a photo library would sort on nothing.
+		if !ValidColumnKeys(lib.Type)[lib.DefaultSort] {
+			return fmt.Errorf("default_sort %q does not apply to a %s library", lib.DefaultSort, NormalizeType(lib.Type))
 		}
 	}
 	if lib.ConvertQuality != "" {

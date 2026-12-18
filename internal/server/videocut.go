@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tidecomb/tidecomb-server/internal/audiocut"
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/encodeprofile"
 	"github.com/tidecomb/tidecomb-server/internal/keyframes"
@@ -193,8 +194,10 @@ func (s *Server) handleCut(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	if fileKind(f, lib) != config.MediaTypeVideo {
-		jsonError(w, http.StatusBadRequest, "cutting is supported for video files only")
+	kind := fileKind(f, lib)
+	audio := kind == config.MediaTypeAudio
+	if kind != config.MediaTypeVideo && !audio {
+		jsonError(w, http.StatusBadRequest, "cutting is supported for video and audio files only")
 		return
 	}
 	if !videocut.Available() {
@@ -206,6 +209,19 @@ func (s *Server) handleCut(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid JSON body")
 		return
+	}
+
+	if audio {
+		// An audio cut has no keyframes and no re-encode (internal/audiocut,
+		// TC-0249): a smart cut is a video notion, refused rather than ignored.
+		if patch.Smart || patch.ProfileID != "" {
+			jsonError(w, http.StatusBadRequest, "smart cut is for video files; an audio cut is always lossless")
+			return
+		}
+		if !audiocut.Supported(f.Path) {
+			jsonError(w, http.StatusBadRequest, audiocut.Refusal(f.Path))
+			return
+		}
 	}
 
 	duration := 0.0
@@ -248,7 +264,9 @@ func (s *Server) handleCut(w http.ResponseWriter, r *http.Request) {
 	// the remux itself, so giving the caller an immediate 422 here rather
 	// than making them poll for one costs nothing worth detaching for.
 	var profile encodeprofile.Profile
-	if patch.Smart {
+	if audio {
+		// Nothing to probe: every audio packet is independently decodable.
+	} else if patch.Smart {
 		if !smartcut.Available() {
 			jsonError(w, http.StatusServiceUnavailable, "ffmpeg/ffprobe is not available on the server")
 			return
@@ -313,7 +331,9 @@ func (s *Server) handleCut(w http.ResponseWriter, r *http.Request) {
 		cutStart := time.Now()
 		var out scan.CutOutcome
 		var runErr error
-		if patch.Smart {
+		if audio {
+			out, runErr = scan.CutAudioFile(ctx, s.store, *lib, f.ID, rng, patch.SaveAsNew, f.Rating)
+		} else if patch.Smart {
 			// Live output and progress (job-queue item stage 7 follow-up —
 			// "report status just like encode/apply-profile"): the log
 			// shows the plan and each step, and the re-encoded head and tail
@@ -341,7 +361,7 @@ func (s *Server) handleCut(w http.ResponseWriter, r *http.Request) {
 		if runErr != nil && !refused {
 			s.report(ctx, telemetry.Signal{
 				Event: writeEvent(runErr), Library: f.Library, FileID: f.ID,
-				Path: f.Path, Detail: "cutting a video", Err: runErr,
+				Path: f.Path, Detail: "cutting " + string(kind), Err: runErr,
 			})
 		}
 		s.cuts.finish(job, out, runErr)
