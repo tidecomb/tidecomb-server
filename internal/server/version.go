@@ -211,6 +211,12 @@ var capabilities = []string{
 	// separately from video.cut so a client offers "Cut audio" only on a
 	// server that has the audio branch.
 	"audio.cut",
+	// GET /api/libraries reports effective_sort and effective_sort_dir for each
+	// library: the sort it opens in when the viewer has not chosen one (the
+	// library's default_sort, else its type's: date for video, photo and mixed,
+	// mtime for audio, newest first). A client with it stops keeping its own
+	// per-type table (TC-0142).
+	"library.effective_sort",
 	// Finished-job history on the Job Queue: GET /api/jobs gains
 	// "history" (finished jobs within the retention window, newest first)
 	// and "history_days" (0 = history off), and DELETE /api/jobs/history

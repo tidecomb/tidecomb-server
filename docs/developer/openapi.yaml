@@ -6714,7 +6714,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "library.effective_sort", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"
@@ -7131,11 +7131,11 @@ components:
           description: "Layout the library opens in; empty falls back to the per-type default (video→list, audio→table, photo/mixed→grid). All three layouts are valid for every library type. A viewer's manual toggle is remembered client-side and overrides this."
         default_sort:
           type: string
-          description: "List-view column the library opens sorted by when the viewer has not chosen an explicit sort; empty means the server default order (library, then path). Must be a sortable column that applies to the library's type, displayed or not (path, title, artist, album, album_artist, genre, date, rating, mtime). A column-header sort overrides it for that viewer until reset."
+          description: "List-view column the library opens sorted by when the viewer has not chosen an explicit sort. Empty means the type's default (see `effective_sort` on `GET /api/libraries`): newest first, by date for video, photo and mixed libraries and by modified time for audio. To open alphabetically, set `path`. Never applied to a text search, which stays ranked by relevance. Must be a sortable column that applies to the library's type, displayed or not (path, title, artist, album, album_artist, genre, date, rating, mtime). A column-header sort overrides it for that viewer until reset."
         default_sort_dir:
           type: string
           enum: [asc, desc]
-          description: "Direction default_sort orders in; empty means ascending. Ignored when default_sort is empty."
+          description: "Direction default_sort orders in; empty means ascending. Ignored when default_sort is empty, in which case the type's default direction applies."
         convert_quality:
           type: string
           enum: [low, medium, high]
@@ -7230,7 +7230,7 @@ components:
         structure: { type: string }
         columns: { type: array, items: { type: string } }
         default_view: { type: string, enum: [list, table, grid] }
-        default_sort: { type: string, description: "List-view column the library opens sorted by; empty means the server default order. Must be a sortable column that applies to the library's type; it need not be one of the displayed columns." }
+        default_sort: { type: string, description: "List-view column the library opens sorted by; empty means the type's default (newest first). Must be a sortable column that applies to the library's type; it need not be one of the displayed columns." }
         default_sort_dir: { type: string, enum: [asc, desc], description: "Direction default_sort orders in; empty means ascending." }
         convert_quality: { type: string, enum: [low, medium, high], description: "Audio re-encode preset for the `tidecomb convert` action (video- or audio-bearing library types only); empty means medium." }
         diagnostics: { type: string, enum: [errors, off], description: "Whether scans record per-file problems; empty means \"errors\". \"off\" also discards existing history on the next scan." }
@@ -7263,6 +7263,8 @@ components:
             trash_bytes: { type: integer, format: int64, description: "Cached size of this library's trash (.tc-trash/), last measured by a scan, a delete, a trash delete/empty, or a trash listing. The trash is deliberately never indexed, so this is never a live walk; work that retires files elsewhere (convert, cut, repair) leaves it stale until one of those runs." }
             trash_files: { type: integer, format: int64, description: "Cached file count of this library's trash, measured alongside trash_bytes." }
             trash_measured: { type: integer, format: int64, description: "Unix seconds when trash_bytes/trash_files were last measured. Omitted if never measured." }
+            effective_sort: { type: string, description: "The sort this library opens in when the viewer has not chosen one (capability `library.effective_sort`): its own `default_sort`, else its type's default, which is `date` for video, photo and mixed libraries and `mtime` for audio. Read-only and computed, so a type's default can change without a stored library changing. A client sends it as `sort` only for a query with no search text: a text search with no sort is ranked by relevance, and sending this would replace that ranking. A client without the capability keeps its own fallback." }
+            effective_sort_dir: { type: string, enum: [asc, desc], description: "The direction of effective_sort: the library's own default_sort_dir (empty is asc) when default_sort is set, else the type's default, which is desc for every type." }
 
     Collection:
       type: object

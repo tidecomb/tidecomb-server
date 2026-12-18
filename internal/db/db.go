@@ -178,16 +178,50 @@ func (s *Store) ensureSchema(ctx context.Context) error {
 	// After the columns exist, never before: an index on a generated column
 	// cannot be created until the column is there. See lateDerivedIndexSQL
 	// for why this runs on every open rather than living in filesIndexSQL.
+	hadSortIndex, err := s.indexExists(ctx, "idx_files_lib_sortdate")
+	if err != nil {
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx, lateDerivedIndexSQL); err != nil {
 		return fmt.Errorf("ensuring derived indexes: %w", err)
+	}
+	// A library-leading sort index ties with idx_files_no_gps unless the
+	// planner has statistics (see the note on it in schema.go), so a database
+	// that has just gained it is analyzed once here, not left until the
+	// scheduler's next pass. Idempotent: a later open finds the index.
+	if !hadSortIndex {
+		if err := s.Analyze(ctx); err != nil {
+			return err
+		}
 	}
 	// Sweep on open as well as on the scheduler's timer. Open is not a
 	// sufficient trigger — a server up for a month never reaches here
 	// again, which is why the scheduled job exists — but it is still a
 	// correct one, and it covers the short-lived CLI processes that never
 	// start a scheduler at all.
-	_, err := s.SweepSessions(ctx)
+	_, err = s.SweepSessions(ctx)
 	return err
+}
+
+// Analyze refreshes the query planner's statistics (ANALYZE). The planner needs
+// them to choose between indexes that look equal: without them idx_files_lib_sortdate
+// beats the smaller idx_files_no_gps for the "needs location" filter. It reads
+// every index once (about 160 ms per 100k files) and writes only sqlite_stat1, so
+// it is safe beside readers. PRAGMA optimize is not a substitute: measured, it
+// leaves that choice wrong.
+func (s *Store) Analyze(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, "ANALYZE"); err != nil {
+		return fmt.Errorf("analyzing: %w", err)
+	}
+	return nil
+}
+
+// indexExists reports whether an index of that name is present.
+func (s *Store) indexExists(ctx context.Context, name string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sqlite_master WHERE type='index' AND name=?`, name).Scan(&n)
+	return n > 0, err
 }
 
 // tableExists reports whether a table of that name is present.

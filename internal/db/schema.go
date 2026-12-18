@@ -199,16 +199,23 @@ CREATE INDEX IF NOT EXISTS idx_files_no_cover ON files(library) WHERE has_cover 
 -- LAST"; an ascending date sort cannot use it and sorts the rows, exactly as
 -- the mtime sort does today.
 --
--- ⚠️ There is deliberately NO (library, sort_date, mtime) index yet, though a
--- one-library browse would take 98 ms -> 3.7 ms from it (TC-0142 stage 2 wants
--- it). It breaks idx_files_no_gps: for "library = ? AND gps_lat IS NULL" both
--- indexes match the equality, there are no statistics to tell them apart, and
--- SQLite takes the one created later. On an upgraded database that is always
--- the new one, so the geo-fill query would fall back to a library-sized scan
--- (BenchmarkMissingGPSIndexed: 3.8 ms became about 63 ms at 100k) while a fresh database kept the fast
--- plan, the exact fresh-versus-upgraded split lateDerivedIndexSQL exists to
--- prevent. TestOpenUpgradesGeoColumnsAndIndex caught it. Whoever adds it must
--- first make that tie impossible (statistics, or a hint on the geo query).
+-- The same sort scoped to one library, which is the query every library opens
+-- with (TC-0142): 98 ms -> 3.7 ms over 100k files in a library holding a
+-- third of them.
+--
+-- ⚠️ idx_files_lib_sortdate is only safe because Open runs ANALYZE when it
+-- creates it (ensureSortIndexStats) and the scheduler runs it daily
+-- (JobAnalyze). It ties with idx_files_no_gps on "library = ? AND gps_lat IS
+-- NULL": both match the equality, and with no statistics SQLite takes the index
+-- created later. On an upgraded database that is always the new one, so the
+-- "needs location" filter would fall back to a library-sized scan (3.8 ms became
+-- about 63 ms at 100k) while a fresh database kept the fast plan, the exact
+-- fresh-versus-upgraded split this block exists to prevent.
+-- TestOpenUpgradesGeoColumnsAndIndex caught it. Measured: PRAGMA optimize does
+-- not break the tie; a full ANALYZE does (and keeps the genre, rating and
+-- date-sort plans right), at 159 ms per 100k files. Do not drop the ANALYZE, and
+-- do not add another (library, ...) index without re-checking that test.
+CREATE INDEX IF NOT EXISTS idx_files_lib_sortdate ON files(library, sort_date DESC, mtime DESC);
 CREATE INDEX IF NOT EXISTS idx_files_sortdate ON files(sort_date DESC, mtime DESC);
 `
 
@@ -497,7 +504,7 @@ CREATE INDEX IF NOT EXISTS idx_libevents_lib ON library_events(library, ts DESC,
 -- library id, or '' for a server-wide job with no library.
 CREATE TABLE IF NOT EXISTS job_runs (
   scope      TEXT NOT NULL,              -- library id, or '' for a server-wide job
-  job        TEXT NOT NULL,              -- 'scan'|'log_prune'|'temp_sweep'|'session_sweep'|'thumb_evict'|'upload_sweep'|'history_prune'|'artwork_prune'
+  job        TEXT NOT NULL,              -- 'scan'|'log_prune'|'temp_sweep'|'session_sweep'|'thumb_evict'|'upload_sweep'|'history_prune'|'artwork_prune'|'analyze'
   last_run   INTEGER NOT NULL DEFAULT 0, -- unix seconds, when the attempt started
   last_ok    INTEGER NOT NULL DEFAULT 0, -- unix seconds of the last success
   last_error TEXT NOT NULL DEFAULT '',   -- '' when the last run succeeded

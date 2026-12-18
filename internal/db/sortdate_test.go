@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -79,4 +80,61 @@ func TestOpenUpgradesSortDate(t *testing.T) {
 			t.Errorf("%s: sort_date = %v, want %q", id, got, w)
 		}
 	}
+}
+
+// The library-scoped sort index must not take the "needs location" filter's
+// plan from idx_files_no_gps on a database that GAINS it, which is every
+// upgrade: both match "library = ?", and with no statistics SQLite takes the
+// index created later. Open therefore analyzes when it creates the index.
+//
+// The size matters: with two rows the planner agrees by luck. This builds an
+// old database of 20,000 rows (a third of them in the library asked about),
+// drops the index as an upgrade would find it, and reopens.
+func TestOpenAnalyzesWhenTheSortIndexIsAdded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "up.db")
+	ctx := context.Background()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20000; i++ {
+		lib := []string{"pics", "music", "vids"}[i%3]
+		gps := ""
+		if i%2 == 0 {
+			gps = `,"gps":{"type":"Point","coordinates":[10.5,20.5]}`
+		}
+		doc := fmt.Sprintf(`{"library":"%s","path":"d%d/f%d.jpg","type":"photo","size":%d,"mtime":%d,"genre":"g%d","rating":%d%s}`,
+			lib, i%300, i, i, 1500000000+i*60, i%40, i%6, gps)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO files(id, doc) VALUES(?, json(?))`, fmt.Sprintf("%024d", i), doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	// The pre-upgrade shape: no library sort index, and no statistics.
+	for _, stmt := range []string{"DROP INDEX idx_files_lib_sortdate", "DROP TABLE IF EXISTS sqlite_stat1"} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	s.Close()
+
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	assertUsesIndex(t, s2, "idx_files_no_gps",
+		"SELECT id FROM files WHERE library = ? AND gps_lat IS NULL", "pics")
+	assertUsesIndex(t, s2, "idx_files_lib_sortdate",
+		"SELECT id FROM files WHERE library IN ('pics') ORDER BY sort_date DESC NULLS LAST, mtime DESC NULLS LAST, library, path LIMIT 100")
+	assertUsesIndex(t, s2, "idx_files_lib_genre",
+		"SELECT id FROM files WHERE library = 'pics' AND genre = 'g3'")
+	assertUsesIndex(t, s2, "idx_files_lib_rating",
+		"SELECT id FROM files WHERE library = 'pics' AND rating >= 4 ORDER BY library, path LIMIT 100")
 }
