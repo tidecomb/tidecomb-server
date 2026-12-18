@@ -9,7 +9,7 @@ The SQLite index is derived and disposable. Delete it, run `tidecomb scan`, and 
 rebuilds from the files. Nothing about your library is locked inside this tool,
 which is the entire point.
 
-[Screenshots](https://tidecomb.com/screenshots) · [Downloads](https://tidecomb.com/download) · [iPhone and iPad app](https://apps.apple.com/app/id6838970804)
+[Screenshots](https://tidecomb.com/screenshots) · [Downloads](https://tidecomb.com/download) · [iPhone and iPad app](https://apps.apple.com/app/id6838970804) · [Android app](https://play.google.com/store/apps/details?id=com.tidecomb.app)
 
 ---
 
@@ -226,8 +226,8 @@ automatic discovery of servers on your network. The Apple app also has
 Picture-in-Picture and a play queue. CarPlay support, to play in your vehicle, is
 coming soon. Android Auto is not supported yet. Both apps can sync
 collections for offline use. The app for iPhone and iPad is
-[on the App Store](https://apps.apple.com/app/id6838970804); the Mac app and a Google Play
-release of the Android app are coming soon.
+[on the App Store](https://apps.apple.com/app/id6838970804) and the Android app is
+[on Google Play](https://play.google.com/store/apps/details?id=com.tidecomb.app); the Mac app is coming soon.
 
 ## Status
 
@@ -246,9 +246,9 @@ Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 **The native Android and Apple apps** are a separate codebase, distributed as
 apps rather than published as source. Everything works the same through the web
 dashboard except the handful of things that only make sense on a phone (offline
-sync, camera-roll upload). What is free and what is paid in the apps hasn't been
-decided yet; pricing, if any, is meant to cover one developer's hosting costs,
-not to be a business.
+sync, camera-roll upload). The Android app is free to install and syncs
+up to 5 GB for free; a one-time purchase, Unlimited Sync, removes the limit. Pricing
+is meant to cover one developer's hosting costs, not to be a business.
 
 ## Supporting the project
 
