@@ -1825,6 +1825,15 @@ paths:
             size are stored inside the JSON document rather than in a column and are not
             sortable. `random` is a seeded shuffle — see `seed`. An unknown key is
             rejected with 400.
+
+            `date` orders by the file's date tag, and by its modified time (`mtime`) when
+            it has no date tag at all, so an undated file takes its place in the timeline
+            instead of sorting last. A date tag counts whatever its precision: a bare year
+            sorts as January 1st of that year, so a file with any date does not move when
+            it is edited. Files that tie on the date (one year is one tie for most music)
+            are ordered by modified time in the same direction. A date range filter
+            (`date_from`, `date_to`) is unaffected and never matches a file by its
+            modified time.
           schema:
             type: string
             enum: [path, title, artist, album, album_artist, genre, date, rating, mtime, random, relevance]
@@ -1832,7 +1841,7 @@ paths:
           in: query
           description: >
             Sort direction; `desc` reverses it. Files missing the sort field sort last in
-            both directions. Ignored for `sort=random`: the reverse of a shuffle is just
+            both directions (for `date`, a file with neither a date tag nor a modified time). Ignored for `sort=random`: the reverse of a shuffle is just
             another shuffle, so one seed always means one order.
           schema: { type: string, enum: [asc, desc], default: asc }
         - name: seed

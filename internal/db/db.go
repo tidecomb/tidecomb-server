@@ -296,6 +296,9 @@ var lateDerivedColumns = []struct{ name, def string }{
 	{"has_chapters", "INTEGER GENERATED ALWAYS AS (json_extract(doc,'$.video.chapters') IS NOT NULL) VIRTUAL"},
 	{"has_subtitles", "INTEGER GENERATED ALWAYS AS (json_extract(doc,'$.video.subtitles') IS NOT NULL OR json_extract(doc,'$.audio.subtitles') IS NOT NULL) VIRTUAL"},
 	{"has_cover", "INTEGER GENERATED ALWAYS AS (json_extract(doc,'$.video.cover_stream') IS NOT NULL OR json_extract(doc,'$.audio.has_cover') IS NOT NULL) VIRTUAL"},
+	// The date sort key (TC-0142). Built from sortDateSQL so it cannot drift
+	// from the filesTableSQL definition.
+	{"sort_date", "TEXT GENERATED ALWAYS AS (" + sortDateSQL + ") VIRTUAL"},
 }
 
 // ensureDerivedColumns adds any lateDerivedColumns the files table is
