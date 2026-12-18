@@ -219,7 +219,7 @@ func (s *Server) handleCut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !audiocut.Supported(f.Path) {
-			jsonError(w, http.StatusBadRequest, "this audio format cannot be cut losslessly yet (supported: .m4a)")
+			jsonError(w, http.StatusBadRequest, audiocut.Refusal(f.Path))
 			return
 		}
 	}

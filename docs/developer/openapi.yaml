@@ -3663,15 +3663,20 @@ paths:
         background. Poll `GET .../cut` until the job leaves `"running"`.
 
 
-        **An audio file** (capability `audio.cut`; `.m4a` only for now) is a
-        plain lossless stream copy with none of the video machinery: no
+        **An audio file** (capability `audio.cut`; `.m4a`, `.mp3`, `.flac`
+        and `.wav`) is cut losslessly with none of the video machinery: no
         keyframe probe and so no 422, and `smart`/`profile_id` are a 400.
-        The start is sample-exact; the end is the end of the audio frame
-        that holds it, so the result can run up to about one frame (23 ms
-        for AAC) past `end`, never short — `result.notes` says so. Tags,
-        cover art and rating are kept. A file with **chapters** is refused
-        (the trim would drop them) and so is any format not yet supported,
-        both as a 400 (the chapter refusal as the job's error).
+        `.m4a` and `.mp3` are stream copies whose start is sample-exact (a
+        priming frame is written ahead of it); their end is the end of the
+        audio frame that holds it, so the result can run up to about one
+        frame (23 ms AAC, 26 ms MP3) past `end`, never short. `.flac` and
+        `.wav` are decoded and encoded again to the same codec, which is
+        bit-exact PCM, so both ends are exact to the sample and the header
+        lengths are right. `result.notes` says which. Tags, cover art and
+        rating are kept. A file with **chapters** is refused (the trim
+        would drop them), as is any format not supported (Ogg Opus and
+        Vorbis name why), both as a 400 (the chapter refusal as the job's
+        error).
 
 
         **`smart: true`** requests a frame-exact cut instead: `start`/`end`
@@ -7919,7 +7924,7 @@ components:
         path: { type: string }
         new_id: { type: string, description: "Set only for \"Save as new\" — the id of the newly created file. A client resolves whichever of id/new_id names the record it should now show." }
         new_path: { type: string }
-        notes: { type: string, description: "Set by a smart cut that dropped something, and by every audio cut: names each audio or subtitle track the cut could not keep, with why, then the audio it kept — the same wording as an encode's notes (e.g. \"Audio 2: Apple spatial audio (APAC), 4 ch (dropped) — ffmpeg cannot decode it, so no MP4 can carry it. Kept Audio 1: AAC, stereo (encode)\"). A smart cut keeps every decodable audio track, every text subtitle (re-timed to the cut) and embedded cover art; a plain video cut keeps every stream, so it never sets this. An audio cut always sets it, to a line saying the start is exact and the end falls on the next audio frame boundary." }
+        notes: { type: string, description: "Set by a smart cut that dropped something, and by every audio cut: names each audio or subtitle track the cut could not keep, with why, then the audio it kept — the same wording as an encode's notes (e.g. \"Audio 2: Apple spatial audio (APAC), 4 ch (dropped) — ffmpeg cannot decode it, so no MP4 can carry it. Kept Audio 1: AAC, stereo (encode)\"). A smart cut keeps every decodable audio track, every text subtitle (re-timed to the cut) and embedded cover art; a plain video cut keeps every stream, so it never sets this. An audio cut always sets it, to a line saying either that the start is exact and the end falls on the next audio frame boundary (m4a, mp3) or that the cut is exact to the sample (flac, wav)." }
 
     EncodingProfile:
       type: object

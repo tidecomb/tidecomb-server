@@ -171,7 +171,7 @@ func TestCutRefusesChapters(t *testing.T) {
 
 func TestSupported(t *testing.T) {
 	for path, want := range map[string]bool{
-		"a.m4a": true, "A.M4A": true, "a.mp3": false, "a.m4b": false, "a.opus": false, "a.mp4": false,
+		"a.m4a": true, "A.M4A": true, "a.mp3": true, "a.flac": true, "a.wav": true, "a.aac": false, "a.m4b": false, "a.opus": false, "a.mp4": false,
 	} {
 		if Supported(path) != want {
 			t.Errorf("Supported(%q) = %v, want %v", path, !want, want)

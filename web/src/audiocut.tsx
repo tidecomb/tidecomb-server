@@ -8,8 +8,8 @@ import { Timeline } from "./waveform";
 
 // Extensions the server can cut losslessly. MIRRORS audiocut.Supported
 // (internal/audiocut): change the two together, and only once the server
-// has a measured test for the new format (TC-0249 stage 3 widens it).
-const AUDIO_CUT_EXTENSIONS = /\.m4a$/i;
+// has a measured test for the new format (TC-0249 stage 3: mp3, flac, wav).
+const AUDIO_CUT_EXTENSIONS = /\.(m4a|mp3|flac|wav)$/i;
 
 // audioCutSupported reports whether the server's audio cutter takes this
 // path. The server decides for real (a 400 otherwise); this only decides
@@ -47,7 +47,7 @@ export interface CutEditorProps {
 }
 
 // AudioCutter is the audio sibling of VideoCutter (TC-0249): lossless trim
-// of an m4a's start and end, checked against a waveform and by ear. There
+// of an audio file's start and end, checked against a waveform and by ear. There
 // are no keyframes (every audio packet decodes alone) and no smart cut, so
 // it is a fork of the video cutter's shell rather than a mode of it.
 export function AudioCutter({
@@ -289,7 +289,7 @@ export function AudioCutter({
   const disabledReason = !canEdit
     ? "Cutting requires audio library write access"
     : !supported
-      ? "Only .m4a files can be cut so far"
+      ? "Only .m4a, .mp3, .flac and .wav files can be cut (Ogg Opus and Vorbis cannot)"
       : !mounted
         ? "Library is offline — the file is not available; reconnect the source to edit"
         : !writable

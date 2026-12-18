@@ -32,11 +32,40 @@ const preroll = 0.1
 
 // formats are the extensions Write cuts. Each is added with its own measured
 // test (package comment), never on the strength of "ffmpeg can copy it".
-var formats = map[string]bool{".m4a": true}
+var formats = map[string]method{
+	".m4a":  copyAAC,
+	".mp3":  cutMP3,
+	".flac": reencode,
+	".wav":  reencode,
+}
+
+// method is how a format is cut: a stream copy with a priming frame (AAC), the
+// frame-level mp3 cutter (mp3.go), or a re-encode to the same lossless codec.
+type method int
+
+const (
+	copyAAC method = iota + 1
+	cutMP3
+	reencode
+)
 
 // Supported reports whether path has an extension Write cuts.
 func Supported(path string) bool {
-	return formats[strings.ToLower(filepath.Ext(path))]
+	return formats[strings.ToLower(filepath.Ext(path))] != 0
+}
+
+// Refusal is the message for an audio file Write will not cut, naming the
+// reason where there is a specific one; "" when the format is supported.
+func Refusal(path string) string {
+	switch ext := strings.ToLower(filepath.Ext(path)); ext {
+	case ".opus", ".ogg", ".oga", ".spx":
+		return "Ogg files (Opus, Vorbis) cannot be cut losslessly: a stream copy gets the start's preroll wrong and drops the tags"
+	default:
+		if formats[ext] != 0 {
+			return ""
+		}
+		return "this audio format cannot be cut losslessly (supported: .m4a, .mp3, .flac, .wav)"
+	}
 }
 
 // Available reports whether the tool Write needs is installed.
@@ -74,16 +103,52 @@ func Args(r Range) []string {
 	}
 }
 
-// Note is the line a finished cut reports: where it landed, since a stream copy
-// cannot end between frames.
-const Note = "Lossless: the start is exact; the end falls on the next audio frame boundary, up to a few tens of milliseconds late."
+// ReencodeSrcArgs and ReencodeArgs are for FLAC and WAV (TC-0249 stage 3). A
+// stream copy of either is not exact: measured, a FLAC cut begins up to a whole
+// frame early (122 samples here, up to 4096) and keeps the source's length and
+// MD5 in STREAMINFO, and a WAV cut ends on a 1024-sample packet. Decoding and
+// encoding the same lossless codec again is bit-exact PCM, sample-accurate at
+// both ends, with correct headers (STREAMINFO, the RIFF and data sizes).
+func ReencodeSrcArgs(r Range) []string {
+	return []string{"-ss", videocut.FormatSeconds(r.Start)}
+}
+
+// ReencodeArgs keeps every stream but data (FLAC's cover travels as a picture
+// block), tags kept, chapters not, the cover copied and the audio encoded as
+// codec ("flac", "pcm_s16le", ...).
+func ReencodeArgs(r Range, codec string) []string {
+	return []string{
+		"-t", videocut.FormatSeconds(r.End - r.Start),
+		"-map", "0", "-map", "-0:d",
+		"-map_metadata", "0",
+		"-map_chapters", "-1",
+		"-c:v", "copy",
+		"-c:a", codec,
+	}
+}
+
+// noteFrames is what a finished cut of m4a or mp3 reports: where it landed,
+// since a stream copy cannot end between frames.
+const noteFrames = "Lossless: the start is exact; the end falls on the next audio frame boundary, up to a few tens of milliseconds late."
+
+// noteExact is for the formats that are cut to the sample.
+const noteExact = "Lossless: cut to the sample. FLAC and WAV are re-encoded to the same codec, so the audio is bit-for-bit what the marks enclose."
+
+// Note is the line a finished cut of path reports.
+func Note(path string) string {
+	if formats[strings.ToLower(filepath.Ext(path))] == reencode {
+		return noteExact
+	}
+	return noteFrames
+}
 
 // Write copies the part of src described by r to dst. restoreRating, when
 // positive, is written back afterwards because ffmpeg's mov muxer drops the
 // rating atom (the same reason videocut.Write takes it).
 func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) error {
 	began := time.Now()
-	if !Supported(src) {
+	m := formats[strings.ToLower(filepath.Ext(src))]
+	if m == 0 {
 		return fmt.Errorf("%w: %s", ErrUnsupportedFormat, filepath.Ext(src))
 	}
 	tech, err := mediainfo.Probe(src)
@@ -94,13 +159,36 @@ func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) er
 		return fmt.Errorf("%w (%d of them)", ErrHasChapters, len(tech.Chapters))
 	}
 
+	if m == cutMP3 {
+		// The ID3v2 tag, rating included, is copied as it is: nothing to restore.
+		err = writeMP3(src, dst, r)
+		if err != nil {
+			slog.Error("audio cut", "path", src, "elapsed", time.Since(began), "err", err)
+			return err
+		}
+		slog.Info("audio cut", "path", src, "elapsed", time.Since(began))
+		return nil
+	}
+	srcArgs, args, format := SrcArgs(r), Args(r), ""
+	if m == reencode {
+		// remux.MuxFormat only knows the MP4 family, so name the muxer.
+		format = strings.TrimPrefix(strings.ToLower(filepath.Ext(src)), ".")
+		codec := "flac"
+		if strings.EqualFold(filepath.Ext(src), ".wav") {
+			if codec = tech.AudioCodec; !strings.HasPrefix(codec, "pcm_") {
+				return fmt.Errorf("%w: WAV holding %q (only PCM)", ErrUnsupportedFormat, codec)
+			}
+		}
+		srcArgs, args = ReencodeSrcArgs(r), ReencodeArgs(r, codec)
+	}
 	err = remux.Run(ctx, remux.Spec{
 		Src:     src,
 		Dst:     dst,
 		Label:   "cut",
 		Prefix:  "tccut",
-		SrcArgs: SrcArgs(r),
-		Args:    Args(r),
+		SrcArgs: srcArgs,
+		Args:    args,
+		Format:  format,
 		Fixup: func(tmp string) error {
 			if restoreRating == nil || *restoreRating <= 0 {
 				return nil

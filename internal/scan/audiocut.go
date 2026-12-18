@@ -33,6 +33,6 @@ func CutAudioFile(ctx context.Context, s *db.Store, lib config.Library, id strin
 	remuxElapsed := time.Since(remuxStart)
 
 	res, err := commitCutResult(ctx, s, lib, id, rel, src, tmp, saveAsNew, overallStart, remuxElapsed, "audio cut")
-	res.Notes = audiocut.Note
+	res.Notes = audiocut.Note(src)
 	return res, err
 }
