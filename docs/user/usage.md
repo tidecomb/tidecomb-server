@@ -423,7 +423,8 @@ A file's page shows a pencil (**Edit metadata**) and three menus next to its tit
 
 - **File**: download, rename, move to a folder, organize, add to a
   collection, and delete.
-- **Edit**: metadata, chapters, subtitles, thumbnail, and cutting a video.
+- **Edit**: metadata, chapters, subtitles, thumbnail, and cutting a video or
+  an audio file.
 - **Tools**: convert, encode, transcribe, check for damage, repair, and
   copying metadata between the file and the index.
 
@@ -441,6 +442,35 @@ iPhone HEIC photos rotate whether they were taken upright or sideways. Some
 files cannot be rotated: RAW photos get no menu items, and the page says why
 when it refuses one, such as a HEIC with no rotation setting of its own
 (which includes many made by converting another photo to HEIC).
+
+**Cutting audio.** **Edit > Cut audio** trims the start and end of an `.m4a`,
+`.mp3`, `.flac` or `.wav` file, for anyone who can edit its library. The editor
+shows the cover art, a waveform (click it to load; it reads the whole file) and a
+scrub bar. Move the playhead and press **i** to set the in-point and **o** to set
+the out-point; the part between them is what is kept. The keys that move the
+playhead are the ones the other editors use: **←/→** 20 seconds, **Shift+←/→** 1
+minute, **,** and **.** 1 second, **[** and **]** 0.1 second, **Space** to play
+and pause, and **?** lists them all. To judge a mark by ear, **Audition in**
+plays the 2 seconds after the in-point and **Audition out** plays the 2 seconds
+before the out-point, each stopping on its mark. Neither button has a key.
+**Save cut** replaces the file and sends the original to the library's trash;
+**Save as new** leaves the original alone and writes a sibling named like
+`track (cut).m4a`. Tags, cover art and rating are kept. The cut runs as a job and
+appears in the Job Queue.
+
+A cut is never a lossy re-encode, but "lossless" differs by format. For `.m4a`
+and `.mp3` the audio is copied, not decoded: the start is exact, and the end
+falls on the end of the audio frame that holds it, so the file can run up to one
+frame (about 23 ms for AAC, 26 ms for MP3) past the out-point, never short. The
+editor's finest step is 0.1 second, so you will not see this while editing; the
+finished job says where the cut landed. For `.flac` and `.wav` the audio is
+decoded and written again with the same lossless codec, so the cut is exact to
+the sample at both ends and the samples are identical, but the file's size can
+differ a little from what the same length of the original took, and the cut takes
+longer than a copy. Some files are refused with a message saying why: **Ogg**
+files (Opus and Vorbis) cannot be cut losslessly, because a copy gets the start
+wrong and drops the tags, and a file with **chapters** (an audiobook, say) is
+refused, because trimming would silently lose or misplace them.
 
 **Subtitles.** **Edit > Edit subtitles** is on every video, including one
 with no subtitles yet. In the editor, **+ Add track** starts a new track:
