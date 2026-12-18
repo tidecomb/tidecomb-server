@@ -1153,6 +1153,18 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   border: 1px solid var(--border);
 }
 .waveform-lane canvas { display: block; width: 100%; height: 100%; }
+/* The wait (or failure) of a lane that loaded itself: plain words over the flat
+   line, not a spinner. Never takes a click, so the lane still seeks. */
+.waveform-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
 /* The unloaded waveform (Timeline before its click): a thin strip in the
    lane's place, so the editors start compact and fetch nothing. The
    margin stands in for the zoom row's, which only appears once loaded. */

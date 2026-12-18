@@ -392,6 +392,7 @@ export function AudioCutter({
         duration={duration}
         currentTime={currentTime}
         laneClassName="audiocut-waveform-lane"
+        autoLoad
         maxZoom={1024}
         onSeek={seekTo}
         onScrubStart={handleScrubStart}
