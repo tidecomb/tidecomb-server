@@ -19,9 +19,8 @@ only a random session id, so individual sessions can be revoked
 - **Global admin** (`admin` flag on the account): full access to every
   library, plus the Admin page — create/delete users, set passwords,
   toggle admin, and assign per-library roles.
-- **Library admin** (`roles: {<library>: "admin"}`): may update
-  metadata and add/remove content *within that library* (enforcement
-  hook `identity.canWrite`; there are no write endpoints on media yet).
+- **Library admin** (`roles: {<library>: "admin"}`): may change that
+  library's files: edit metadata, upload, organize, move and delete.
 - **Read-only / viewer** (`roles: {<library>: "viewer"}`): browse,
   search, and stream that library.
 - **No role on a library** = the library is invisible: it is absent
@@ -34,6 +33,14 @@ user-to-library role mappings only. Library definitions (paths, types,
 admin-only for add/edit/remove/scan — and stored in the database. The
 database *path* itself is the one thing that cannot live in the database
 (`--db-path` / `$TIDECOMB_DB_PATH`).
+
+Collections are shared separately from libraries. The account that created
+one is its owner (a global admin counts as owner too), and it can be shared
+with other accounts as **viewer** or **admin**.
+
+A **device token** is for uploading from one device. It is tied to one
+library its creator can write to, and can upload to it but not stream,
+change or delete what is there.
 
 ## Configuring credentials
 

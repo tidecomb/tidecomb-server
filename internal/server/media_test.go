@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
@@ -243,6 +244,50 @@ func TestRenderHeifProducesJPEG(t *testing.T) {
 	}
 }
 
+// testdata/rotated.heic is stored the way a phone stores a portrait: 160x120
+// pixels, red on the left and blue on the right, with a quarter turn clockwise
+// recorded both in the container and as EXIF Orientation 6. Upright it is
+// 120x160, red above blue. It is a checked-in file so that the sips path and
+// the libheif path (the container image) are held to the same input.
+func TestHEICRenderIsUpright(t *testing.T) {
+	if !haveSips() && !haveHeifThumbnailer() && !haveHeifConvert() {
+		t.Skip("no HEIC decoder available")
+	}
+	dst := filepath.Join(t.TempDir(), "out.jpg")
+	if err := generateImage(filepath.Join("testdata", "rotated.heic"), dst, 0, 160, nil); err != nil {
+		t.Fatalf("generateImage: %v", err)
+	}
+	f, err := os.Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		t.Fatalf("decoding the render: %v", err)
+	}
+	size := img.Bounds().Size()
+	if size.X != 120 || size.Y != 160 {
+		t.Fatalf("render is %dx%d, want 120x160", size.X, size.Y)
+	}
+	if r, _, b, _ := img.At(60, 40).RGBA(); r < b {
+		t.Error("top of the render is not red: turned the wrong way")
+	}
+	if r, _, b, _ := img.At(60, 120).RGBA(); b < r {
+		t.Error("bottom of the render is not blue: turned the wrong way")
+	}
+	// A viewer that reads the tag would turn these upright pixels again.
+	if haveExiftool() {
+		out, err := exec.Command("exiftool", "-s3", "-n", "-Orientation", dst).CombinedOutput()
+		if err != nil {
+			t.Fatalf("exiftool: %v: %s", err, out)
+		}
+		if o := strings.TrimSpace(string(out)); o != "" && o != "1" {
+			t.Errorf("render still carries orientation %s", o)
+		}
+	}
+}
+
 // synthHEIC is a small HEIC, made by whichever encoder this machine has.
 func synthHEIC(t *testing.T) string {
 	t.Helper()
@@ -272,6 +317,7 @@ func TestRenderCacheNamesArePrunable(t *testing.T) {
 		"view3840-0123456789abcdef01234567-1764642553-4096-0.jpg",
 		"full6000-0123456789abcdef01234567-1764642553-4096-0.jpg",
 		"thumb640-0123456789abcdef01234567-1764642553-4096-5.jpg",
+		"thumb320-0123456789abcdef01234567-1764642553-4096-0-r1.jpg",
 	} {
 		if _, _, _, ok := thumbcache.ParseName(name); !ok {
 			t.Errorf("ParseName(%q) = false; thumb_evict would never collect it", name)

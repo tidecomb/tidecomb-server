@@ -123,19 +123,42 @@ func (p Plan) DroppedSubtitles() []string {
 	return codecs
 }
 
-// SubtitleNote is a human-readable line describing a subtitle track this
-// plan will drop, empty when there is nothing to say. It exists so a
+// styleNote warns that an ASS/SSA track is kept as text only: it becomes
+// mov_text, which carries none of its styling, positioning or karaoke
+// timing. Empty when the plan has no such track or cannot be carried out.
+func (p Plan) styleNote() string {
+	n := 0
+	for _, t := range p.Subtitles {
+		switch strings.ToLower(t.Codec) {
+		case "ass", "ssa":
+			if t.Keep {
+				n++
+			}
+		}
+	}
+	if n == 0 || !p.OK() {
+		return ""
+	}
+	return fmt.Sprintf("%d ASS/SSA subtitle track(s) become plain text — styling, positioning and karaoke timing are lost", n)
+}
+
+// SubtitleNote is a human-readable line describing what this plan does to
+// subtitle tracks (a bitmap track dropped, an ASS/SSA track losing its
+// styling), empty when there is nothing to say. It exists so a
 // caller can fold a dropped bitmap track into the same plan-description
 // text a Refusal already gets, rather than the drop happening silently —
 // mov_text (MP4-family's only text subtitle codec) has no bitmap-to-text
 // encoder, so this is the honest alternative to failing the whole remux.
 func (p Plan) SubtitleNote() string {
-	dropped := p.DroppedSubtitles()
-	if len(dropped) == 0 {
-		return ""
+	var notes []string
+	if dropped := p.DroppedSubtitles(); len(dropped) > 0 {
+		notes = append(notes, fmt.Sprintf("dropping %d bitmap subtitle track(s) (%s) — no encoder can convert a bitmap subtitle to text",
+			len(dropped), strings.Join(dropped, ", ")))
 	}
-	return fmt.Sprintf("dropping %d bitmap subtitle track(s) (%s) — no encoder can convert a bitmap subtitle to text",
-		len(dropped), strings.Join(dropped, ", "))
+	if n := p.styleNote(); n != "" {
+		notes = append(notes, n)
+	}
+	return strings.Join(notes, ". ")
 }
 
 // OK reports whether the plan can be carried out.
@@ -414,6 +437,9 @@ func (p Plan) Fates(streams []mediainfo.Stream) []mediainfo.StreamFate {
 func (p Plan) Notes(streams []mediainfo.Stream, audioCodec string) string {
 	var notes []string
 	if n := mediainfo.DropNote(p.Fates(streams)); n != "" {
+		notes = append(notes, n)
+	}
+	if n := p.styleNote(); n != "" {
 		notes = append(notes, n)
 	}
 	if name, ok := limitedDecodeAudio[strings.ToLower(strings.TrimSpace(audioCodec))]; ok && p.OK() && p.Audio == Copy {

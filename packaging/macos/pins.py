@@ -110,8 +110,8 @@ def fetch(cache, components):
 
 def extract_dmg(image, wanted, dest):
     mount = tempfile.mkdtemp(prefix="pin-mount-")
-    attach = ["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, str(image)]
-    # An image with a license agreement waits for a "y" on stdin.
+    attach = ["diskutil", "image", "attach", "--nobrowse", "--readOnly", "--mountPoint", mount, str(image)]
+    # A license agreement prompt gets a "y"; no pinned image has one today.
     if subprocess.run(attach, input="y\n", text=True, stdout=subprocess.DEVNULL).returncode != 0:
         die(f"could not mount {image}")
     try:
@@ -125,7 +125,7 @@ def extract_dmg(image, wanted, dest):
             else:
                 die(f"{image.name}: {relative} is not in the disk image")
     finally:
-        subprocess.run(["hdiutil", "detach", "-quiet", mount], check=False)
+        subprocess.run(["diskutil", "eject", mount], stdout=subprocess.DEVNULL, check=False)
 
 
 def extract(cache, out, components):

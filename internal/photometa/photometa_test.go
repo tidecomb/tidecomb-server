@@ -6,35 +6,35 @@ import (
 )
 
 const sample = `[{
-  "SourceFile": "/media/pictures/2026/07 - California/IMG_3163.HEIC",
-  "DateTimeOriginal": "2026:07:18 18:57:52",
+  "SourceFile": "/media/pictures/2001/03 - Example Trip/IMG_0001.HEIC",
+  "DateTimeOriginal": "2001:02:03 04:05:06",
   "Model": "iPhone 17 Pro",
   "ImageWidth": 5712,
   "ImageHeight": 4284,
-  "GPSLatitude": 36.5785,
-  "GPSLongitude": -118.2923,
-  "GPSAltitude": 1200.5,
+  "GPSLatitude": 12.3456,
+  "GPSLongitude": -65.4321,
+  "GPSAltitude": 100.5,
   "GPSAltitudeRef": 1,
-  "GPSImgDirection": 287.6,
+  "GPSImgDirection": 123.4,
   "GPSHPositioningError": 2.2,
-  "LocationCreatedCity": "Lone Pine",
+  "LocationCreatedCity": "Exampleville",
   "City": "ignored-lower-priority",
-  "LocationCreatedProvinceState": "California",
+  "LocationCreatedProvinceState": "Example State",
   "Country-PrimaryLocationName": "United States",
   "LocationCreatedCountryCode": "US",
-  "Sub-location": "Whitney Portal",
+  "Sub-location": "Example Landing",
   "Keywords": ["Landscape","Mountains"]
 },{
-  "SourceFile": "/media/pictures/2025/IMG_0249.jpeg",
-  "DateTimeOriginal": "2025:11:29 12:45:52",
+  "SourceFile": "/media/pictures/2002/IMG_0002.jpeg",
+  "DateTimeOriginal": "2002:03:04 05:06:07",
   "Rating": 4,
   "Title": "Sunset",
   "ImageDescription": "Golden hour",
   "Model": "iPhone 17 Pro",
   "ImageWidth": 4032,
   "ImageHeight": 3024,
-  "City": "Fort Bragg",
-  "Province-State": "CA",
+  "City": "Sampleton",
+  "Province-State": "EX",
   "Country-PrimaryLocationName": "USA",
   "Keywords": "Sunset"
 },{
@@ -51,20 +51,20 @@ func TestParse(t *testing.T) {
 	}
 
 	heic := metas[0]
-	if heic.Date != "2026-07-18 18:57:52" {
+	if heic.Date != "2001-02-03 04:05:06" {
 		t.Errorf("date normalization: %q", heic.Date)
 	}
 	if heic.Camera != "iPhone 17 Pro" || heic.Width != 5712 || heic.Height != 4284 {
 		t.Errorf("heic fields: %+v", heic)
 	}
-	if heic.GPSLat == nil || *heic.GPSLat != 36.5785 || heic.GPSLon == nil || *heic.GPSLon != -118.2923 {
+	if heic.GPSLat == nil || *heic.GPSLat != 12.3456 || heic.GPSLon == nil || *heic.GPSLon != -65.4321 {
 		t.Errorf("gps: %+v", heic)
 	}
 	// GPSAltitudeRef 1 = below sea level, so the magnitude is negated.
-	if heic.Altitude == nil || *heic.Altitude != -1200.5 {
+	if heic.Altitude == nil || *heic.Altitude != -100.5 {
 		t.Errorf("altitude: %+v", heic.Altitude)
 	}
-	if heic.Direction == nil || *heic.Direction != 287.6 {
+	if heic.Direction == nil || *heic.Direction != 123.4 {
 		t.Errorf("direction: %+v", heic.Direction)
 	}
 	if heic.Accuracy == nil || *heic.Accuracy != 2.2 {
@@ -74,9 +74,9 @@ func TestParse(t *testing.T) {
 		t.Errorf("rating should be nil when absent")
 	}
 	// Place: LocationCreated (IPTC Extension) wins over the flat City.
-	if heic.City != "Lone Pine" || heic.State != "California" ||
+	if heic.City != "Exampleville" || heic.State != "Example State" ||
 		heic.Country != "United States" || heic.CountryCode != "US" ||
-		heic.Sublocation != "Whitney Portal" {
+		heic.Sublocation != "Example Landing" {
 		t.Errorf("heic place: %+v", heic)
 	}
 	// exiftool renders several keywords as a JSON array.
@@ -95,7 +95,7 @@ func TestParse(t *testing.T) {
 		t.Errorf("gps should be nil when absent")
 	}
 	// Place from IPTC-IIM only (Province-State / Country-PrimaryLocationName).
-	if jpg.City != "Fort Bragg" || jpg.State != "CA" || jpg.Country != "USA" {
+	if jpg.City != "Sampleton" || jpg.State != "EX" || jpg.Country != "USA" {
 		t.Errorf("jpg place: %+v", jpg)
 	}
 	// A single keyword comes back as a bare string, not an array.

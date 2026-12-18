@@ -489,9 +489,6 @@ COPY --from=czkawka-notices /notices /usr/share/doc/czkawka-cli
 COPY LICENSE NOTICE scripts/image-sources/SOURCE.txt /usr/share/doc/tidecomb/
 COPY --from=build /notices/go /usr/share/doc/tidecomb/third-party/go
 COPY --from=web /notices/web /usr/share/doc/tidecomb/third-party/web
-# Short alias for the same binary.
-RUN ln -s tidecomb /usr/local/bin/mm
-
 # The image must hold no libdvdcss and no DVD or Blu-ray library (TC-0207),
 # whether as a package, a file, or code built into a program, where no package
 # or file name would show it. So every program and shared library is searched

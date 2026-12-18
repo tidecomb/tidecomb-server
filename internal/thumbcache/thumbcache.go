@@ -308,6 +308,17 @@ func ParseName(name string) (id string, kind string, mtime int64, ok bool) {
 		if _, err := strconv.ParseFloat(parts[4], 64); err != nil {
 			return "", "", 0, false // t must be numeric
 		}
+	case 6:
+		// {kind}{maxEdge}-{id}-{mtime}-{size}-{t}-r{rev}
+		if !isKind(parts[0]) || !isDigits(parts[3]) {
+			return "", "", 0, false
+		}
+		if _, err := strconv.ParseFloat(parts[4], 64); err != nil {
+			return "", "", 0, false // t must be numeric
+		}
+		if rev, found := strings.CutPrefix(parts[5], "r"); !found || !isDigits(rev) {
+			return "", "", 0, false
+		}
 	default:
 		return "", "", 0, false
 	}

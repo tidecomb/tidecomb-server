@@ -325,8 +325,9 @@ func TestWithSubtitlesKeepsText(t *testing.T) {
 	if got := p.DroppedSubtitles(); len(got) != 0 {
 		t.Errorf("DroppedSubtitles() = %v, want none", got)
 	}
-	if note := p.SubtitleNote(); note != "" {
-		t.Errorf("SubtitleNote() = %q, want empty when nothing is dropped", note)
+	// The ASS track is kept, so the only note is about its styling.
+	if note := p.SubtitleNote(); strings.Contains(note, "dropping") || !strings.Contains(note, "ASS/SSA") {
+		t.Errorf("SubtitleNote() = %q, want the styling warning and no drop", note)
 	}
 }
 
@@ -562,5 +563,22 @@ func TestArgsTagsCopiedHEVC(t *testing.T) {
 	}
 	if has(PlanLossless("h264", "aac").Args(QualityMedium)) {
 		t.Error("h264 must not be tagged hvc1")
+	}
+}
+
+// An ASS/SSA track survives only as plain mov_text, so both the dashboard's
+// note and the CLI's say its styling is lost. Other text tracks say nothing.
+func TestStyledSubtitlesAreNamed(t *testing.T) {
+	for _, codec := range []string{"ass", "ssa"} {
+		p := PlanLossless("h264", "aac").WithSubtitles([]string{codec, "subrip"})
+		for name, note := range map[string]string{"Notes": p.Notes(nil, "aac"), "SubtitleNote": p.SubtitleNote()} {
+			if !strings.Contains(note, "1 ASS/SSA subtitle track(s) become plain text") {
+				t.Errorf("%s for %s = %q, want the styling warning", name, codec, note)
+			}
+		}
+	}
+	p := PlanLossless("h264", "aac").WithSubtitles([]string{"subrip"})
+	if note := p.Notes(nil, "aac") + p.SubtitleNote(); note != "" {
+		t.Errorf("subrip note = %q, want none", note)
 	}
 }

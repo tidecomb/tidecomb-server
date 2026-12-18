@@ -18,4 +18,4 @@ trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/$(basename "$APP")"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname "$(basename "$APP" .app)" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+diskutil image create from --format UDZO --volumeName "$(basename "$APP" .app)" "$STAGE" "$DMG" >/dev/null

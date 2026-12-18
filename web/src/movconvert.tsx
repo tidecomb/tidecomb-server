@@ -113,7 +113,8 @@ export function MovConvertModal({
             </div>
             <div className="bulk-note">
               Tags, rating, date, chapters, GPS location, every audio
-              track and text subtitles all survive. Only what an MP4
+              track and the text of text subtitles all survive (ASS/SSA
+              styling does not). Only what an MP4
               cannot hold is dropped — a .mov's Apple-only companion
               streams (spatial audio), an extra audio track in a codec MP4
               does not support, bitmap subtitles — and each file below
