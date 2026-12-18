@@ -17,12 +17,19 @@ export interface Library {
   // toggle is remembered client-side and overrides this.
   default_view?: string;
   // default_sort is the list-view column the library opens sorted by when
-  // the viewer has not clicked a column header; empty/undefined = the
-  // server default order (library, then path). Must be a sortable
-  // column for the library's type; it need not be displayed. default_sort_dir is "asc" | "desc"
+  // the viewer has not clicked a column header; empty/undefined = the type's
+  // default (see effective_sort). Must be a sortable column for the library's
+  // type; it need not be displayed. default_sort_dir is "asc" | "desc"
   // (empty = asc), ignored when default_sort is empty.
   default_sort?: string;
   default_sort_dir?: string;
+  // effective_sort and effective_sort_dir are what the library opens in when
+  // the viewer has not chosen: default_sort if set, else the type's default
+  // (date for video, photo and mixed, mtime for audio, newest first). Computed
+  // by the server and read-only; absent from a server without the
+  // library.effective_sort capability. Use librarySort, not these directly.
+  effective_sort?: string;
+  effective_sort_dir?: string;
   // Cached trash stats, measured by a scan and by every delete or trash
   // change the server makes (the trash is deliberately never indexed, so
   // this is never a live figure). Same fields Settings >

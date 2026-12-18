@@ -36,7 +36,7 @@ import {
   PLAYABLE_KINDS,
   PlayControls,
   resolveColumns,
-  sortableColumns,
+  librarySort,
   SelectionActions,
   Sidebar,
   TableSelection,
@@ -314,21 +314,22 @@ export default function App() {
   // overrides this; a stale default (a column that no longer applies to the
   // library's type) is ignored, falling back to the server's library/path order.
   //
+  // The default is the server's effective_sort (the library's own, else its
+  // type's: newest first), and it is **never applied to a text search**: with
+  // search text and no sort the viewer chose, the server ranks by relevance,
+  // and sending a sort would replace that ranking with a list of every match by
+  // date. A filter without text (rating, keyword, kind) is browsing and gets it.
+  //
   // The home (no scope, no filter) with home_screen "newest" lists every
   // readable file newest capture date first — what the Apple client's All
   // Libraries shows — unless the viewer picked a sort.
   const homeNewest = !hasActiveQuery(params) && homeScreen === "newest";
   const effectiveParams = useMemo<SearchParams>(() => {
     if (homeNewest && !params.sort) return { ...params, sort: "date", order: "desc" };
-    if (params.sort || !currentLib?.default_sort) return params;
-    if (!sortableColumns(currentLib.type).includes(currentLib.default_sort)) {
-      return params;
-    }
-    return {
-      ...params,
-      sort: currentLib.default_sort,
-      order: currentLib.default_sort_dir === "desc" ? "desc" : undefined,
-    };
+    if (params.sort || params.q?.trim() || !currentLib) return params;
+    const s = librarySort(currentLib);
+    if (!s) return params;
+    return { ...params, sort: s.key, order: s.desc ? "desc" : undefined };
   }, [params, currentLib, homeNewest]);
 
   // openSearchColl is the saved search currently open, if any — hoisted

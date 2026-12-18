@@ -2429,6 +2429,9 @@ interface ColumnDef {
   width?: number; // default width; omitted = flexes to fill (path)
   cellClass?: string;
   title?: (f: MediaFile) => string | undefined;
+  // headerTitle is the tooltip on the column header, for a column whose name
+  // does not say what it holds or sorts by.
+  headerTitle?: string;
   render: (f: MediaFile, prefix?: string) => React.ReactNode;
 }
 
@@ -2443,7 +2446,7 @@ export const COLUMN_DEFS: Record<string, ColumnDef> = {
   title: { label: "Title", sortKey: "title", types: ALL, width: 260, title: (f) => f.title, render: (f) => f.title ?? "–" },
   album: { label: "Album", sortKey: "album", types: AV, width: 180, title: (f) => f.album, render: (f) => f.album ?? "–" },
   album_artist: { label: "Album Artist", sortKey: "album_artist", types: AV, width: 180, render: (f) => f.album_artist ?? "–" },
-  date: { label: "Date", sortKey: "date", types: ALL, width: 100, render: (f) => (f.date ? f.date.slice(0, 10) : "–") },
+  date: { label: "Date", sortKey: "date", headerTitle: "Sorts by the date tag, or by the file's modified time when it has none", types: ALL, width: 100, render: (f) => (f.date ? f.date.slice(0, 10) : "–") },
   comment: { label: "Comment", types: AV, width: 200, title: (f) => f.comment, render: (f) => f.comment ?? "–" },
   catalog_number: { label: "Catalog #", types: AV, width: 110, render: (f) => f.catalog_number ?? "–" },
   track: { label: "Track", numeric: true, types: AV, width: 60, render: (f) => f.track ?? "–" },
@@ -2528,6 +2531,31 @@ export function resolveColumns(type?: string, columns?: string[]): string[] {
 // so both the settings picker and the browse default-sort logic build on it.
 export function sortableColumns(type?: string): string[] {
   return availableColumns(type).filter((k) => COLUMN_DEFS[k]?.sortKey);
+}
+
+// defaultSortForType is the sort a library of this type opens in when it sets
+// none: newest first, by date for video, photo and mixed and by modified time
+// for audio. It mirrors config.DefaultSortFor in Go and exists only to name the
+// default in the settings picker, where the type being edited may not be the
+// saved one: what the dashboard actually applies is the server's
+// effective_sort (librarySort). Change them together.
+export function defaultSortForType(type?: string): { key: SortKey; desc: boolean } {
+  const t = type === "music" ? "audio" : type;
+  const visual = t === "video" || t === "photo" || t === "photos" || t === "mixed";
+  return { key: visual ? "date" : "mtime", desc: true };
+}
+
+// librarySort is the sort the dashboard opens a library in when the viewer has
+// not chosen one. The server reports it (effective_sort, effective_sort_dir:
+// the library's own default sort, else its type's). A listing without those
+// fields, from a server older than the capability, falls back to the library's
+// own default sort alone. A key that no longer applies to the library's type is
+// ignored, so a stale value cannot reach the server as a 400.
+export function librarySort(lib: Library): { key: SortKey; desc: boolean } | undefined {
+  const key = lib.effective_sort ?? lib.default_sort;
+  if (!key || !sortableColumns(lib.type).includes(key)) return undefined;
+  const dir = lib.effective_sort ? lib.effective_sort_dir : lib.default_sort_dir;
+  return { key: key as SortKey, desc: dir === "desc" };
 }
 
 const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
@@ -2926,6 +2954,7 @@ export function FileTable({
                   (def.sortKey && onSort ? " sortable" : "")
                 }
                 onClick={() => clickSort(def.sortKey)}
+                title={def.headerTitle}
               >
                 {def.label}
                 {sort && sort.key === def.sortKey ? (sort.desc ? " ↓" : " ↑") : ""}
