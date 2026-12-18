@@ -206,6 +206,11 @@ var capabilities = []string{
 	// the lane empty on an older server rather than polling an endpoint
 	// that 404s forever.
 	"waveform",
+	// POST/GET /api/files/{id}/cut accepts an audio file (m4a): a lossless
+	// trim with no keyframe check and no smart cut (TC-0249). Advertised
+	// separately from video.cut so a client offers "Cut audio" only on a
+	// server that has the audio branch.
+	"audio.cut",
 	// Finished-job history on the Job Queue: GET /api/jobs gains
 	// "history" (finished jobs within the retention window, newest first)
 	// and "history_days" (0 = history off), and DELETE /api/jobs/history

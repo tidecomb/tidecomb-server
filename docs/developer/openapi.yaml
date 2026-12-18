@@ -3641,9 +3641,10 @@ paths:
   /files/{id}/cut:
     post:
       tags: [edit]
-      summary: Start a lossless or smart (frame-exact) trim
+      summary: Start a lossless or smart (frame-exact) trim of a video or audio file
       description: >
-        Requires library write access + a writable mount; video files only.
+        Requires library write access + a writable mount; video and audio
+        files only.
         Keeps `[start, end)` and discards the rest — either **Save cut**
         (in place, the original retired to the library's trash) or **Save
         as new** (`save_as_new: true`, a second file and record, original
@@ -3660,6 +3661,17 @@ paths:
         checking can catch; only the remux itself (and, for a smart cut,
         the wait for a shared `--transcode-sessions` slot) runs in the
         background. Poll `GET .../cut` until the job leaves `"running"`.
+
+
+        **An audio file** (capability `audio.cut`; `.m4a` only for now) is a
+        plain lossless stream copy with none of the video machinery: no
+        keyframe probe and so no 422, and `smart`/`profile_id` are a 400.
+        The start is sample-exact; the end is the end of the audio frame
+        that holds it, so the result can run up to about one frame (23 ms
+        for AAC) past `end`, never short — `result.notes` says so. Tags,
+        cover art and rating are kept. A file with **chapters** is refused
+        (the trim would drop them) and so is any format not yet supported,
+        both as a 400 (the chapter refusal as the job's error).
 
 
         **`smart: true`** requests a frame-exact cut instead: `start`/`end`
@@ -6688,7 +6700,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"
@@ -7907,7 +7919,7 @@ components:
         path: { type: string }
         new_id: { type: string, description: "Set only for \"Save as new\" — the id of the newly created file. A client resolves whichever of id/new_id names the record it should now show." }
         new_path: { type: string }
-        notes: { type: string, description: "Smart cut only, and only when it dropped something: names each audio or subtitle track the cut could not keep, with why, then the audio it kept — the same wording as an encode's notes (e.g. \"Audio 2: Apple spatial audio (APAC), 4 ch (dropped) — ffmpeg cannot decode it, so no MP4 can carry it. Kept Audio 1: AAC, stereo (encode)\"). A smart cut keeps every decodable audio track, every text subtitle (re-timed to the cut) and embedded cover art; a plain cut keeps every stream, so it never sets this." }
+        notes: { type: string, description: "Set by a smart cut that dropped something, and by every audio cut: names each audio or subtitle track the cut could not keep, with why, then the audio it kept — the same wording as an encode's notes (e.g. \"Audio 2: Apple spatial audio (APAC), 4 ch (dropped) — ffmpeg cannot decode it, so no MP4 can carry it. Kept Audio 1: AAC, stereo (encode)\"). A smart cut keeps every decodable audio track, every text subtitle (re-timed to the cut) and embedded cover art; a plain video cut keeps every stream, so it never sets this. An audio cut always sets it, to a line saying the start is exact and the end falls on the next audio frame boundary." }
 
     EncodingProfile:
       type: object

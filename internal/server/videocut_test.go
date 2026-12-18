@@ -232,16 +232,18 @@ func TestCutForbiddenWithoutWriteAccess(t *testing.T) {
 
 // TestCutRejectsNonVideo is the video-only gate.
 func TestCutRejectsNonVideo(t *testing.T) {
-	h, photoID, audioID, _ := thumbMixedServer(t)
+	// An audio file is cut too since TC-0249 (audiocut_test.go); only a photo,
+	// which has no timeline, is refused here.
+	h, photoID, _, _ := thumbMixedServer(t)
 
 	for _, tc := range []struct{ name, id string }{
-		{"photo", photoID}, {"audio", audioID},
+		{"photo", photoID},
 	} {
 		w := send(t, h, "POST", "/api/files/"+tc.id+"/cut", `{"start":0,"end":1}`)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: got %d, want 400 (%s)", tc.name, w.Code, w.Body)
 		}
-		if !strings.Contains(w.Body.String(), "video files only") {
+		if !strings.Contains(w.Body.String(), "video and audio files only") {
 			t.Errorf("%s: unexpected reason: %s", tc.name, w.Body)
 		}
 	}
