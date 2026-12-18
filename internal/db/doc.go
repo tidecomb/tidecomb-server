@@ -103,6 +103,7 @@ type VideoMeta struct {
 	PixFmt         string  `json:"pix_fmt,omitempty"`         // "yuv420p10le"
 	BitDepth       int     `json:"bit_depth,omitempty"`       // derived from PixFmt
 	FrameRate      float64 `json:"frame_rate,omitempty"`      // average, frames/second
+	Rotation       int     `json:"rotation,omitempty"`        // clockwise degrees to turn the frame for display: 90, 180, 270
 	ColorRange     string  `json:"color_range,omitempty"`     // "tv" / "pc"
 	ColorSpace     string  `json:"color_space,omitempty"`     // "bt709", "bt2020nc"
 	ColorTransfer  string  `json:"color_transfer,omitempty"`  // "smpte2084" (PQ), "arib-std-b67" (HLG)

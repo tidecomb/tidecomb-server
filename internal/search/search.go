@@ -407,7 +407,12 @@ type Result struct {
 	// PixFmt is the video's ffprobe pixel format, video only. A device needs
 	// it to tell a 10-bit or 4:2:2 picture, which its decoder for the codec
 	// may not take, from an ordinary one. nil when the record has none.
-	PixFmt     *string   `json:"pix_fmt,omitempty" yaml:"pix_fmt,omitempty"`
+	PixFmt *string `json:"pix_fmt,omitempty" yaml:"pix_fmt,omitempty"`
+	// Rotation is the clockwise turn (90, 180 or 270) a player must apply to
+	// show a video upright: a phone clip keeps landscape pixels plus a flag.
+	// Width and height stay the coded size. nil when the video needs none or
+	// the record predates the field.
+	Rotation   *int      `json:"rotation,omitempty" yaml:"rotation,omitempty"`
 	Camera     *string   `json:"camera,omitempty" yaml:"camera,omitempty"`
 	GPSLat     *float64  `json:"gps_lat,omitempty" yaml:"gps_lat,omitempty"`
 	GPSLon     *float64  `json:"gps_lon,omitempty" yaml:"gps_lon,omitempty"`
@@ -845,6 +850,7 @@ func toResult(f *db.File) Result {
 		r.AudioCodec = strp(f.Video.AudioCodec)
 		r.Bitrate = i64p(f.Video.Bitrate)
 		r.PixFmt = strp(f.Video.PixFmt)
+		r.Rotation = intp(f.Video.Rotation)
 		r.Chapters = f.Video.Chapters
 		r.Subtitles = f.Video.Subtitles
 		r.CoverStream = f.Video.CoverStream

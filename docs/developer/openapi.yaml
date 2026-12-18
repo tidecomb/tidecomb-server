@@ -6812,6 +6812,18 @@ components:
         audio_codec: { type: string }
         bitrate: { type: integer, format: int64 }
         pix_fmt: { type: string, description: "Video only: the ffprobe pixel format of the first real video stream. A client deciding whether it can decode a file needs it, since a decoder for the codec may not take 10-bit or 4:2:2. Absent when the file does not say, or on a record last extracted by a server older than the field (a metadata refresh fills it). Not a search filter.", example: "yuv420p10le" }
+        rotation:
+          type: integer
+          enum: [90, 180, 270]
+          description: >
+            Video only: the clockwise turn, in degrees, a player must apply to show the video
+            upright. A phone records landscape pixels plus a rotation flag, so `width` and
+            `height` stay the coded (sensor) size and a portrait clip reports `rotation: 90`
+            with width greater than height. A player that honors the flag needs nothing; one
+            that ignores it (a Roku, say) should play the compatible version, which the
+            server already turns. Absent when the video needs no turn, or on a record last
+            extracted by a server older than the field (a metadata refresh fills it). Not a
+            search filter.
         camera: { type: string, description: "Photo only." }
         gps_lat: { type: number, description: "Capture latitude (photo or video)." }
         gps_lon: { type: number, description: "Capture longitude (photo or video)." }
