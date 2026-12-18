@@ -106,9 +106,8 @@ type Library struct {
 	// DefaultSort is the list-view column the dashboard sorts this library
 	// by when the viewer has not chosen an explicit sort. Empty = the
 	// server default order (library, then path). It must be a *sortable*
-	// column (see sortableColumns) that is also one of the library's
-	// displayed Columns — sorting by a hidden column would be invisible.
-	// Validated in ValidateLibrary.
+	// column (see sortableColumns) that applies to the library's type. It
+	// need not be one of the displayed Columns. Validated in ValidateLibrary.
 	DefaultSort string `json:"default_sort,omitempty"`
 	// DefaultSortDir is the direction DefaultSort orders in: "asc" or
 	// "desc". Empty = ascending. Ignored when DefaultSort is empty.
@@ -873,21 +872,11 @@ func ValidateLibrary(lib *Library) error {
 		if !sortableColumns[lib.DefaultSort] {
 			return fmt.Errorf("default_sort %q is not a sortable column", lib.DefaultSort)
 		}
-		// It must be a column the library actually shows: sorting by a
-		// hidden field gives an order the viewer cannot see or toggle.
-		cols := lib.Columns
-		if len(cols) == 0 {
-			cols = DefaultColumns(lib.Type)
-		}
-		shown := false
-		for _, c := range cols {
-			if c == lib.DefaultSort {
-				shown = true
-				break
-			}
-		}
-		if !shown {
-			return fmt.Errorf("default_sort %q must be one of the library's displayed columns", lib.DefaultSort)
+		// The column need not be displayed: a viewer who hides a column can
+		// still have the library open sorted by it. It must exist for the
+		// type, though: album on a photo library would sort on nothing.
+		if !ValidColumnKeys(lib.Type)[lib.DefaultSort] {
+			return fmt.Errorf("default_sort %q does not apply to a %s library", lib.DefaultSort, NormalizeType(lib.Type))
 		}
 	}
 	if lib.ConvertQuality != "" {

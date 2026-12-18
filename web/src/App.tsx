@@ -311,8 +311,8 @@ export default function App() {
   // params.sort) re-applies it. It is threaded through the query, the list's
   // sort indicator, and the play/queue entry points so the queue order
   // matches what is shown. A column-header click writes params.sort and
-  // overrides this; a stale default (its column no longer displayed) is
-  // ignored, falling back to the server's library/path order.
+  // overrides this; a stale default (a column that no longer applies to the
+  // library's type) is ignored, falling back to the server's library/path order.
   //
   // The home (no scope, no filter) with home_screen "newest" lists every
   // readable file newest capture date first — what the Apple client's All
@@ -321,7 +321,7 @@ export default function App() {
   const effectiveParams = useMemo<SearchParams>(() => {
     if (homeNewest && !params.sort) return { ...params, sort: "date", order: "desc" };
     if (params.sort || !currentLib?.default_sort) return params;
-    if (!sortableColumns(currentLib.type, currentLib.columns).includes(currentLib.default_sort)) {
+    if (!sortableColumns(currentLib.type).includes(currentLib.default_sort)) {
       return params;
     }
     return {

@@ -7122,7 +7122,7 @@ components:
           description: "Layout the library opens in; empty falls back to the per-type default (video→list, audio→table, photo/mixed→grid). All three layouts are valid for every library type. A viewer's manual toggle is remembered client-side and overrides this."
         default_sort:
           type: string
-          description: "List-view column the library opens sorted by when the viewer has not chosen an explicit sort; empty means the server default order (library, then path). Must be one of the library's displayed, sortable columns (path, title, artist, album, album_artist, genre, date, rating, mtime). A column-header sort overrides it for that viewer until reset."
+          description: "List-view column the library opens sorted by when the viewer has not chosen an explicit sort; empty means the server default order (library, then path). Must be a sortable column that applies to the library's type, displayed or not (path, title, artist, album, album_artist, genre, date, rating, mtime). A column-header sort overrides it for that viewer until reset."
         default_sort_dir:
           type: string
           enum: [asc, desc]
@@ -7221,7 +7221,7 @@ components:
         structure: { type: string }
         columns: { type: array, items: { type: string } }
         default_view: { type: string, enum: [list, table, grid] }
-        default_sort: { type: string, description: "List-view column the library opens sorted by; empty means the server default order. Must be a displayed, sortable column." }
+        default_sort: { type: string, description: "List-view column the library opens sorted by; empty means the server default order. Must be a sortable column that applies to the library's type; it need not be one of the displayed columns." }
         default_sort_dir: { type: string, enum: [asc, desc], description: "Direction default_sort orders in; empty means ascending." }
         convert_quality: { type: string, enum: [low, medium, high], description: "Audio re-encode preset for the `tidecomb convert` action (video- or audio-bearing library types only); empty means medium." }
         diagnostics: { type: string, enum: [errors, off], description: "Whether scans record per-file problems; empty means \"errors\". \"off\" also discards existing history on the next scan." }

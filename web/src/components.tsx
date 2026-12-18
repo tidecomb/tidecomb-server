@@ -2522,13 +2522,12 @@ export function resolveColumns(type?: string, columns?: string[]): string[] {
   return chosen.length > 0 ? chosen : defaultColumns(type);
 }
 
-// sortableColumns returns a library's displayed columns that the server can
-// order a browse by — the intersection of its resolved column selection and
-// the columns that carry a sortKey. This is exactly the set that is valid
-// as a default_sort (see config.ValidateLibrary), so both the settings
-// picker and the browse default-sort logic build on it.
-export function sortableColumns(type?: string, columns?: string[]): string[] {
-  return resolveColumns(type, columns).filter((k) => COLUMN_DEFS[k]?.sortKey);
+// sortableColumns returns the columns of a library type that the server can
+// order a browse by: those that carry a sortKey, displayed or not. This is
+// exactly the set that is valid as a default_sort (see config.ValidateLibrary),
+// so both the settings picker and the browse default-sort logic build on it.
+export function sortableColumns(type?: string): string[] {
+  return availableColumns(type).filter((k) => COLUMN_DEFS[k]?.sortKey);
 }
 
 const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(

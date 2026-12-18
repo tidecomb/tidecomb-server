@@ -18,8 +18,8 @@ export interface Library {
   default_view?: string;
   // default_sort is the list-view column the library opens sorted by when
   // the viewer has not clicked a column header; empty/undefined = the
-  // server default order (library, then path). Must be one of the
-  // displayed, sortable columns. default_sort_dir is "asc" | "desc"
+  // server default order (library, then path). Must be a sortable
+  // column for the library's type; it need not be displayed. default_sort_dir is "asc" | "desc"
   // (empty = asc), ignored when default_sort is empty.
   default_sort?: string;
   default_sort_dir?: string;

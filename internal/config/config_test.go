@@ -83,12 +83,19 @@ func TestValidateLibraryDefaultSort(t *testing.T) {
 		t.Errorf("valid size default_sort rejected: %v", err)
 	}
 
-	// A sortable column that is NOT displayed is rejected: mtime is not in
+	// A sortable column that is NOT displayed is accepted: mtime is not in
 	// the video default columns and Columns is empty.
-	notShown := Library{ID: "c", Path: "/media/c", Type: MediaTypeVideo,
-		DefaultSort: "mtime"}
-	if err := ValidateLibrary(&notShown); err == nil {
-		t.Error("expected a default_sort not among displayed columns to be rejected")
+	hidden := Library{ID: "c", Path: "/media/c", Type: MediaTypeVideo,
+		DefaultSort: "mtime", DefaultSortDir: "desc"}
+	if err := ValidateLibrary(&hidden); err != nil {
+		t.Errorf("a default_sort that is not displayed was rejected: %v", err)
+	}
+
+	// A column that does not apply to the type is rejected, displayed or not.
+	wrongType := Library{ID: "f", Path: "/media/f", Type: MediaTypePhoto,
+		DefaultSort: "album"}
+	if err := ValidateLibrary(&wrongType); err == nil {
+		t.Error("expected a default_sort that does not apply to the type to be rejected")
 	}
 
 	// A bad direction is rejected.
