@@ -1227,6 +1227,13 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
 /* Reserved for the waveform (decision 4) — same column width as the video
    and the scrub bar above/below it. */
 .cutter-waveform-lane { height: 22px; margin-top: 6px; }
+/* The audio cutter: cover art in place of the video, and a waveform lane
+   taller than the video cutter's strip because the waveform is the main
+   surface there. */
+.audiocut-stage { display: flex; justify-content: center; margin: 8px 0; }
+.audiocut-art { width: min(100%, 240px); aspect-ratio: 1; object-fit: contain; border-radius: 6px; background: #000; }
+.audiocut-art.noimg { display: flex; align-items: center; justify-content: center; background: var(--panel, transparent); }
+.audiocut-waveform-lane { height: 72px; margin-top: 6px; }
 /* The chapter editor's lane: taller than the cutter's reserved strip, not
    as tall as the subtitle editor's main editing surface. */
 .chapter-waveform { height: 48px; }

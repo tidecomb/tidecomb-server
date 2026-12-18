@@ -155,3 +155,17 @@ export const THUMBNAIL_PICKER_SHORTCUTS: { group: string; rows: ShortcutRow[] }[
   { group: "Playback", rows: EDITOR_PLAYBACK_ROWS },
   { group: "Thumbnail", rows: [{ keys: ["?"], label: "Show these shortcuts" }] },
 ];
+
+// AUDIO_CUTTER_SHORTCUTS is the audio cutter's table (its ⓘ and ?). The
+// audition buttons are mouse-only, described in the editor's hint.
+export const AUDIO_CUTTER_SHORTCUTS: { group: string; rows: ShortcutRow[] }[] = [
+  { group: "Playback", rows: EDITOR_PLAYBACK_ROWS },
+  {
+    group: "Cut",
+    rows: [
+      { keys: ["i"], label: "Set the in-point at the playhead" },
+      { keys: ["o"], label: "Set the out-point at the playhead" },
+      { keys: ["?"], label: "Show these shortcuts" },
+    ],
+  },
+];

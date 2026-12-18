@@ -65,7 +65,7 @@ import { EncodeApplyModal } from "./encodeapply";
 import { DuplicatesView } from "./duplicates";
 import { ChapterEditor } from "./chapters";
 import { ThumbnailPicker } from "./thumbnailpicker";
-import { VideoCutter } from "./videocut";
+import { CutRoute } from "./cutroute";
 import { SubtitleEditor } from "./subtitles";
 import { FileDetail, loadAutoAdvance } from "./detail";
 import { PopupPlayer, useAudioSession } from "./popup";
@@ -1101,7 +1101,7 @@ export default function App() {
       ) : fileRoute?.cut ? (
         <div className="main">
           <div className="content">
-            <VideoCutter
+            <CutRoute
               id={fileRoute.id}
               libTypes={libTypes}
               libWritable={libWritable}
