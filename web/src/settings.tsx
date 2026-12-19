@@ -563,15 +563,17 @@ function LibraryActions({
       )}
       {confirming?.confirm && (
         <Modal title={confirming.label.replace("…", "")} onClose={() => setConfirming(undefined)}>
-          <p>{confirming.confirm(lib.name, lib.file_count.toLocaleString())}</p>
-          <p className="hint">
-            It runs in the background — you can leave this page.
-          </p>
-          <div className="modal-footer">
-            <button onClick={() => setConfirming(undefined)}>Cancel</button>
-            <button className="primary" onClick={() => launch(confirming.mode)}>
-              Start
-            </button>
+          <div className="modal-body">
+            <p>{confirming.confirm(lib.name, lib.file_count.toLocaleString())}</p>
+            <p className="hint">
+              It runs in the background — you can leave this page.
+            </p>
+            <div className="modal-footer">
+              <button onClick={() => setConfirming(undefined)}>Cancel</button>
+              <button className="primary" onClick={() => launch(confirming.mode)}>
+                Start
+              </button>
+            </div>
           </div>
         </Modal>
       )}
@@ -3839,18 +3841,20 @@ function DangerZone({ lib, onRemoved }: { lib: Library; onRemoved: () => void })
       {error && <div className="error">{error}</div>}
       {confirming && (
         <Modal title={`Remove ${lib.name}?`} onClose={() => setConfirming(false)}>
-          <p>
-            Its {lib.file_count.toLocaleString()} indexed {lib.file_count === 1 ? "file is" : "files are"}{" "}
-            dropped from the database, along with their places in collections. The files on disk
-            are not touched.
-          </p>
-          <div className="modal-footer">
-            <button type="button" onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-            <button type="button" className="danger" onClick={remove} disabled={busy}>
-              {busy ? "Removing…" : "Remove library"}
-            </button>
+          <div className="modal-body">
+            <p>
+              Its {lib.file_count.toLocaleString()} indexed {lib.file_count === 1 ? "file is" : "files are"}{" "}
+              dropped from the database, along with their places in collections. The files on disk
+              are not touched.
+            </p>
+            <div className="modal-footer">
+              <button type="button" onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+              <button type="button" className="danger" onClick={remove} disabled={busy}>
+                {busy ? "Removing…" : "Remove library"}
+              </button>
+            </div>
           </div>
         </Modal>
       )}
