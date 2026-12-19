@@ -7,7 +7,7 @@ nothing.
 
 Each step ends as one of:
   OK       nothing to do
-  REVIEW   a newer version exists: read its notes and decide
+  REVIEW   a newer version exists, or something needs a person's look: read it and decide
   FAIL     fix before building
   NOT RUN  could not be checked, which is not a pass
 
@@ -15,12 +15,14 @@ Exits 1 on FAIL or NOT RUN. Usage: python3 -I scripts/release-check/check.py
 """
 
 import datetime
+import hashlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -204,12 +206,41 @@ def image_ubuntu():
     return "OK", f"{pinned}, the newest LTS"
 
 
+def crate_notices():
+    """The notices the image carries for czkawka's Rust crates (TC-0207). Nothing in the
+    build fails on a gap, so this is where a stale folder or a crate with no notice shows:
+    the lock is read from the source archive the Dockerfile pins by digest."""
+    version = found(r"^ARG CZKAWKA_VERSION=(\S+)", "Dockerfile")
+    digest = found(r"^ARG CZKAWKA_SOURCE_SHA256=(\S+)", "Dockerfile")
+    cache = ROOT / ".cache" / "image-crates" / version
+    cache.mkdir(parents=True, exist_ok=True)
+    archive, lock = cache / "source.tar.gz", cache / "Cargo.lock"
+    if not archive.exists() or hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+        url = f"https://github.com/qarmin/czkawka/archive/refs/tags/{version}.tar.gz"
+        out = run(["curl", "-sSfL", "--retry", "5", "--retry-all-errors", "-o", str(archive), url])
+        if out.returncode:
+            raise OSError(f"{url}: {out.stderr.strip()}")
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+            raise OSError(f"{url} does not match the Dockerfile's CZKAWKA_SOURCE_SHA256")
+    with tarfile.open(archive) as tar:
+        lock.write_bytes(tar.extractfile(f"czkawka-{version}/Cargo.lock").read())
+    out = run([sys.executable, "-I", "scripts/image-sources/czkawka_crates.py", "check", str(lock), str(cache / "crates")])
+    lines = out.stdout.strip().splitlines()
+    if not lines or "to look at" not in lines[-1]:
+        return "NOT RUN", (out.stdout + out.stderr)[-1500:]
+    summary = f"czkawka {version}: {lines[-1]}"
+    if out.returncode == 0:
+        return "OK", summary
+    return "REVIEW", "\n".join(lines[:-1] + [summary, "fix in scripts/image-sources/crate-licenses/ (see the docs for TC-0207)"])
+
+
 def main():
     results = []
     for name, step in (("Go versions", go_versions), ("Shared pins agree", shared_pins),
                        ("Go vulnerabilities", vulnerabilities), ("Dependencies and secrets", dependencies),
                        ("DMG pins", dmg_pins), ("Image FFmpeg", image_ffmpeg), ("Image libvmaf", image_libvmaf),
-                       ("Image Node", image_node), ("Image Ubuntu", image_ubuntu), ("Scanner pins", scanner_pins)):
+                       ("Image Node", image_node), ("Image Ubuntu", image_ubuntu), ("Scanner pins", scanner_pins),
+                       ("Crate notices", crate_notices)):
         try:
             state, detail = step()
         except (OSError, ValueError, KeyError, AttributeError, subprocess.CalledProcessError) as err:

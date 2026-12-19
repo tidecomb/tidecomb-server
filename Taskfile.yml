@@ -626,7 +626,7 @@ tasks:
     desc: >-
       One command for the checks before a release: release:check, then the test suite in the image on
       this machine's architecture and on IMAGE_TEST_DOCKER_HOST's. Starts Colima if needed and stops it
-      at the end. Stops at the first failure; the REVIEW pins and the crate notices are still read by hand
+      at the end. Stops at the first failure; what is left for a person is the REVIEW lines
     cmds:
       # One VM start and stop around all three: each step's own wrapper then finds Docker up and
       # leaves it alone.

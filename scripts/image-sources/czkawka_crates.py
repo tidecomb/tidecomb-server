@@ -14,10 +14,12 @@ Not every package carries its license. crate-licenses/<name>-<version>/ beside
 this script holds what was added for such a crate, with an ORIGIN.txt saying
 where each file came from and why it applies. Folders are matched by exact
 version, and nothing fails when a crate has no notice or a folder matches no
-crate: after a czkawka bump, read CRATES.tsv and look again (TC-0207).
+crate: `check` reports both (it is part of `task release:check`), and after a
+czkawka bump the rest is read from CRATES.tsv by hand (TC-0207).
 
     czkawka_crates.py fetch   <Cargo.lock> <crates dir>
     czkawka_crates.py notices <Cargo.lock> <crates dir> <output dir>
+    czkawka_crates.py check   <Cargo.lock> <crates dir>     exit 1 when it finds something
 """
 
 import collections
@@ -160,10 +162,71 @@ def notices(lock, directory, out, skip=OTHER_PLATFORMS):
     print(f"notices in {out}; {without} crates ship no license file; files added for {supplemented} crates")
 
 
+def shipped_notices(crate_file):
+    """The notice files a downloaded .crate carries, as `notices` would copy them."""
+    found = []
+    with tarfile.open(crate_file) as archive:
+        for member in archive.getmembers():
+            parts = pathlib.PurePosixPath(member.name).parts
+            if member.isfile() and len(parts) >= 2 and ".." not in parts and is_notice(parts[1:]):
+                found.append("/".join(parts[1:]))
+    return found
+
+
+FOLDER = re.compile(r"^(?P<name>.+?)-(?P<version>\d+\.\d+\.\d+.*)$")
+
+
+def findings(crates, shipped, folders):
+    """What needs a person's look after a czkawka bump, as sentences; none when clean.
+
+    crates   [(name, version, checksum)] from closure()
+    shipped  {"name-version": [notice files the crate itself carries]}
+    folders  names of the crate-licenses/ folders
+
+    A folder that matches no crate in the lock is silently unused, so it is reported
+    (with the version the lock has now, which is usually why). A crate that ships no
+    notice and has no folder of ours is a gap in the notices the image carries."""
+    stems = {f"{name}-{version}" for name, version, _ in crates}
+    versions = collections.defaultdict(list)
+    for name, version, _ in crates:
+        versions[name].append(version)
+    out = []
+    for folder in sorted(folders):
+        if folder in stems:
+            continue
+        match = FOLDER.match(folder)
+        now = versions.get(match["name"]) if match else None
+        if now:
+            out.append(f"stale folder {folder}: the lock has {match['name']} {', '.join(sorted(now))} now; "
+                       "see whether its added files still apply, then rename or replace it")
+        else:
+            out.append(f"stale folder {folder}: no crate by that name is reached any more; delete it")
+    for name, version, _ in crates:
+        stem = f"{name}-{version}"
+        if not shipped.get(stem) and stem not in folders:
+            out.append(f"no notice for {stem}: the crate ships no license file and nothing is added for it")
+    return out
+
+
+def check(lock, directory, skip=OTHER_PLATFORMS):
+    crates = closure(lock, skip)
+    fetch(lock, directory, skip)
+    directory = pathlib.Path(directory)
+    shipped = {f"{n}-{v}": shipped_notices(directory / f"{n}-{v}.crate") for n, v, _ in crates}
+    folders = [p.name for p in ADDED.iterdir() if p.is_dir()] if ADDED.is_dir() else []
+    problems = findings(crates, shipped, folders)
+    for line in problems:
+        print(line)
+    print(f"{len(crates)} crates, {len(folders)} folders of added notices, {len(problems)} to look at")
+    sys.exit(1 if problems else 0)
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "fetch":
         fetch(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 5 and sys.argv[1] == "notices":
         notices(*sys.argv[2:])
+    elif len(sys.argv) == 4 and sys.argv[1] == "check":
+        check(sys.argv[2], sys.argv[3])
     else:
         sys.exit(__doc__)
