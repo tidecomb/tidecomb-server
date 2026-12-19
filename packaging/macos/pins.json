@@ -99,20 +99,20 @@
   },
   {
    "name": "lame",
-   "version": "4.0",
+   "version": "4.1",
    "kind": "bottle",
    "license": "LGPL-2.0-or-later",
    "copyleft": true,
    "repo": "lame",
-   "sha256": "b0fe0cfb39c74a53b7635833fe3293a62c886b084bc5ccc8ed7cd177803182e4",
+   "sha256": "a1d93a3d4659ba1ed1ceba8893fabb148b059da0815e950ca67ffcad03b96f70",
    "license_files": [
     "COPYING",
     "LICENSE"
    ],
    "sources": [
     {
-     "url": "https://downloads.sourceforge.net/project/lame/lame/4.0/lame-4.0.tar.gz",
-     "sha256": "3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb"
+     "url": "https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz",
+     "sha256": "9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11"
     }
    ]
   },
@@ -456,17 +456,17 @@
   },
   {
    "name": "czkawka",
-   "version": "12.0.1",
+   "version": "12.0.2",
    "kind": "file",
    "file": "czkawka_cli",
    "license": "MIT (czkawka_cli; its crates have their own licenses, LGPL-2.1 and MPL-2.0 among them)",
    "copyleft": true,
-   "url": "https://github.com/qarmin/czkawka/releases/download/12.0.1/mac_czkawka_cli_heif_avif_arm64",
-   "sha256": "cfe0fbc66042414bd5b4603446ff1614a006fc4e067183df0451df8d8c32a31d",
+   "url": "https://github.com/qarmin/czkawka/releases/download/12.0.2/mac_czkawka_cli_heif_avif_arm64",
+   "sha256": "1726e981650c77eb8605ae2debd620b9184d4a29356c8d4b437bfbfc6566b46a",
    "sources": [
     {
-     "url": "https://github.com/qarmin/czkawka/archive/refs/tags/12.0.1.tar.gz",
-     "sha256": "0503f6969a2184fbe2b6b6d786a4ae1b50779f4ce62b57223d1407c70f500587"
+     "url": "https://github.com/qarmin/czkawka/archive/refs/tags/12.0.2.tar.gz",
+     "sha256": "b9e1722ac2625aa0c5861eac6499cafe9e4e7cc0bc9a429c8c3ad6c1e8cd68f1"
     }
    ],
    "source_license_files": [
