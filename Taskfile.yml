@@ -553,8 +553,8 @@ tasks:
     cmds:
       - scripts/with-docker.sh task image:sources:run
 
+  # Run through scripts/with-docker.sh, so it has no desc and is not listed.
   image:sources:run:
-    internal: true
     cmds:
       # The image workflow is the only way an image is published, and it
       # publishes this beside it (scripts/image-sources/). Run this to find a
@@ -632,8 +632,8 @@ tasks:
       # leaves it alone.
       - scripts/with-docker.sh task release:prep:steps
 
+  # Run through scripts/with-docker.sh, so it has no desc and is not listed.
   release:prep:steps:
-    internal: true
     cmds:
       - task: release:check
       - task: image:test
