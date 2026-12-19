@@ -348,18 +348,19 @@ def release_notes(version):
     # The image shares this release's number (since 0.2.2), so the notes name it exactly: `latest`
     # moves, and a release's notes must keep pointing at the image it was cut with. The draft is made
     # before the image is published, so the image must be published before the draft is.
+    # Order: the tested, mature builds first (macOS, the image), the experimental one (Windows) last.
     return (f"## macOS (Apple Silicon, macOS 26 or later)\n\n"
             f"- `{dmg}`: signed and notarized.\n"
             f"- `{archive}`: where the source of the bundled GPL, LGPL and MPL software is, with the build "
             f"recipes. The same list is in the app under Contents/Resources/licenses/SOURCES.txt.\n\n"
-            f"## Windows (amd64, experimental)\n\n"
-            f"- `tidecomb-{version}-windows-amd64.zip`: a portable build. It is experimental and is not code-signed.\n"
-            f"- `tidecomb-{version}-windows-sources.tar.gz`: where the source of the bundled GPL, LGPL and MPL "
-            f"software is, with the build recipes.\n\n"
             f"## Container image (`linux/amd64` and `linux/arm64`)\n\n"
             f"```\ndocker pull {IMAGE}:{version}\n```\n\n"
             f"Its source is the image `{IMAGE}:{version}-source`. "
-            f"[Package page, with every version]({PACKAGE_PAGE}).\n")
+            f"[Package page, with every version]({PACKAGE_PAGE}).\n\n"
+            f"## Windows (amd64, experimental)\n\n"
+            f"- `tidecomb-{version}-windows-amd64.zip`: a portable build. It is experimental and is not code-signed.\n"
+            f"- `tidecomb-{version}-windows-sources.tar.gz`: where the source of the bundled GPL, LGPL and MPL "
+            f"software is, with the build recipes.\n")
 
 
 def after_build(version, candidate):
