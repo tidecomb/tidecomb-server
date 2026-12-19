@@ -103,7 +103,7 @@ jobs:
 
       # Same version as GOVULNCHECK in Taskfile.yml.
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   build:
     needs: check

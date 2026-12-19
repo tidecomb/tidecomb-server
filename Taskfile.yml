@@ -32,7 +32,7 @@ vars:
   # hand-edit to :latest.
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
   CHECKOV_IMAGE: bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511
-  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.10.0
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   # Named docker volume holding Trivy's vulnerability DB between runs.
   TRIVY_CACHE: tidecomb-trivy-cache
   # Directories the filesystem/IaC scanners should ignore.
