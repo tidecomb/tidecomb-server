@@ -40,7 +40,7 @@ DAYS = 7
 
 
 def get(url, headers=()):
-    command = ["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20", "--max-time", "60"]
+    command = ["curl", "-fsSL", "--retry", "5", "--retry-all-errors", "--connect-timeout", "20", "--max-time", "60"]
     for header in headers:
         command += ["-H", header]
     result = subprocess.run(command + [url], capture_output=True, text=True)

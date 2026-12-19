@@ -57,7 +57,7 @@ def host_go():
 
 
 def go_versions():
-    out = run(["curl", "-sSfL", "-m", "60", "https://go.dev/dl/?mode=json"])
+    out = run(["curl", "-sSfL", "--retry", "5", "--retry-all-errors", "-m", "60", "https://go.dev/dl/?mode=json"])
     if out.returncode:
         return "NOT RUN", f"go.dev: {out.stderr.strip()}"
     # The supported lines, newest patch of each: "1.27" -> "go1.27.5".
@@ -148,7 +148,7 @@ def scanner_pins():
 
 
 def fetched(url):
-    out = run(["curl", "-sSfL", "-m", "60", url])
+    out = run(["curl", "-sSfL", "--retry", "5", "--retry-all-errors", "-m", "60", url])
     if out.returncode:
         raise OSError(f"{url}: {out.stderr.strip()}")
     return out.stdout

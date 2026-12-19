@@ -20,7 +20,7 @@ ARG EXIFTOOL_SHA256=5924f8d1c12f1ac2327eaa0fc59516506d3ae14fdaf5e691b025a0946c24
 FROM node:22-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci
+RUN npm ci --fetch-retries=6
 COPY web/ ./
 RUN npm run build
 COPY scripts/image-sources/web-notices.mjs /tmp/
@@ -33,7 +33,8 @@ RUN node /tmp/web-notices.mjs /src/web /notices/web
 FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+# The module proxy is a one-shot call per module: try again, waiting longer each time.
+RUN for wait in 5 15 45 0; do go mod download && exit 0; [ "$wait" = 0 ] || sleep "$wait"; done; exit 1
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /tidecomb ./cmd/tidecomb
@@ -92,8 +93,8 @@ ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde24
 ARG VMAF_VERSION=3.2.1
 ARG VMAF_SHA256=5df7386911bc15fd1ca783132528748d219768ae4fc5f8e0b61184f041648092
 RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+    apt-get -o Acquire::Retries=6 update; \
+    apt-get -o Acquire::Retries=6 install -y --no-install-recommends ca-certificates curl xz-utils \
         gcc g++ make nasm pkg-config meson ninja-build xxd \
         zlib1g-dev libbz2-dev liblzma-dev libx264-dev libx265-dev libdav1d-dev \
         libvpx-dev libmp3lame-dev libvorbis-dev libopus-dev
@@ -105,8 +106,8 @@ COPY Dockerfile /tmp/Dockerfile
 RUN set -eux; \
     ffurl="https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
     vmafurl="https://github.com/Netflix/vmaf/archive/refs/tags/v${VMAF_VERSION}.tar.gz"; \
-    curl -fsSL -o /tmp/ffmpeg.tar.xz "$ffurl"; \
-    curl -fsSL -o /tmp/vmaf.tar.gz "$vmafurl"; \
+    curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o /tmp/ffmpeg.tar.xz "$ffurl"; \
+    curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o /tmp/vmaf.tar.gz "$vmafurl"; \
     echo "${FFMPEG_SHA256}  /tmp/ffmpeg.tar.xz" | sha256sum -c -; \
     echo "${VMAF_SHA256}  /tmp/vmaf.tar.gz" | sha256sum -c -; \
     mkdir /tmp/ffmpeg /tmp/vmaf; \
@@ -173,8 +174,8 @@ FROM ubuntu:26.04 AS kid3
 ARG KID3_VERSION=3.10.2
 ARG KID3_SHA256=ce776b87de4f7f35cc5223bc85c16c76c2afb9298b1a73fa795738be165037bb
 RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+    apt-get -o Acquire::Retries=6 update; \
+    apt-get -o Acquire::Retries=6 install -y --no-install-recommends ca-certificates curl xz-utils \
         g++ cmake ninja-build pkg-config python3 gettext \
         qt6-base-dev qt6-tools-dev qt6-l10n-tools \
         libtag-dev libvorbis-dev libogg-dev libflac++-dev libflac-dev \
@@ -186,7 +187,7 @@ RUN set -eux; \
     file="kid3-${KID3_VERSION}.tar.xz"; \
     stable="https://download.kde.org/stable/kid3/${KID3_VERSION}/${file}"; \
     attic="https://download.kde.org/Attic/kid3/${KID3_VERSION}/${file}"; \
-    curl -fsSL -o "/tmp/${file}" "$stable" || curl -fsSL -o "/tmp/${file}" "$attic"; \
+    curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o "/tmp/${file}" "$stable" || curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o "/tmp/${file}" "$attic"; \
     echo "${KID3_SHA256}  /tmp/${file}" | sha256sum -c -; \
     tar -xJf "/tmp/${file}" -C /tmp; \
     cmake -S "/tmp/kid3-${KID3_VERSION}" -B /tmp/build -G Ninja \
@@ -223,11 +224,11 @@ RUN set -eux; \
 FROM ubuntu:26.04 AS czkawka-notices
 ARG CZKAWKA_VERSION
 ARG CZKAWKA_SOURCE_SHA256=b9e1722ac2625aa0c5861eac6499cafe9e4e7cc0bc9a429c8c3ad6c1e8cd68f1
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3
+RUN apt-get -o Acquire::Retries=6 update && apt-get -o Acquire::Retries=6 install -y --no-install-recommends ca-certificates curl python3
 COPY scripts/image-sources/czkawka_crates.py /tmp/
 COPY scripts/image-sources/crate-licenses /tmp/crate-licenses
 RUN set -eux; \
-    curl -fsSL -o /tmp/czkawka.tar.gz \
+    curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o /tmp/czkawka.tar.gz \
         "https://github.com/qarmin/czkawka/archive/refs/tags/${CZKAWKA_VERSION}.tar.gz"; \
     echo "${CZKAWKA_SOURCE_SHA256}  /tmp/czkawka.tar.gz" | sha256sum -c -; \
     mkdir -p /tmp/czkawka /notices; \
@@ -305,7 +306,7 @@ ARG WHISPER_BLAS=0
 
 # The second line of packages is what /opt/ffmpeg links (the ffmpeg stage). The
 # soname is in several names, so a new one fails here, loudly.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::Retries=6 update && apt-get -o Acquire::Retries=6 install -y --no-install-recommends \
         perl libdav1d7 \
         libx264-165 libx265-215 libvpx12 libmp3lame0 libvorbis0a libvorbisenc2 libopus0 \
         libheif-examples libheif-plugin-libde265 libheif-plugin-x265 \
@@ -317,11 +318,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libvips-tools libraw-bin \
         whisper.cpp \
     && if [ "$WHISPER_VULKAN" = "1" ]; then \
-        apt-get install -y --no-install-recommends \
+        apt-get -o Acquire::Retries=6 install -y --no-install-recommends \
             libggml0-backend-vulkan libvulkan1 mesa-vulkan-drivers vulkan-tools; \
     fi \
     && if [ "$WHISPER_BLAS" = "1" ]; then \
-        apt-get install -y --no-install-recommends libggml0-backend-blas libopenblas0-pthread; \
+        apt-get -o Acquire::Retries=6 install -y --no-install-recommends libggml0-backend-blas libopenblas0-pthread; \
     fi \
     && rm -rf /var/lib/apt/lists/*
 
@@ -397,7 +398,7 @@ RUN set -eux; \
              czsha=6ca6ec65029c3d5ed87ade0690508fcf9566f0bdbb1b480a773499a3a5041022 ;; \
       *) echo "czkawka_cli: no upstream build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL -o /usr/local/bin/czkawka_cli \
+    curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o /usr/local/bin/czkawka_cli \
       "https://github.com/qarmin/czkawka/releases/download/${CZKAWKA_VERSION}/linux_czkawka_cli_heif_raw_avif_${czarch}"; \
     echo "${czsha}  /usr/local/bin/czkawka_cli" | sha256sum -c -; \
     chmod +x /usr/local/bin/czkawka_cli; \
@@ -408,7 +409,7 @@ RUN set -eux; \
 ARG EXIFTOOL_VERSION
 ARG EXIFTOOL_SHA256
 RUN set -eux; \
-    curl -fsSL -o /tmp/exiftool.tar.gz \
+    curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o /tmp/exiftool.tar.gz \
       "https://downloads.sourceforge.net/project/exiftool/Image-ExifTool-${EXIFTOOL_VERSION}.tar.gz"; \
     echo "${EXIFTOOL_SHA256}  /tmp/exiftool.tar.gz" | sha256sum -c -; \
     mkdir -p /tmp/exiftool /opt/exiftool /usr/share/doc/exiftool; \

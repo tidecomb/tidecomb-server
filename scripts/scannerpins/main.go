@@ -76,8 +76,29 @@ func pick(cands []candidate, cutoff time.Time) (candidate, bool) {
 
 var client = &http.Client{Timeout: 30 * time.Second}
 
+// retryWaits is how long get waits before each further try: one dropped
+// connection or a registry's 503 should not fail a release check.
+var retryWaits = []time.Duration{2 * time.Second, 6 * time.Second, 18 * time.Second}
+
+// get fetches url, trying again after a network error, a 429 or a 5xx, waiting
+// longer each time. Any other status is an answer and is returned as it is.
+// The caller closes the body.
+func get(url string) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		resp, err := client.Get(url)
+		transient := err != nil || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+		if !transient || attempt == len(retryWaits) {
+			return resp, err
+		}
+		if err == nil {
+			resp.Body.Close()
+		}
+		time.Sleep(retryWaits[attempt])
+	}
+}
+
 func getJSON(url string, v any) error {
-	resp, err := client.Get(url)
+	resp, err := get(url)
 	if err != nil {
 		return err
 	}
@@ -125,7 +146,7 @@ func dockerHubTags(repo string) ([]candidate, error) {
 // the Go module proxy.
 func goModuleVersions(module string) ([]candidate, error) {
 	base := "https://proxy.golang.org/" + module + "/@v/"
-	resp, err := client.Get(base + "list")
+	resp, err := get(base + "list")
 	if err != nil {
 		return nil, err
 	}

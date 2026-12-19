@@ -1,7 +1,10 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -47,5 +50,76 @@ func TestSetVarReplacesExactlyOneDefinition(t *testing.T) {
 	}
 	if _, _, err := setVar(in, "MISSING", "v"); err == nil {
 		t.Fatal("missing definition: want an error")
+	}
+}
+
+func TestGetRetriesTransientFailures(t *testing.T) {
+	saved := retryWaits
+	retryWaits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	defer func() { retryWaits = saved }()
+
+	// A server that fails twice, once by dropping the connection and once with a 503.
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			conn.Close()
+		case 2:
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		default:
+			w.Write([]byte(`{"ok": true}`))
+		}
+	}))
+	defer srv.Close()
+
+	var got struct{ OK bool }
+	if err := getJSON(srv.URL, &got); err != nil || !got.OK {
+		t.Fatalf("getJSON = %v, %+v after %d calls; want it to succeed on the third", err, got, calls.Load())
+	}
+	if calls.Load() != 3 {
+		t.Errorf("calls = %d, want 3", calls.Load())
+	}
+}
+
+func TestGetDoesNotRetryAnAnswer(t *testing.T) {
+	saved := retryWaits
+	retryWaits = []time.Duration{time.Millisecond}
+	defer func() { retryWaits = saved }()
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	var v struct{}
+	if err := getJSON(srv.URL, &v); err == nil {
+		t.Fatal("a 404 should be an error")
+	}
+	if calls.Load() != 1 {
+		t.Errorf("a 404 was fetched %d times, want once", calls.Load())
+	}
+}
+
+func TestGetGivesUpAfterTheLastWait(t *testing.T) {
+	saved := retryWaits
+	retryWaits = []time.Duration{time.Millisecond, time.Millisecond}
+	defer func() { retryWaits = saved }()
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	var v struct{}
+	if err := getJSON(srv.URL, &v); err == nil {
+		t.Fatal("a server that stays down should be an error")
+	}
+	if calls.Load() != 3 {
+		t.Errorf("calls = %d, want 3 (the first try and two more)", calls.Load())
 	}
 }
