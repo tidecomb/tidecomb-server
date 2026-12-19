@@ -2102,7 +2102,7 @@ export function CollectionView({
         </MenuButton>
         {isOwner && (
           <button className="raw-btn danger" onClick={del}>
-            Delete
+            Delete collection
           </button>
         )}
       </div>
