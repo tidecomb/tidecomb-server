@@ -32,7 +32,7 @@ vars:
   # hand-edit to :latest.
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
   CHECKOV_IMAGE: bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511
-  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.10.0
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   # Named docker volume holding Trivy's vulnerability DB between runs.
   TRIVY_CACHE: tidecomb-trivy-cache
   # Directories the filesystem/IaC scanners should ignore.
@@ -101,7 +101,7 @@ tasks:
       - sh: test -n "{{.OLD}}" -a -n "{{.NEW}}"
         msg: 'give OLD=<image> and NEW=<image>'
     cmds:
-      - scripts/ffmpeg-compat/compare.sh {{.OLD}} {{.NEW}} {{.ARCH}}
+      - scripts/with-docker.sh scripts/ffmpeg-compat/compare.sh {{.OLD}} {{.NEW}} {{.ARCH}}
 
   # ----------------------------------------------------------- macOS app
   # Packages the server as a menu-bar app in a DMG. Full rationale and the
@@ -388,7 +388,7 @@ tasks:
         vars: {VERSION: '{{.VERSION}}'}
       - task: release:ensure
       - >-
-        gh release upload v{{.VERSION}}
+        scripts/retry.sh gh release upload v{{.VERSION}}
         dist/windows/tidecomb-{{.VERSION}}-windows-amd64.zip
         dist/windows/tidecomb-{{.VERSION}}-windows-sources.tar.gz
         --clobber
@@ -520,18 +520,19 @@ tasks:
   docker:build:
     desc: Build the tidecomb image (self-contained; tidecomb + media tooling + SQLite)
     cmds:
-      - docker build -t {{.IMAGE}}:latest .
+      - scripts/with-docker.sh docker build -t {{.IMAGE}}:latest .
 
   image:test:
     desc: >-
       Run the test suite inside the container image, against the media tools it ships, from the
-      committed HEAD, on this machine's Docker (so this machine's architecture)
+      committed HEAD, on this machine's Docker (so this machine's architecture). Starts Colima
+      (COLIMA_PROFILE) if Docker is down, and stops it again only if it started it
     cmds:
       # git archive, not the working tree: only committed files can reach Docker.
       # --no-cache-filter so the tests run again even when nothing has changed;
       # cacheonly because the result is the test run, not an image.
       - >-
-        git archive HEAD | docker build --target test --no-cache-filter test
+        git archive HEAD | scripts/with-docker.sh docker build --target test --no-cache-filter test
         --output type=cacheonly --progress=plain -
 
   image:test:remote:
@@ -549,6 +550,11 @@ tasks:
 
   image:sources:
     desc: "Collect the source for this checkout's container image, as a publish run does (about 1.3 GB, kept in a Docker volume; publishes nothing)"
+    cmds:
+      - scripts/with-docker.sh task image:sources:run
+
+  # Run through scripts/with-docker.sh, so it has no desc and is not listed.
+  image:sources:run:
     cmds:
       # The image workflow is the only way an image is published, and it
       # publishes this beside it (scripts/image-sources/). Run this to find a
@@ -581,13 +587,15 @@ tasks:
 
   # Colima is an optional way to run Docker on a Mac. Its VM holds memory
   # and CPU while it runs, so start it when needed and stop it afterwards.
+  # Which VM: COLIMA_PROFILE (default "default"). Most tasks need not call these: the ones that use
+  # Docker start the VM themselves when it is down and stop it again (scripts/with-docker.sh).
   colima:start:
-    desc: Start the Colima VM that runs Docker (macOS)
+    desc: Start the Colima VM that runs Docker (macOS; profile COLIMA_PROFILE, default "default")
     platforms: [darwin]
     cmds:
-      - colima start
+      - colima start --profile "${COLIMA_PROFILE:-default}"
     status:
-      - colima status
+      - colima status --profile "${COLIMA_PROFILE:-default}"
 
   colima:stop:
     desc: Stop the Colima VM; refuses while containers run unless FORCE=true (macOS)
@@ -595,16 +603,18 @@ tasks:
     silent: true
     cmds:
       - |
-        if ! colima status >/dev/null 2>&1; then
-          echo "Colima is not running"
+        profile="${COLIMA_PROFILE:-default}"
+        if [ "$profile" = default ]; then context=colima; else context="colima-$profile"; fi
+        if ! colima status --profile "$profile" >/dev/null 2>&1; then
+          echo "Colima profile '$profile' is not running"
           exit 0
         fi
-        if [ "{{.FORCE}}" != "true" ] && [ -n "$(docker --context colima ps -q)" ]; then
-          docker --context colima ps
+        if [ "{{.FORCE}}" != "true" ] && [ -n "$(docker --context "$context" ps -q)" ]; then
+          docker --context "$context" ps
           echo "Containers are running. To stop them with the VM: task colima:stop FORCE=true" >&2
           exit 1
         fi
-        colima stop
+        colima stop --profile "$profile"
 
   colima:status:
     desc: Show whether the Colima VM is running, and its size (macOS)
@@ -612,12 +622,29 @@ tasks:
     cmds:
       - colima list
 
+  release:prep:
+    desc: >-
+      One command for the checks before a release: release:check, then the test suite in the image on
+      this machine's architecture and on IMAGE_TEST_DOCKER_HOST's. Starts Colima if needed and stops it
+      at the end. Stops at the first failure; what is left for a person is the REVIEW lines
+    cmds:
+      # One VM start and stop around all three: each step's own wrapper then finds Docker up and
+      # leaves it alone.
+      - scripts/with-docker.sh task release:prep:steps
+
+  # Run through scripts/with-docker.sh, so it has no desc and is not listed.
+  release:prep:steps:
+    cmds:
+      - task: release:check
+      - task: image:test
+      - task: image:test:remote
+
   release:check:
     desc: >-
       Run first when preparing a release: Go versions, known vulnerabilities and newer pins, in a few
       minutes, building and changing nothing (the dependency scan needs Docker)
     cmds:
-      - python3 -I scripts/release-check/check.py
+      - scripts/with-docker.sh python3 -I scripts/release-check/check.py
 
   # ------------------------------------------------------------------- git
   git:force-pull:
@@ -736,7 +763,7 @@ tasks:
     desc: Scan dependencies and secrets across the tree (Trivy, via Docker)
     cmds:
       - >-
-        docker run --rm -v "{{.ROOT_DIR}}:/src" -v {{.TRIVY_CACHE}}:/root/.cache/trivy {{.TRIVY_IMAGE}}
+        scripts/with-docker.sh docker run --rm -v "{{.ROOT_DIR}}:/src" -v {{.TRIVY_CACHE}}:/root/.cache/trivy {{.TRIVY_IMAGE}}
         fs --scanners vuln,secret --exit-code 1
         --skip-dirs {{.SKIP_DIRS}} /src
 
@@ -744,7 +771,7 @@ tasks:
     desc: Scan Dockerfiles / compose / IaC for misconfiguration (Checkov, via Docker)
     cmds:
       - >-
-        docker run --rm -v "{{.ROOT_DIR}}:/src" {{.CHECKOV_IMAGE}}
+        scripts/with-docker.sh docker run --rm -v "{{.ROOT_DIR}}:/src" {{.CHECKOV_IMAGE}}
         -d /src --quiet --compact
         --skip-path .git --skip-path .claude --skip-path web/node_modules
 

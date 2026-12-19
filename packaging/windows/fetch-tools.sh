@@ -64,7 +64,7 @@ fetch() {
     log "$name: cached"
   else
     log "$name: downloading"
-    curl -fsSL --retry 3 -o "$file.part" "$url" || die "$name: download failed ($url)"
+    curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o "$file.part" "$url" || die "$name: download failed ($url)"
     mv "$file.part" "$file"
   fi
   local got; got="$(sha256 "$file")"

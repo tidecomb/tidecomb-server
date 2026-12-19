@@ -62,10 +62,30 @@ def step(message):
     print(f"\n==> release: {message}", flush=True)
 
 
+# What a failed `gh` read says when the network, not the answer, failed. A definite
+# answer ("release not found", a bad login) is never retried.
+TRANSIENT = re.compile(r"timeout|timed out|connection (reset|refused)|EOF|TLS|temporar|"
+                       r"\b(429|500|502|503|504)\b|server error|no such host|network is unreachable", re.I)
+GH_WAITS = (3, 9, 27)
+
+
 def capture(*command):
-    """Runs a command that is only read from; returns (ok, output)."""
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-    return result.returncode == 0, (result.stdout if result.returncode == 0 else result.stderr).strip()
+    """Runs a command that is only read from; returns (ok, output).
+
+    A `gh` read that fails for a transient reason is tried again, waiting longer each
+    time: these are one-shot API calls, and one dropped connection should not end a
+    release. Nothing that writes goes through here."""
+    waits = iter(GH_WAITS if command and command[0] == "gh" else ())
+    while True:
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+        if result.returncode == 0:
+            return True, result.stdout.strip()
+        text = result.stderr.strip()
+        wait = next(waits, None)
+        if wait is None or not TRANSIENT.search(text):
+            return False, text
+        print(f"    gh failed ({text.splitlines()[0][:100]}); trying again in {wait}s", flush=True)
+        time.sleep(wait)
 
 
 def must(*command, env=None):

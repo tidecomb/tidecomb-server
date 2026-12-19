@@ -76,8 +76,8 @@ jobs:
           arg() { sed -n "s/^ARG $1=//p" Dockerfile; }
           version=$(arg KID3_VERSION)
           path="kid3/$version/kid3-$version.tar.xz"
-          curl -fsSL -o "$RUNNER_TEMP/kid3.tar.xz" "https://download.kde.org/stable/$path" ||
-            curl -fsSL -o "$RUNNER_TEMP/kid3.tar.xz" "https://download.kde.org/Attic/$path"
+          curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o "$RUNNER_TEMP/kid3.tar.xz" "https://download.kde.org/stable/$path" ||
+            curl -fsSL --retry 6 --retry-all-errors --connect-timeout 30 -o "$RUNNER_TEMP/kid3.tar.xz" "https://download.kde.org/Attic/$path"
           echo "$(arg KID3_SHA256)  $RUNNER_TEMP/kid3.tar.xz" | sha256sum -c -
 
       - uses: actions/setup-go@v7
@@ -92,7 +92,7 @@ jobs:
       - name: Build the dashboard
         working-directory: web
         run: |
-          npm ci
+          npm ci --fetch-retries=6
           npm run build
 
       - name: Vet
@@ -103,7 +103,7 @@ jobs:
 
       # Same version as GOVULNCHECK in Taskfile.yml.
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   build:
     needs: check
@@ -363,8 +363,11 @@ jobs:
         run: |
           set -- *
           test $# -eq 1
-          docker buildx imagetools create -t "$IMAGE:$VERSION-source" "$IMAGE@sha256:$1"
-          docker buildx imagetools inspect "$IMAGE:$VERSION-source"
+          # A registry call is one shot: try again, waiting longer each time. Every call
+          # below can safely run twice (tagging an existing digest, reading).
+          retry() { local n=1; until "$@"; do [ "$n" -ge 4 ] && return 1; sleep $((n * n * 5)); n=$((n + 1)); done; }
+          retry docker buildx imagetools create -t "$IMAGE:$VERSION-source" "$IMAGE@sha256:$1"
+          retry docker buildx imagetools inspect "$IMAGE:$VERSION-source"
 
       - name: Publish the multi-architecture image
         working-directory: ${{ runner.temp }}/digests
@@ -372,8 +375,11 @@ jobs:
           mapfile -t tags < <(jq -r '.tags[] | ("-t", .)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
           refs=()
           for d in *; do refs+=("$IMAGE@sha256:$d"); done
-          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
-          docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+          # A registry call is one shot: try again, waiting longer each time. Every call
+          # below can safely run twice (tagging an existing digest, reading).
+          retry() { local n=1; until "$@"; do [ "$n" -ge 4 ] && return 1; sleep $((n * n * 5)); n=$((n + 1)); done; }
+          retry docker buildx imagetools create "${tags[@]}" "${refs[@]}"
+          retry docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
 
       # Last, so the run's summary page ends with where the release is and what
       # is left to do. It only reads; the release is already made when it runs.
@@ -381,7 +387,8 @@ jobs:
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" | awk '/^Digest:/ { print $2; exit }')
+          retry() { local n=1; until "$@"; do [ "$n" -ge 4 ] && return 1; sleep $((n * n * 5)); n=$((n + 1)); done; }
+          digest=$(retry docker buildx imagetools inspect "$IMAGE:$VERSION" | awk '/^Digest:/ { print $2; exit }')
           pkg="https://github.com/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/package/${GITHUB_REPOSITORY#*/}"
           {
             echo "## Published $VERSION"
