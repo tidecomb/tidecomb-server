@@ -229,9 +229,34 @@ def crate_notices():
     if not lines or "to look at" not in lines[-1]:
         return "NOT RUN", (out.stdout + out.stderr)[-1500:]
     summary = f"czkawka {version}: {lines[-1]}"
-    if out.returncode == 0:
-        return "OK", summary
-    return "REVIEW", "\n".join(lines[:-1] + [summary, "fix in scripts/image-sources/crate-licenses/ (see the docs for TC-0207)"])
+    notes = lines[:-1] + [summary, "fix in scripts/image-sources/crate-licenses/ (see the docs for TC-0207)"] if out.returncode else [summary]
+    vulnerable, vulnerabilities = crate_vulnerabilities(cache, version)
+    states = ["REVIEW" if out.returncode else "OK", vulnerable]
+    state = "NOT RUN" if "NOT RUN" in states else "REVIEW" if "REVIEW" in states else "OK"
+    return state, "\n".join(notes + vulnerabilities)
+
+
+def crate_vulnerabilities(cache, version):
+    """Known vulnerabilities in the crates of czkawka_cli's own lock. They are in an upstream
+    binary we ship but cannot rebuild, so they are a decision to read, not a failure to fix: the
+    same crates were in the previous release. The repo-wide scan skips this folder for that reason."""
+    if run(["docker", "info"]).returncode:
+        return "NOT RUN", ["crate vulnerabilities: Trivy needs Docker"]
+    image = found(r"^  TRIVY_IMAGE: (\S+)", "Taskfile.yml")
+    volume = found(r"^  TRIVY_CACHE: (\S+)", "Taskfile.yml")
+    out = run(["docker", "run", "--rm", "-v", f"{cache}:/src:ro", "-v", f"{volume}:/root/.cache/trivy", image,
+               "fs", "--scanners", "vuln", "--quiet", "--format", "json", "/src/Cargo.lock"])
+    try:
+        results = json.loads(out.stdout)["Results"]
+    except (ValueError, KeyError):
+        return "NOT RUN", ["crate vulnerabilities: " + (out.stdout + out.stderr)[-600:]]
+    found_ = sorted({(v["PkgName"], v["InstalledVersion"], v.get("FixedVersion", "-"), v["Severity"], v["VulnerabilityID"])
+                     for r in results for v in r.get("Vulnerabilities") or []})
+    if not found_:
+        return "OK", [f"czkawka {version}'s crates: no known vulnerabilities"]
+    lines = [f"czkawka {version}'s crates have {len(found_)} known vulnerabilities (upstream's binary: decide, do not fix):"]
+    lines += [f"  {n} {have} (fixed in {fix}): {sev} {cve}" for n, have, fix, sev, cve in found_]
+    return "REVIEW", lines
 
 
 def main():

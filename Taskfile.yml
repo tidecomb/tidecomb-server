@@ -36,7 +36,9 @@ vars:
   # Named docker volume holding Trivy's vulnerability DB between runs.
   TRIVY_CACHE: tidecomb-trivy-cache
   # Directories the filesystem/IaC scanners should ignore.
-  SKIP_DIRS: .git,.claude,web/node_modules,web/dist
+  # .cache/image-crates holds czkawka's own Cargo.lock for the release check, which scans it
+  # by itself and reports its findings as a review item: it is not this repo's dependencies.
+  SKIP_DIRS: .git,.claude,web/node_modules,web/dist,.cache/image-crates
 
 tasks:
   default:
