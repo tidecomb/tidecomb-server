@@ -7,7 +7,7 @@
 # a published image is a second image (scripts/image-sources/, TC-0207).
 
 # Declared here because two stages use it: the binary and its notices.
-ARG CZKAWKA_VERSION=12.0.1
+ARG CZKAWKA_VERSION=12.0.2
 
 # ExifTool is the project's own release, not Ubuntu's package: it parses every
 # photo uploaded, and 26.04's 13.50 had none of the security updates since. So
@@ -222,7 +222,7 @@ RUN set -eux; \
 # CRATES.tsv for new crates without a license; nothing here fails on one.
 FROM ubuntu:26.04 AS czkawka-notices
 ARG CZKAWKA_VERSION
-ARG CZKAWKA_SOURCE_SHA256=0503f6969a2184fbe2b6b6d786a4ae1b50779f4ce62b57223d1407c70f500587
+ARG CZKAWKA_SOURCE_SHA256=b9e1722ac2625aa0c5861eac6499cafe9e4e7cc0bc9a429c8c3ad6c1e8cd68f1
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3
 COPY scripts/image-sources/czkawka_crates.py /tmp/
 COPY scripts/image-sources/crate-licenses /tmp/crate-licenses
@@ -392,9 +392,9 @@ ARG CZKAWKA_VERSION
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) czarch=x86_64; \
-             czsha=54cc3c1a5fbddfee1a35217cebf5967b6d6f50fa0b7677bb4d2c867759f81ac4 ;; \
+             czsha=b62cf139ba6e0331e4a279d75d0caf5bfa81f16c645fdf0008dc7a830573e05f ;; \
       arm64) czarch=arm64; \
-             czsha=0bfc3a58abebf736ff75c936bd968848c7e3d0e0f13da21ed9addf42c3cf53ed ;; \
+             czsha=6ca6ec65029c3d5ed87ade0690508fcf9566f0bdbb1b480a773499a3a5041022 ;; \
       *) echo "czkawka_cli: no upstream build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     curl -fsSL -o /usr/local/bin/czkawka_cli \
