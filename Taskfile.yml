@@ -323,7 +323,7 @@ tasks:
       - |
         cat > dist/release-notes.md <<'NOTES'
         ## Downloads
-        - **Windows** — `tidecomb-{{.VERSION}}-windows-<arch>.zip`
+        - **Windows** (experimental) — `tidecomb-{{.VERSION}}-windows-<arch>.zip`
         NOTES
 
   # Creates the release for the Windows zip. A macOS release of the same version
@@ -376,12 +376,18 @@ tasks:
       - python3 -I packaging/macos/release.py publish '{{.VERSION}}'
 
   release:windows:
-    desc: 'Build and publish the Windows zip to GitHub Releases (VERSION=x.y.z required; test it on a Windows machine first)'
+    desc: 'Build the (experimental) Windows zip and attach it to the v{{.VERSION}} release (VERSION=x.y.z required)'
     preconditions:
       - sh: '[ -n "{{.VERSION}}" ]'
         msg: 'VERSION is required, e.g. VERSION=0.1.0 task release:windows'
       - sh: 'command -v gh >/dev/null'
         msg: 'gh is not installed (brew install gh / apt install gh, then gh auth login)'
+    cmds:
+      # The FFmpeg build needs Docker: with-docker.sh starts Colima if it is down and stops it after.
+      - scripts/with-docker.sh task release:windows:run VERSION={{.VERSION}}
+
+  # Run through release:windows, so it has no desc and is not listed.
+  release:windows:run:
     cmds:
       - task: windows:zip
       - task: windows:verify

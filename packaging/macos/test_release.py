@@ -157,6 +157,9 @@ def notes_cases():
     report("the notes name the image by this release's version",
            f"{release.IMAGE}:1.2.3\n" in notes and f"{release.IMAGE}:1.2.3-source" in notes, notes)
     report("the notes never point at `latest`", "latest" not in notes, notes)
+    report("the notes list the Windows zip and its sources, and call it experimental",
+           "tidecomb-1.2.3-windows-amd64.zip" in notes and "tidecomb-1.2.3-windows-sources.tar.gz" in notes
+           and "experimental" in notes, notes)
 
 
 def guidance_cases():
