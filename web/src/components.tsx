@@ -15,6 +15,7 @@ import {
   TreeNode,
   mediaVersion,
 } from "./api";
+import { CollNode, LayoutEdit, LayoutTree, patchNode, visibleTree } from "./collectionlayout";
 import { dupHash, DupMode, DupNoun, hasActiveQuery } from "./routes";
 import { ALBUM_ART_HASH, formatCount } from "./artworklookup";
 import { useArtworkFeature, useArtworkReviewCount } from "./artworklookupdialog";
@@ -672,6 +673,7 @@ export function Sidebar({
   tree,
   onBrowse,
   collections,
+  onEditLayout,
   activeCollectionId,
   onOpenCollection,
   canManageLibraries,
@@ -684,7 +686,9 @@ export function Sidebar({
   // library "" is the cross-library scope, not a missing argument — see
   // the "All libraries" row below.
   onBrowse: (library: string, prefix: string) => void;
-  collections: Collection[];
+  // Arranged as the user arranged them; what they hid is left out here.
+  collections: LayoutTree;
+  onEditLayout: (edit: LayoutEdit) => void;
   activeCollectionId?: string;
   onOpenCollection: (id: string) => void;
   canManageLibraries: boolean;
@@ -704,6 +708,29 @@ export function Sidebar({
   const [collsOpen, setCollsOpen] = useState(true);
   const [toolsOpen, setToolsOpen] = useState(true);
   const toolNoun = activeTool?.noun ?? "images";
+  const shown = visibleTree(collections);
+  const collectionItem = ({ collection: c }: CollNode) => (
+    <li key={c.id}>
+      <span
+        className={c.id === activeCollectionId ? "dir active" : "dir"}
+        onClick={() => onOpenCollection(c.id)}
+        title={
+          c.membership === "dynamic"
+            ? `saved search · ${c.type} · members follow the criteria`
+            : `${c.type}${c.ordered ? " · ordered" : ""}`
+        }
+      >
+        {/* A saved search is badged rather than filed under a section of its
+            own: it is the same object with the same sharing, syncing and
+            playback, so splitting the list would imply a difference that is
+            not there. Its count is deliberately not shown — for a dynamic
+            collection that number is a live query per row. */}
+        {c.membership === "dynamic" && <span className="coll-badge">🔍 </span>}
+        {c.name}
+        {c.membership !== "dynamic" && <span className="count path-dim">{c.item_count}</span>}
+      </span>
+    </li>
+  );
   const toggle = (lib: Library) => {
     tree.toggleLib(lib.id);
     onBrowse(lib.id, "");
@@ -808,33 +835,29 @@ export function Sidebar({
       >
         {collections.length === 0 ? (
           <div className="nav-empty">No collections yet.</div>
+        ) : shown.length === 0 ? (
+          <div className="nav-empty">All hidden. Use ⚙ to show them.</div>
         ) : (
           <ul className="tree">
-            {collections.map((c) => (
-              <li key={c.id}>
-                <span
-                  className={c.id === activeCollectionId ? "dir active" : "dir"}
-                  onClick={() => onOpenCollection(c.id)}
-                  title={
-                    c.membership === "dynamic"
-                      ? `saved search · ${c.type} · members follow the criteria`
-                      : `${c.type}${c.ordered ? " · ordered" : ""}`
-                  }
-                >
-                  {/* A saved search is badged rather than filed under a
-                      section of its own: it is the same object with the
-                      same sharing, syncing and playback, so splitting the
-                      list would imply a difference that is not there.
-                      Its count is deliberately not shown — for a dynamic
-                      collection that number is a live query per row. */}
-                  {c.membership === "dynamic" && <span className="coll-badge">🔍 </span>}
-                  {c.name}
-                  {c.membership !== "dynamic" && (
-                    <span className="count path-dim">{c.item_count}</span>
+            {shown.map((n) =>
+              n.kind === "collection" ? (
+                collectionItem(n)
+              ) : (
+                <li key={n.id}>
+                  <span
+                    className="dir"
+                    role="button"
+                    aria-expanded={!n.collapsed}
+                    onClick={() => onEditLayout(patchNode(n.id, { collapsed: !n.collapsed }))}
+                  >
+                    <span className="caret">{n.collapsed ? "▸" : "▾"}</span> {n.name}
+                  </span>
+                  {!n.collapsed && (
+                    <ul className="tree coll-group">{n.children.map(collectionItem)}</ul>
                   )}
-                </span>
-              </li>
-            ))}
+                </li>
+              )
+            )}
           </ul>
         )}
       </SidebarSection>

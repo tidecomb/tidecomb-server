@@ -634,6 +634,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/libraries/{id}/trash", s.auth(s.handleTrashList))
 	mux.Handle("POST /api/libraries/{id}/trash/delete", s.auth(s.handleTrashDelete))
 	mux.Handle("DELETE /api/libraries/{id}/trash", s.auth(s.handleTrashEmpty))
+	mux.Handle("POST /api/libraries/{id}/trash/restore", s.auth(s.handleTrashRestore))
 	mux.Handle("GET /api/libraries/{id}/tree", s.auth(s.handleTree))
 	mux.Handle("GET /api/libraries/{id}/points", s.auth(s.handlePoints))
 	mux.Handle("GET /api/points", s.auth(s.handleGlobalPoints))
@@ -832,6 +833,8 @@ func newServer(o Options) (*Server, http.Handler) {
 	// the admin-only PATCH /api/users/{id}: the literal "me" is the more
 	// specific pattern, so it wins for exactly that path.
 	mux.Handle("PATCH /api/users/me", s.auth(s.handleSelfUpdate))
+	mux.Handle("GET /api/users/me/collection-layout", s.auth(s.handleCollectionLayoutGet))
+	mux.Handle("PUT /api/users/me/collection-layout", s.auth(s.handleCollectionLayoutPut))
 	mux.Handle("POST /api/users/{id}/impersonate", s.adminOnly(s.handleImpersonateStart))
 	mux.Handle("POST /api/impersonate/stop", s.auth(s.handleImpersonateStop))
 	mux.Handle("GET /api/collections", s.auth(s.handleCollectionsList))

@@ -1,13 +1,16 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/tidecomb/tidecomb-server/internal/db"
+	"github.com/tidecomb/tidecomb-server/internal/scan"
 	"github.com/tidecomb/tidecomb-server/internal/trash"
 )
 
@@ -80,6 +83,7 @@ func TestTrashRequiresLibraryAdmin(t *testing.T) {
 		{"GET", "/api/libraries/clips/trash", ""},
 		{"POST", "/api/libraries/clips/trash/delete", `{"paths":["2024/beach.mp4"]}`},
 		{"DELETE", "/api/libraries/clips/trash", ""},
+		{"POST", "/api/libraries/clips/trash/restore", `{"paths":["2024/beach.mp4"]}`},
 	} {
 		if w := jsonReq(t, h, c.method, c.path, c.body, viewer); w.Code != http.StatusForbidden {
 			t.Errorf("viewer %s %s = %d, want 403", c.method, c.path, w.Code)
@@ -120,6 +124,7 @@ func TestTrashOfflineLibraryRefusesEverything(t *testing.T) {
 		{"GET", "/api/libraries/clips/trash", ""},
 		{"POST", "/api/libraries/clips/trash/delete", `{"paths":["2024/beach.mp4"]}`},
 		{"DELETE", "/api/libraries/clips/trash", ""},
+		{"POST", "/api/libraries/clips/trash/restore", `{"paths":["2024/beach.mp4"]}`},
 	} {
 		if w := adminReq(t, h, c.method, c.path, c.body); w.Code != http.StatusConflict {
 			t.Errorf("offline %s %s = %d, want 409", c.method, c.path, w.Code)
@@ -272,4 +277,123 @@ func TestTrashStatsFollowEveryChange(t *testing.T) {
 
 	adminReq(t, h, "DELETE", "/api/libraries/clips/trash", "")
 	want("an empty", 0, 0)
+}
+
+// Putting a file back never overwrites: a name taken since the delete gets a
+// suffix. The file is indexed again, with its bytes and mtime untouched.
+func TestTrashRestore(t *testing.T) {
+	h, s, libPath, ids := deleteServer(t)
+	orig := filepath.Join(libPath, "2024", "beach.mp4")
+	before, err := os.Stat(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trashOne(t, h, ids["beach"])
+	if err := os.WriteFile(orig, []byte("replacement"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var res trashRestoreResp
+	decodeInto(t, postJSON(t, h, "/api/libraries/clips/trash/restore", "secret",
+		map[string]any{"paths": []string{"2024/beach.mp4", "../2024/hike.mp4", "gone.mp4"}}), &res)
+	if len(res.Restored) != 1 || len(res.Failed) != 2 {
+		t.Fatalf("result = %+v, want one restored and two failed", res)
+	}
+	got := res.Restored[0]
+	if got.RestoredPath != "2024/beach (2).mp4" {
+		t.Fatalf("restored to %q, want a suffixed name", got.RestoredPath)
+	}
+
+	if b, _ := os.ReadFile(orig); string(b) != "replacement" {
+		t.Errorf("the file holding the name was changed: %q", b)
+	}
+	back := filepath.Join(libPath, "2024", "beach (2).mp4")
+	if b, _ := os.ReadFile(back); string(b) != "video-2024/beach.mp4" {
+		t.Errorf("restored bytes = %q", b)
+	}
+	if after, err := os.Stat(back); err != nil || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("mtime changed: %v", err)
+	}
+	// Without ffprobe the file cannot be read, which is reported as a warning.
+	if got.Warning == "" {
+		if _, ok, err := s.FileByLibraryPath(context.Background(), "clips", got.RestoredPath); err != nil || !ok {
+			t.Errorf("restored file is not indexed: %v", err)
+		}
+	}
+}
+
+// A folder that went with the delete is recreated, and the emptied trash
+// branch is pruned.
+func TestTrashRestoreRecreatesTheFolder(t *testing.T) {
+	h, _, libPath, ids := deleteServer(t)
+	trashOne(t, h, ids["beach"])
+	trashOne(t, h, ids["hike"])
+	if err := os.Remove(filepath.Join(libPath, "2024")); err != nil {
+		t.Fatal(err)
+	}
+
+	var res trashRestoreResp
+	decodeInto(t, postJSON(t, h, "/api/libraries/clips/trash/restore", "secret",
+		map[string]any{"paths": []string{"2024/beach.mp4", "2024/hike.mp4"}}), &res)
+	if len(res.Restored) != 2 {
+		t.Fatalf("result = %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(libPath, "2024", "hike.mp4")); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(filepath.Join(libPath, trash.Dir, "2024")); !os.IsNotExist(err) {
+		t.Errorf("empty trash folder left behind: %v", err)
+	}
+}
+
+// Putting a real video back indexes it without writing to it, even in a
+// library that backfills dates: not on restore, and not on the next scan,
+// which must not see the file as new.
+func TestTrashRestoreIndexesWithoutWriting(t *testing.T) {
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not installed")
+		}
+	}
+	h, s, libPath, ids := deleteServer(t)
+	ctx := context.Background()
+	abs := filepath.Join(libPath, "2024", "beach.mp4")
+	if out, err := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i",
+		"testsrc=duration=1:size=64x64:rate=5", abs).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	before, err := os.ReadFile(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trashOne(t, h, ids["beach"])
+
+	var res trashRestoreResp
+	decodeInto(t, postJSON(t, h, "/api/libraries/clips/trash/restore", "secret",
+		map[string]any{"paths": []string{"2024/beach.mp4"}}), &res)
+	if len(res.Restored) != 1 || res.Restored[0].Warning != "" {
+		t.Fatalf("result = %+v", res)
+	}
+	doc, ok, err := s.FileByLibraryPath(ctx, "clips", "2024/beach.mp4")
+	if err != nil || !ok {
+		t.Fatalf("not indexed: %v", err)
+	}
+	if doc.Date != "" || doc.MetaMtime == nil || doc.MetaSize == nil {
+		t.Errorf("record = %+v, want no date and a witness", doc)
+	}
+
+	lib, err := s.GetLibrary(ctx, "clips")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib.BackfillDate = "always"
+	if _, err := scan.Scan(ctx, s, *lib); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scan.RefreshMetadata(ctx, s, *lib, scan.MetaOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(abs); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the file was rewritten: %v", err)
+	}
 }

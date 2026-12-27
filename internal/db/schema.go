@@ -463,6 +463,23 @@ CREATE TABLE IF NOT EXISTS collection_items (
 );
 CREATE INDEX IF NOT EXISTS idx_collitems_coll ON collection_items(collection_id, position);
 
+-- How each user arranges their own collections list: groups, order, and what
+-- is hidden (TC-0230). Per user and never a column on collections, because a
+-- shared collection sits somewhere different in everyone's list. No rows
+-- means sorted by name. id is a collection's id or a group's own; parent_id
+-- allows nesting, which the server refuses for now (one level of groups).
+CREATE TABLE IF NOT EXISTS collection_layout (
+  user_id   TEXT NOT NULL,
+  id        TEXT NOT NULL,
+  parent_id TEXT NOT NULL DEFAULT '',   -- '' = top level
+  kind      TEXT NOT NULL,              -- 'group' | 'collection'
+  name      TEXT NOT NULL DEFAULT '',   -- groups only
+  position  INTEGER NOT NULL,
+  hidden    INTEGER NOT NULL DEFAULT 0,
+  collapsed INTEGER NOT NULL DEFAULT 0, -- groups only
+  PRIMARY KEY (user_id, id)
+);
+
 -- Per-library diagnostics: what a scan could not do, and why. A scan used to
 -- report only a count of failures, which told a user nothing they could act
 -- on; these rows carry the tool's own error text and the file it was about.

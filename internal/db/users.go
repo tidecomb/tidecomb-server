@@ -220,7 +220,10 @@ func (s *Store) SetPassword(ctx context.Context, id string, hash []byte) error {
 
 // DeleteUser removes a user account.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM users WHERE id = ?", id)
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM users WHERE id = ?", id); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "DELETE FROM collection_layout WHERE user_id = ?", id)
 	return err
 }
 

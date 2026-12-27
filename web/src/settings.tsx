@@ -39,6 +39,7 @@ import {
   TranscodeMode,
   TrashEntry,
   TrashListing,
+  LayoutEntry,
 } from "./api";
 import {
   AdminPage,
@@ -47,6 +48,7 @@ import {
   UserLanguageSelect,
 } from "./admin";
 import { CollectionsPage } from "./collections";
+import type { LayoutEdit } from "./collectionlayout";
 import { JobQueuePage } from "./jobs";
 import { SetupPage } from "./setup";
 import { DEFAULT_THUMB_TIME, formatThumbOffset, parseThumbOffset } from "./thumboffset";
@@ -138,6 +140,8 @@ export function SettingsPage({
   onFirstAccount,
   onLibrariesChanged,
   onCollectionsChanged,
+  layout,
+  onEditLayout,
   section,
 }: {
   libs: Library[];
@@ -150,6 +154,10 @@ export function SettingsPage({
   // a create/rename/freeze/delete here — the two lists are deliberately
   // separate fetches (see CollectionsPage), not shared state.
   onCollectionsChanged: () => void;
+  // The user's arrangement of the collections list; onEditLayout is absent
+  // for a session with no account.
+  layout: LayoutEntry[];
+  onEditLayout?: (edit: LayoutEdit) => void;
   section?: string;
 }) {
   const allowed = sectionsFor(session);
@@ -177,7 +185,7 @@ export function SettingsPage({
         />
       )}
       {active === "collections" && (
-        <CollectionsPage onChanged={onCollectionsChanged} />
+        <CollectionsPage onChanged={onCollectionsChanged} layout={layout} onEditLayout={onEditLayout} />
       )}
       {active === "jobs" && <JobQueuePage />}
       {active === "server" && <ServerPage />}
@@ -563,15 +571,17 @@ function LibraryActions({
       )}
       {confirming?.confirm && (
         <Modal title={confirming.label.replace("…", "")} onClose={() => setConfirming(undefined)}>
-          <p>{confirming.confirm(lib.name, lib.file_count.toLocaleString())}</p>
-          <p className="hint">
-            It runs in the background — you can leave this page.
-          </p>
-          <div className="modal-footer">
-            <button onClick={() => setConfirming(undefined)}>Cancel</button>
-            <button className="primary" onClick={() => launch(confirming.mode)}>
-              Start
-            </button>
+          <div className="modal-body">
+            <p>{confirming.confirm(lib.name, lib.file_count.toLocaleString())}</p>
+            <p className="hint">
+              It runs in the background — you can leave this page.
+            </p>
+            <div className="modal-footer">
+              <button onClick={() => setConfirming(undefined)}>Cancel</button>
+              <button className="primary" onClick={() => launch(confirming.mode)}>
+                Start
+              </button>
+            </div>
           </div>
         </Modal>
       )}
@@ -3839,18 +3849,20 @@ function DangerZone({ lib, onRemoved }: { lib: Library; onRemoved: () => void })
       {error && <div className="error">{error}</div>}
       {confirming && (
         <Modal title={`Remove ${lib.name}?`} onClose={() => setConfirming(false)}>
-          <p>
-            Its {lib.file_count.toLocaleString()} indexed {lib.file_count === 1 ? "file is" : "files are"}{" "}
-            dropped from the database, along with their places in collections. The files on disk
-            are not touched.
-          </p>
-          <div className="modal-footer">
-            <button type="button" onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-            <button type="button" className="danger" onClick={remove} disabled={busy}>
-              {busy ? "Removing…" : "Remove library"}
-            </button>
+          <div className="modal-body">
+            <p>
+              Its {lib.file_count.toLocaleString()} indexed {lib.file_count === 1 ? "file is" : "files are"}{" "}
+              dropped from the database, along with their places in collections. The files on disk
+              are not touched.
+            </p>
+            <div className="modal-footer">
+              <button type="button" onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+              <button type="button" className="danger" onClick={remove} disabled={busy}>
+                {busy ? "Removing…" : "Remove library"}
+              </button>
+            </div>
           </div>
         </Modal>
       )}
@@ -4341,6 +4353,58 @@ function GlobalTrashSection({
     }
   };
 
+  // putBack restores the given rows: one from its own button, or the
+  // selection. No confirmation, since nothing is destroyed. Rows not being
+  // put back stay ticked.
+  const putBack = async (keys: string[]) => {
+    setBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      const byLib = new Map<string, string[]>();
+      for (const k of keys) {
+        const i = k.indexOf("\u0000");
+        const libID = k.slice(0, i);
+        byLib.set(libID, [...(byLib.get(libID) ?? []), k.slice(i + 1)]);
+      }
+      const restored: { path: string; restored_path: string; warning?: string }[] = [];
+      const problems: string[] = [];
+      // Settled, not all: one library being scanned must not hide what
+      // another one put back.
+      const results = await Promise.allSettled(
+        [...byLib.entries()].map(([libID, paths]) => api.restoreTrashEntries(libID, paths))
+      );
+      for (const r of results) {
+        if (r.status === "rejected") {
+          problems.push(String(r.reason?.message ?? r.reason));
+          continue;
+        }
+        restored.push(...r.value.restored);
+        problems.push(...r.value.failed.map((f) => `${f.path}: ${f.reason}`));
+      }
+      problems.push(
+        ...restored.filter((r) => r.warning).map((r) => `${r.restored_path}: ${r.warning}`)
+      );
+      const renamed = restored.filter((r) => r.restored_path !== r.path);
+      setMsg(
+        `Put back ${restored.length} of ${keys.length}.` +
+          (renamed.length > 0
+            ? ` Renamed because the name was taken: ${renamed.map((r) => r.restored_path).join(", ")}.`
+            : "")
+      );
+      setError(problems.join("; "));
+      const stillSelected = new Set(selected);
+      for (const k of keys) stillSelected.delete(k);
+      await load();
+      setSelected(stillSelected);
+      onChanged();
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const empty = async () => {
     setBusy(true);
     setError("");
@@ -4372,8 +4436,9 @@ function GlobalTrashSection({
       <p className="hint">
         Deleted files are moved to <code>.tc-trash/</code> inside the library
         they came from, so they still take up disk space until they are
-        removed from here. There is no restore: deleting from the trash is
-        permanent.
+        removed from here. <b>Put back</b> returns a file to where it was,
+        adding a number to its name if that is taken; it does not rejoin its
+        collections. Deleting from the trash is permanent.
       </p>
       {error && <div className="error">{error}</div>}
       {msg && <div className="hint">{msg}</div>}
@@ -4449,7 +4514,8 @@ function GlobalTrashSection({
                 <th>Library</th>
                 <th>Path</th>
                 <th>Size</th>
-                <th>Deleted</th>
+                <th>Modified</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -4472,6 +4538,11 @@ function GlobalTrashSection({
                     <td className="event-when">
                       {new Date(e.mtime * 1000).toLocaleString()}
                     </td>
+                    <td>
+                      <button type="button" disabled={busy} onClick={() => putBack([k])}>
+                        Put back
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
@@ -4485,6 +4556,13 @@ function GlobalTrashSection({
             </p>
           )}
           <div className="actions">
+            <button
+              type="button"
+              disabled={selected.size === 0 || busy}
+              onClick={() => putBack([...selected])}
+            >
+              Put back {selected.size} selected
+            </button>
             <button
               type="button"
               className="danger"
@@ -4523,8 +4601,8 @@ function GlobalTrashSection({
             Everything in{" "}
             {libFilter ? "this library's trash" : `${targetLibs.length} libraries' trash`} —{" "}
             <b>{shownCount.toLocaleString()}</b> file(s), {formatSize(shownBytes)} — will be
-            deleted permanently, freeing that space on each library's volume. There is no
-            restore.
+            deleted permanently, freeing that space on each library's volume. This cannot be
+            undone.
           </div>
           <label className="ack">
             <input

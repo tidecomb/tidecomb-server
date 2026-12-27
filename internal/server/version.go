@@ -42,10 +42,14 @@ var capabilities = []string{
 	"files.delete",
 	// Inspect and reclaim a library's trash: GET /api/libraries/{id}/trash,
 	// POST .../trash/delete, DELETE .../trash. Library-admin only, and
-	// refused on an offline library. **Restore does not exist** — every
-	// action here destroys permanently, so a client must not present this
-	// as a recycle bin that can put files back.
+	// refused on an offline library. These two actions destroy permanently;
+	// putting files back is trash.restore, advertised separately.
 	"trash.manage",
+	// Put trashed files back where they were deleted from:
+	// POST /api/libraries/{id}/trash/restore. A taken name gets a numeric
+	// suffix. The file gets a new record, so collection membership does not
+	// come back.
+	"trash.restore",
 	// Ask which content signatures a library already holds, before
 	// uploading: POST /api/files/dedupe. Advertised separately from
 	// files.upload because it is useful on its own — it is also what makes
@@ -112,6 +116,10 @@ var capabilities = []string{
 	// otherwise believe its choice took effect when it never reached
 	// storage.
 	"collections.columns",
+	// The caller's own arrangement of their collections list (groups, order,
+	// hidden): GET/PUT /api/users/me/collection-layout. The dashboard's; the
+	// native apps keep theirs on the device (TC-0230).
+	"collections.layout",
 	// A video's keyframe (IDR) timestamp index: GET
 	// /api/files/{id}/keyframes -> {"times": [...]}, ascending seconds.
 	// 200 once cached, 202 while a probe is running, 404 for a file with

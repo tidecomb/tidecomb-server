@@ -353,6 +353,14 @@ export interface TrashDeleteResult {
   failed: BatchItem[];
 }
 
+// TrashRestoreResult is the per-path tally from putting trash entries back.
+// restored_path differs from path when the name was taken.
+export interface TrashRestoreResult {
+  requested: number;
+  restored: { path: string; restored_path: string; warning?: string }[];
+  failed: BatchItem[];
+}
+
 // TrashEmptyResult reports what emptying the trash destroyed.
 export interface TrashEmptyResult {
   ok: boolean;
@@ -822,6 +830,17 @@ export interface Collection {
   // only when collections() was asked withKinds — like total_size on the
   // plain list, it costs the server an extra query per collection.
   kinds?: Record<string, number>;
+}
+
+// LayoutEntry is one row of the user's own arrangement of their collections
+// list, in display order: a group, or where one collection sits.
+export interface LayoutEntry {
+  id: string; // the collection's, or for a group one minted here
+  parent_id?: string; // the group it is in; absent at the top level
+  kind: "group" | "collection";
+  name?: string; // groups only
+  hidden?: boolean;
+  collapsed?: boolean; // groups only
 }
 
 // CollectionShare is one sharing grant: a user and their role.
@@ -2441,6 +2460,12 @@ export const api = {
       `/api/libraries/${encodeURIComponent(id)}/trash/delete`,
       { paths }
     ),
+  // restoreTrashEntries moves the named trashed files back into the library.
+  restoreTrashEntries: (id: string, paths: string[]) =>
+    post<TrashRestoreResult>(
+      `/api/libraries/${encodeURIComponent(id)}/trash/restore`,
+      { paths }
+    ),
   // emptyTrash destroys everything in the library's trash, freeing the space
   // it was holding on the library's own volume.
   emptyTrash: (id: string) =>
@@ -2964,6 +2989,12 @@ export const api = {
     return request<Collection[]>(`/api/collections${s ? `?${s}` : ""}`);
   },
   collection: (id: string) => request<Collection>(`/api/collections/${id}`),
+  collectionLayout: () =>
+    request<{ entries: LayoutEntry[] }>("/api/users/me/collection-layout").then((r) => r.entries),
+  setCollectionLayout: (entries: LayoutEntry[]) =>
+    post<{ entries: LayoutEntry[] }>("/api/users/me/collection-layout", { entries }, "PUT").then(
+      (r) => r.entries
+    ),
   createCollection: (body: {
     name: string;
     type: string;

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/tidecomb/tidecomb-server/internal/fsmove"
 )
 
 // maxWalk bounds the listing walk. A trash holding more files than this is
@@ -181,6 +183,49 @@ func Remove(libRoot, rel string) (int64, error) {
 	// otherwise leaves the empty skeleton of it behind forever.
 	pruneEmpty(Root(libRoot), filepath.Dir(abs))
 	return st.Size(), nil
+}
+
+// Restore moves one trashed file back to the library path it mirrors and
+// returns where it landed, library-relative. A name already taken gets a
+// numeric suffix, so nothing in the library is ever overwritten, and a folder
+// that has since gone is recreated.
+//
+// The file's bytes and mtime are left alone (except across filesystems, where
+// fsmove has to copy). The index is the caller's business.
+func Restore(libRoot, rel string) (string, error) {
+	abs, err := Resolve(libRoot, rel)
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Lstat(abs)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("no longer in the trash: %s", rel)
+		}
+		return "", err
+	}
+	if st.IsDir() {
+		return "", fmt.Errorf("not a file: %s", rel)
+	}
+	within, err := filepath.Rel(Root(libRoot), abs)
+	if err != nil {
+		return "", err
+	}
+	// The destination must be somewhere a library file may live: not back
+	// inside the trash, and not in upload staging.
+	if _, err := Rel(libRoot, filepath.Join(libRoot, within)); err != nil {
+		return "", err
+	}
+	dst, err := fsmove.MoveReserved(abs, libRoot, filepath.ToSlash(within))
+	if err != nil {
+		return "", err
+	}
+	pruneEmpty(Root(libRoot), filepath.Dir(abs))
+	out, err := filepath.Rel(libRoot, dst)
+	if err != nil {
+		return "", err
+	}
+	return filepath.ToSlash(out), nil
 }
 
 // Empty destroys everything in libRoot's trash and reports what it held.

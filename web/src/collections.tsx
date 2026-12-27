@@ -12,6 +12,7 @@ import {
   CollectionShare,
   formatSize,
   ImportMatchResult,
+  LayoutEntry,
   Library,
   MediaFile,
   SearchParams,
@@ -20,6 +21,8 @@ import {
   UserDirEntry,
 } from "./api";
 import { BulkEditModal } from "./bulkedit";
+import { CollectionTree } from "./collectioneditor";
+import { buildTree, LayoutEdit } from "./collectionlayout";
 import { routeLookup } from "./artworklookup";
 import { ArtworkLookupDialog, useArtworkLookup, useArtworkRefresh } from "./artworklookupdialog";
 import { ArtworkLookupManyDialog } from "./artworklookupmany";
@@ -965,7 +968,18 @@ function ImportCollectionModal({
 // share, export, freeze, delete) are on its settings page, which the name
 // links to. onChanged tells the caller a create or import may have changed
 // the sidebar's cheap list, which this page does not otherwise touch.
-export function CollectionsPage({ onChanged }: { onChanged: () => void }) {
+//
+// The list itself is CollectionTree: the same arrangement the sidebar shows,
+// here with everything in it, hidden collections dimmed.
+export function CollectionsPage({
+  onChanged,
+  layout,
+  onEditLayout,
+}: {
+  onChanged: () => void;
+  layout: LayoutEntry[];
+  onEditLayout?: (edit: LayoutEdit) => void;
+}) {
   const [colls, setColls] = useState<Collection[]>();
   const [error, setError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -994,50 +1008,18 @@ export function CollectionsPage({ onChanged }: { onChanged: () => void }) {
         Collections you own or that were shared with you — a curated file list
         (static), or a saved search whose members follow its criteria
         (dynamic, badged 🔍).
+        {onEditLayout &&
+          " Drag to put them in order or into groups. How you arrange them here is only yours: nobody else's list changes."}
       </p>
       {error && <div className="error">{error}</div>}
       {colls === undefined ? null : colls.length === 0 ? (
         <div className="empty">No collections yet.</div>
       ) : (
-        <table className="files libraries">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Membership</th>
-              <th>Items</th>
-              <th>Size</th>
-              <th>Kinds</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {colls.map((c) => {
-              const dynamic = c.membership === "dynamic";
-              return (
-                <tr key={c.id}>
-                  <td>
-                    {/* The name opens the collection's settings, as a library's
-                        does on Libraries; Open, at the row's end, browses it. */}
-                    <a href={`#/settings/collections/${c.id}`}>{c.name}</a>
-                  </td>
-                  <td>{c.type}</td>
-                  <td>
-                    {dynamic ? "🔍 saved search" : c.ordered ? "static · ordered" : "static"}
-                  </td>
-                  <td>{c.item_count.toLocaleString()}</td>
-                  <td>{formatSize(c.total_size)}</td>
-                  <td className="muted">{kindsSummary(c.kinds)}</td>
-                  <td className="row-actions">
-                    <a href={`#/collections/${c.id}`} title={`Browse ${c.name}`}>
-                      Open
-                    </a>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <CollectionTree
+          tree={buildTree(layout, colls)}
+          onEdit={onEditLayout}
+          kinds={(c) => kindsSummary(c.kinds)}
+        />
       )}
       {/* Not prominent, per the plan: the primary way to create a
           collection is AddToCollectionModal's inline CreateInline, from a
@@ -2102,7 +2084,7 @@ export function CollectionView({
         </MenuButton>
         {isOwner && (
           <button className="raw-btn danger" onClick={del}>
-            Delete
+            Delete collection
           </button>
         )}
       </div>
