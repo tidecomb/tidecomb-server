@@ -634,6 +634,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/libraries/{id}/trash", s.auth(s.handleTrashList))
 	mux.Handle("POST /api/libraries/{id}/trash/delete", s.auth(s.handleTrashDelete))
 	mux.Handle("DELETE /api/libraries/{id}/trash", s.auth(s.handleTrashEmpty))
+	mux.Handle("POST /api/libraries/{id}/trash/restore", s.auth(s.handleTrashRestore))
 	mux.Handle("GET /api/libraries/{id}/tree", s.auth(s.handleTree))
 	mux.Handle("GET /api/libraries/{id}/points", s.auth(s.handlePoints))
 	mux.Handle("GET /api/points", s.auth(s.handleGlobalPoints))

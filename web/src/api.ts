@@ -353,6 +353,14 @@ export interface TrashDeleteResult {
   failed: BatchItem[];
 }
 
+// TrashRestoreResult is the per-path tally from putting trash entries back.
+// restored_path differs from path when the name was taken.
+export interface TrashRestoreResult {
+  requested: number;
+  restored: { path: string; restored_path: string; warning?: string }[];
+  failed: BatchItem[];
+}
+
 // TrashEmptyResult reports what emptying the trash destroyed.
 export interface TrashEmptyResult {
   ok: boolean;
@@ -2439,6 +2447,12 @@ export const api = {
   deleteTrashEntries: (id: string, paths: string[]) =>
     post<TrashDeleteResult>(
       `/api/libraries/${encodeURIComponent(id)}/trash/delete`,
+      { paths }
+    ),
+  // restoreTrashEntries moves the named trashed files back into the library.
+  restoreTrashEntries: (id: string, paths: string[]) =>
+    post<TrashRestoreResult>(
+      `/api/libraries/${encodeURIComponent(id)}/trash/restore`,
       { paths }
     ),
   // emptyTrash destroys everything in the library's trash, freeing the space

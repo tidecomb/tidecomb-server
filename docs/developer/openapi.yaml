@@ -1477,7 +1477,7 @@ paths:
 
         **Permanent.** A trashed file has no index row — the delete that put it
         there already purged the record, its collection membership and its
-        diagnostics — so there is nothing to reconcile and nothing to restore.
+        diagnostics — so there is nothing to reconcile and no way back.
 
         Requires admin rights on the library, a mounted path, and a writable
         mount.
@@ -1509,7 +1509,8 @@ paths:
       summary: Delete selected entries from the trash
       description: |
         Destroys the named trashed files. **Permanent**, exactly as emptying
-        is — this is the far side of the undo, not another step of it.
+        is — this is the far side of the undo (`.../trash/restore`), not another
+        step of it.
 
         Selection is by trash-relative `path` rather than the selector envelope
         the other bulk endpoints take: that resolves ids against the index, and
@@ -1546,6 +1547,73 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: "Library is offline, or the mount is read-only."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "More than 2000 paths given."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /libraries/{id}/trash/restore:
+    post:
+      tags: [libraries]
+      summary: Put trashed files back
+      description: |
+        Moves the named trashed files back to the library path each mirrors,
+        recreating folders as needed. **Nothing is overwritten**: a name that
+        is taken gets a numeric suffix (`beach (2).mp4`), and `restored_path`
+        says where the file landed.
+
+        Each file of an indexed type gets a **new record** read from the file
+        itself. Its old id and collection membership do not come back. Nothing
+        is written into the file. A file that was moved but could not be
+        indexed is reported as restored with a `warning`; a scan picks it up.
+
+        Follows the batch convention — `200` with a per-path tally. Requires
+        admin rights on the library, a mounted path, and a writable mount.
+        Clients feature-detect it with the `trash.restore` capability.
+      parameters: [ { $ref: "#/components/parameters/LibraryId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paths]
+              properties:
+                paths:
+                  type: array
+                  description: "Trash-relative paths, as returned by the listing. Capped at 2000."
+                  items: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requested: { type: integer }
+                  restored:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        path: { type: string, description: "Trash-relative path, as requested." }
+                        restored_path: { type: string, description: "Library-relative path the file is at now." }
+                        warning: { type: string, description: "Present when the file is back but not indexed." }
+                  failed:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        path: { type: string }
+                        reason: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "Library is offline or read-only, or a scan or conversion is running in it (retry)."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

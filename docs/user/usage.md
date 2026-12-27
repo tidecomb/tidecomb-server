@@ -399,13 +399,14 @@ but the bytes are still there:
 
 - **A delete does not free disk space** until you empty the trash. The trash
   sits on the library's own volume, so `du` will not drop before then.
-- **Manage it from the library's settings page** (Settings → Libraries →
-  the library). Its properties list reports what the trash is holding, and
-  the **Trash** section below lists the files, lets you select some to
-  delete, or empties the whole thing.
-- **There is no restore.** Deleting from the trash — or emptying it — is
-  permanent. To put a file back, move it out of `.tc-trash/` by hand and
-  rescan the library.
+- **Manage it from Settings → Libraries**, in the **Trash** section. It lists
+  what every library you administer has in its trash, and lets you put files
+  back, delete selected ones, or empty the whole thing.
+- **Put back** returns a file (from its own button), or the ticked files, to
+  the folder it was deleted from. If the name has been taken since, a number
+  is added (`beach (2).mp4`); nothing is overwritten. The file itself is not
+  changed, but it does **not** rejoin the collections it was in.
+- **Deleting from the trash — or emptying it — is permanent.**
 - Managing the trash needs **admin rights on that library**, and the library
   must be online; an unreachable trash is not reported as an empty one.
 - A scan never looks inside `.tc-trash`, so trashed files stay out of the

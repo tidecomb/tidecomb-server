@@ -10,15 +10,18 @@ import (
 	"time"
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
+	"github.com/tidecomb/tidecomb-server/internal/db"
+	"github.com/tidecomb/tidecomb-server/internal/scan"
 	"github.com/tidecomb/tidecomb-server/internal/trash"
 )
 
-// Trash management: what is in a library's trash, and destroying it.
+// Trash management: what is in a library's trash, putting files back, and
+// destroying them.
 //
-// Everything here is permanent. A trashed file has no index row — the delete
-// that put it there purged the record, its collection membership and its
-// diagnostics — so there is nothing to reconcile and nothing to undo.
-// Restoring is deliberately absent; see TC-0020.
+// A trashed file has no index row — the delete that put it there purged the
+// record, its collection membership and its diagnostics. Putting it back
+// therefore makes a new record from the file itself; see TC-0020. Deleting
+// from the trash is permanent.
 
 // trashPageDefault/Max bound the listing the way the events endpoint bounds
 // its history. The totals are unaffected by either: a client reports the
@@ -71,7 +74,7 @@ func (s *Server) trashLibrary(w http.ResponseWriter, r *http.Request, mutating b
 	}
 	if mutating && !pathWritable(lib.Path) {
 		jsonError(w, http.StatusConflict,
-			"library is not writable by the server: mount it read-write to empty the trash")
+			"library is not writable by the server: mount it read-write to change the trash")
 		return nil
 	}
 	return lib
@@ -179,6 +182,93 @@ func (s *Server) handleTrashDelete(w http.ResponseWriter, r *http.Request) {
 		s.recordTrash(r.Context(), lib)
 	}
 	writeJSON(w, res)
+}
+
+type trashRestoreItem struct {
+	Path         string `json:"path"`              // trash-relative, as requested
+	RestoredPath string `json:"restored_path"`     // library-relative
+	Warning      string `json:"warning,omitempty"` // restored, but not indexed
+}
+
+type trashRestoreResp struct {
+	Requested int                `json:"requested"`
+	Restored  []trashRestoreItem `json:"restored"`
+	Failed    []batchItem        `json:"failed"`
+}
+
+// handleTrashRestore moves the named trashed files back into the library and
+// indexes them. Selection and the batch convention are handleTrashDelete's.
+func (s *Server) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
+	lib := s.trashLibrary(w, r, true)
+	if lib == nil {
+		return
+	}
+	var req struct {
+		Paths []string `json:"paths"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if len(req.Paths) == 0 {
+		jsonError(w, http.StatusBadRequest, "no paths given")
+		return
+	}
+	if len(req.Paths) > maxBatch {
+		jsonError(w, http.StatusUnprocessableEntity,
+			fmt.Sprintf("selection too large (over %d files)", maxBatch))
+		return
+	}
+
+	// The same gate an upload commit takes: a scan walk or a conversion must
+	// not run while files are appearing in the library.
+	release, ok := s.ingest.commit(r.Context(), lib.ID, ingestCommitWait)
+	if !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(ingestCommitWait.Seconds())))
+		jsonError(w, http.StatusConflict, "a scan or conversion is running in this library — try again when it finishes")
+		return
+	}
+	defer release()
+
+	// Detached from the request: a client that hangs up must not leave a
+	// file moved back but not indexed.
+	ctx := context.WithoutCancel(r.Context())
+	res := trashRestoreResp{Requested: len(req.Paths), Restored: []trashRestoreItem{}, Failed: []batchItem{}}
+	for _, p := range req.Paths {
+		rel, err := trash.Restore(lib.Path, p)
+		if err != nil {
+			res.Failed = append(res.Failed, batchItem{Path: p, Reason: err.Error()})
+			continue
+		}
+		item := trashRestoreItem{Path: p, RestoredPath: rel}
+		if err := s.indexRestored(ctx, lib, rel); err != nil {
+			slog.Warn("indexing a restored file", "library", lib.ID, "path", rel, "err", err)
+			item.Warning = "put back, but not indexed yet (run a scan): " + err.Error()
+		}
+		res.Restored = append(res.Restored, item)
+	}
+	if len(res.Restored) > 0 {
+		s.recordTrash(ctx, lib)
+	}
+	writeJSON(w, res)
+}
+
+// indexRestored records a file just put back, reading its metadata without
+// writing any: ExtractInto does no date backfill, tag normalize or thumbnail
+// embed, and the witness stamped here keeps the next scan from treating the
+// file as new and doing them. A file type the library does not index is left
+// alone.
+func (s *Server) indexRestored(ctx context.Context, lib *config.Library, rel string) error {
+	if _, ok := scan.KindForExt(rel); !ok {
+		return nil
+	}
+	doc, err := scan.ExtractInto(ctx, *lib, rel, scan.ExtractOptions{})
+	if err != nil {
+		return err
+	}
+	doc.ID = db.NewID()
+	doc.LastSeen = time.Now().UnixNano()
+	return s.store.PutFile(ctx, doc)
 }
 
 // handleTrashEmpty destroys everything in a library's trash.

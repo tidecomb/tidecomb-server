@@ -22,7 +22,7 @@ An **offline library refuses even a permanent delete** — the unlink is indisti
 
 Deletes are deliberately **not** blocked during a scan of the same library (a transient phantom row is the cheaper cost); the tradeoff is in "Deleting files" in `TC-0192` (Architecture and design decisions).
 
-**Trash management** (`internal/server/trash.go`, `internal/trash/manage.go`): `GET /api/libraries/{id}/trash` lists it, `POST .../trash/delete` destroys selected entries by trash-relative path, `DELETE .../trash` empties it — all gated on `canWrite` and refused on an offline library (an unreachable trash is indistinguishable from an empty one).
+**Trash management** (`internal/server/trash.go`, `internal/trash/manage.go`): `GET /api/libraries/{id}/trash` lists it, `POST .../trash/restore` puts selected entries back, `POST .../trash/delete` destroys selected entries by trash-relative path, `DELETE .../trash` empties it — all gated on `canWrite` and refused on an offline library (an unreachable trash is indistinguishable from an empty one).
 
 Surfaced as one **global Trash section on the Libraries page** (`#/settings/libraries`, moved 2026-09-17 from a per-library section — see `TC-0020`), aggregated client-side across every library the caller holds the admin role on by calling the unchanged per-library endpoints in parallel; still not a route of its own — the number a user wants is "what is this costing", which belongs beside the rest of that page's numbers.
 
@@ -36,6 +36,12 @@ That cache is re-measured by a scan and by **every server path that changes the 
 
 Client-supplied paths go through `trash.Resolve`, which refuses anything escaping the trash root.
 
-**Restore does not exist and is deliberately deferred** (it needs the staging-directory decision), so everything here is permanent; automatic retention is still deliberately deferred (it is the one maintenance job that destroys user data, so it needs an explicit policy decision rather than a slot on a timer).
+**Put back** (`trash.Restore`, `handleTrashRestore`) moves an entry to the library path it mirrors through `fsmove.MoveReserved`, so a taken name gets a numeric suffix and nothing is overwritten. There is no staging directory and no dialog. It takes the ingest commit gate, then records the file with `scan.ExtractInto` and a witness stamp.
+
+**Put back writes nothing into the file** and does not touch its mtime (no date backfill, tag normalize or thumbnail embed, then or on the next scan): do not switch it to `RefreshFile` or leave the witness unset. The record is new, so the old id and collection membership stay lost.
+
+The listing's time is the file's **mtime**, not when it was deleted (a rename keeps it), so the column says Modified. Deletion time is not recorded, and do not get it by setting mtime.
+
+Automatic retention is still deliberately deferred (it is the one maintenance job that destroys user data, so it needs an explicit policy decision rather than a slot on a timer).
 
 See `TC-0020`.
