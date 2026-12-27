@@ -116,6 +116,10 @@ var capabilities = []string{
 	// otherwise believe its choice took effect when it never reached
 	// storage.
 	"collections.columns",
+	// The caller's own arrangement of their collections list (groups, order,
+	// hidden): GET/PUT /api/users/me/collection-layout. The dashboard's; the
+	// native apps keep theirs on the device (TC-0230).
+	"collections.layout",
 	// A video's keyframe (IDR) timestamp index: GET
 	// /api/files/{id}/keyframes -> {"times": [...]}, ascending seconds.
 	// 200 once cached, 202 while a probe is running, 404 for a file with

@@ -832,6 +832,17 @@ export interface Collection {
   kinds?: Record<string, number>;
 }
 
+// LayoutEntry is one row of the user's own arrangement of their collections
+// list, in display order: a group, or where one collection sits.
+export interface LayoutEntry {
+  id: string; // the collection's, or for a group one minted here
+  parent_id?: string; // the group it is in; absent at the top level
+  kind: "group" | "collection";
+  name?: string; // groups only
+  hidden?: boolean;
+  collapsed?: boolean; // groups only
+}
+
 // CollectionShare is one sharing grant: a user and their role.
 export interface CollectionShare {
   user_id: string;
@@ -2978,6 +2989,12 @@ export const api = {
     return request<Collection[]>(`/api/collections${s ? `?${s}` : ""}`);
   },
   collection: (id: string) => request<Collection>(`/api/collections/${id}`),
+  collectionLayout: () =>
+    request<{ entries: LayoutEntry[] }>("/api/users/me/collection-layout").then((r) => r.entries),
+  setCollectionLayout: (entries: LayoutEntry[]) =>
+    post<{ entries: LayoutEntry[] }>("/api/users/me/collection-layout", { entries }, "PUT").then(
+      (r) => r.entries
+    ),
   createCollection: (body: {
     name: string;
     type: string;

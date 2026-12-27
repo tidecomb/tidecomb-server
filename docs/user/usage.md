@@ -418,6 +418,22 @@ but the bytes are still there:
 
 `tidecomb convert` retires converted originals into the same directory.
 
+## Arranging your collections
+
+The gear next to **Collections** in the sidebar opens **Settings → Collections**, which lists
+every collection you own or that was shared with you. There you can:
+
+- **Reorder**: drag a row by the handle at its left.
+- **Group**: choose **New group…**, then drag collections onto it. Tick several first to move
+  them together. A group folds and unfolds in the sidebar.
+- **Hide**: click **Shown** to take a collection, or a whole group, out of the sidebar. It is
+  still listed here and in **Add to collection**.
+- **Sort by name**: puts groups first, then collections, each by name.
+
+Everything a drag does is also in the row's **⋯** menu. Deleting a group keeps its collections.
+The arrangement is yours alone: it does not change a shared collection for anyone else, and the
+phone and tablet apps do not use it.
+
 ## The file's page
 
 A file's page shows a pencil (**Edit metadata**) and three menus next to its title:

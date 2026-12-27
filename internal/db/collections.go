@@ -196,8 +196,8 @@ func (s *Store) SaveCollection(ctx context.Context, c *Collection) error {
 	return err
 }
 
-// DeleteCollection removes a collection with its items and grants, in one
-// transaction.
+// DeleteCollection removes a collection with its items, its grants and its
+// place in every user's layout, in one transaction.
 func (s *Store) DeleteCollection(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -207,6 +207,7 @@ func (s *Store) DeleteCollection(ctx context.Context, id string) error {
 	for _, q := range []string{
 		"DELETE FROM collection_items WHERE collection_id = ?",
 		"DELETE FROM collection_grants WHERE collection_id = ?",
+		"DELETE FROM collection_layout WHERE id = ?",
 		"DELETE FROM collections WHERE id = ?",
 	} {
 		if _, err := tx.ExecContext(ctx, q, id); err != nil {

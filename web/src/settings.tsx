@@ -39,6 +39,7 @@ import {
   TranscodeMode,
   TrashEntry,
   TrashListing,
+  LayoutEntry,
 } from "./api";
 import {
   AdminPage,
@@ -47,6 +48,7 @@ import {
   UserLanguageSelect,
 } from "./admin";
 import { CollectionsPage } from "./collections";
+import type { LayoutEdit } from "./collectionlayout";
 import { JobQueuePage } from "./jobs";
 import { SetupPage } from "./setup";
 import { DEFAULT_THUMB_TIME, formatThumbOffset, parseThumbOffset } from "./thumboffset";
@@ -138,6 +140,8 @@ export function SettingsPage({
   onFirstAccount,
   onLibrariesChanged,
   onCollectionsChanged,
+  layout,
+  onEditLayout,
   section,
 }: {
   libs: Library[];
@@ -150,6 +154,10 @@ export function SettingsPage({
   // a create/rename/freeze/delete here — the two lists are deliberately
   // separate fetches (see CollectionsPage), not shared state.
   onCollectionsChanged: () => void;
+  // The user's arrangement of the collections list; onEditLayout is absent
+  // for a session with no account.
+  layout: LayoutEntry[];
+  onEditLayout?: (edit: LayoutEdit) => void;
   section?: string;
 }) {
   const allowed = sectionsFor(session);
@@ -177,7 +185,7 @@ export function SettingsPage({
         />
       )}
       {active === "collections" && (
-        <CollectionsPage onChanged={onCollectionsChanged} />
+        <CollectionsPage onChanged={onCollectionsChanged} layout={layout} onEditLayout={onEditLayout} />
       )}
       {active === "jobs" && <JobQueuePage />}
       {active === "server" && <ServerPage />}

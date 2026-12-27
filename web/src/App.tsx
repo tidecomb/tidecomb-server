@@ -13,6 +13,7 @@ import {
   Selector,
   SessionInfo,
   Unauthorized,
+  LayoutEntry,
 } from "./api";
 import { AccountMenu } from "./admin";
 import {
@@ -78,6 +79,7 @@ import {
   EditCollectionModal,
   SaveSearchModal,
 } from "./collections";
+import { buildTree, LayoutEdit, toEntries } from "./collectionlayout";
 import { firstItem, playSourceLabel } from "./queue";
 import { useScrollRestore } from "./scrollrestore";
 import { confirmLeave } from "./leaveguard";
@@ -229,6 +231,34 @@ export default function App() {
 
   const loadLibs = () => api.libraries().then(setLibs).catch(() => {});
   const loadCollections = () => api.collections().then(setCollections).catch(() => {});
+  // The user's own groups, order and hidden set (collectionlayout.ts).
+  const [layout, setLayout] = useState<LayoutEntry[]>([]);
+  const loadLayout = () => api.collectionLayout().then(setLayout).catch(() => {});
+  // Saves run one at a time, and each re-reads the layout and the list and
+  // applies the edit to those: the server stores the layout whole, so saving
+  // this page's copy would undo a change made in another tab. The screen
+  // shows the edit at once.
+  const layoutSaves = useRef<Promise<void>>(Promise.resolve());
+  const layoutPending = useRef(0);
+  const editLayout = (edit: LayoutEdit) => {
+    setLayout((l) => toEntries(edit(buildTree(l, collections))));
+    if (!session?.username) return; // no account to save to
+    layoutPending.current++;
+    layoutSaves.current = layoutSaves.current.then(async () => {
+      let saved: LayoutEntry[] | undefined;
+      try {
+        const [stored, colls] = await Promise.all([api.collectionLayout(), api.collections()]);
+        saved = await api.setCollectionLayout(toEntries(edit(buildTree(stored, colls))));
+      } catch (e) {
+        alert(`Could not save the collections layout: ${e instanceof Error ? e.message : e}`);
+      }
+      // Not while a later edit is waiting: this result does not have it yet.
+      if (--layoutPending.current > 0) return;
+      if (saved) setLayout(saved);
+      else loadLayout();
+    });
+  };
+  const collTree = useMemo(() => buildTree(layout, collections), [layout, collections]);
   // Patches one sidebar row in place from a fresher Collection fetched
   // elsewhere (e.g. CollectionView's own GET, which is always live),
   // instead of refetching the whole list. Skips the update — and so the
@@ -245,6 +275,7 @@ export default function App() {
     if (session) {
       loadLibs();
       loadCollections();
+      loadLayout();
     }
   }, [session]);
 
@@ -1024,6 +1055,8 @@ export default function App() {
               onFirstAccount={firstAccountCreated}
               onLibrariesChanged={loadLibs}
               onCollectionsChanged={loadCollections}
+              layout={layout}
+              onEditLayout={session.username ? editLayout : undefined}
               section={settingsMatch[1]}
             />
           </div>
@@ -1194,7 +1227,8 @@ export default function App() {
             params={params}
             tree={tree}
             onBrowse={onBrowse}
-            collections={collections}
+            collections={collTree}
+            onEditLayout={editLayout}
             onOpenCollection={(id) => navigate(`#/collections/${id}`)}
             canManageLibraries={canManageLibraries}
             activeTool={dupRoute}
@@ -1217,7 +1251,8 @@ export default function App() {
             params={params}
             tree={tree}
             onBrowse={onBrowse}
-            collections={collections}
+            collections={collTree}
+            onEditLayout={editLayout}
             onOpenCollection={(id) => navigate(`#/collections/${id}`)}
             canManageLibraries={canManageLibraries}
             albumArt={{ show: canWriteAny, active: true }}
@@ -1239,7 +1274,8 @@ export default function App() {
             params={params}
             tree={tree}
             onBrowse={onBrowse}
-            collections={collections}
+            collections={collTree}
+            onEditLayout={editLayout}
             activeCollectionId={collectionMatch[1]}
             onOpenCollection={(id) => navigate(`#/collections/${id}`)}
             canManageLibraries={canManageLibraries}
@@ -1263,7 +1299,8 @@ export default function App() {
             params={params}
             tree={tree}
             onBrowse={onBrowse}
-            collections={collections}
+            collections={collTree}
+            onEditLayout={editLayout}
             onOpenCollection={(id) => navigate(`#/collections/${id}`)}
             canManageLibraries={canManageLibraries}
             albumArt={{ show: canWriteAny }}

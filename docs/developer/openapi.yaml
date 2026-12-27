@@ -311,6 +311,50 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /users/me/collection-layout:
+    get:
+      tags: [collections]
+      summary: How the caller arranges their collections list
+      description: >
+        Requires the "collections.layout" capability. One user's own groups,
+        order and hidden set, as the web dashboard shows them; never a
+        property of a collection, and never visible to anyone else. The
+        native apps keep their own layout on the device and do not use this.
+        `entries` is empty for a user who has arranged nothing, and for token
+        and open-mode callers: sort by name. A visible collection with no
+        entry goes after the arranged ones at the top level, by name.
+        Collections the caller can no longer see are left out.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionLayout" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [collections]
+      summary: Replace the caller's collections layout
+      description: >
+        Requires the "collections.layout" capability. Replaces the whole
+        layout; the last write wins. Needs no role on any collection.
+        Collections the caller cannot see are dropped rather than refused.
+        400 for a token or open-mode caller (no account), a missing
+        `entries`, a repeated id, a group with no name or inside another
+        group, or a parent_id that is not a group in the same body. While
+        impersonating, changes the impersonated user's. Returns what was
+        stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CollectionLayout" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionLayout" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   # ---------------------------------------------------------------- server ---
   /server-info:
     get:
@@ -6782,7 +6826,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "library.effective_sort", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "collections.layout", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "library.effective_sort", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"
@@ -7333,6 +7377,27 @@ components:
             trash_measured: { type: integer, format: int64, description: "Unix seconds when trash_bytes/trash_files were last measured. Omitted if never measured." }
             effective_sort: { type: string, description: "The sort this library opens in when the viewer has not chosen one (capability `library.effective_sort`): its own `default_sort`, else its type's default, which is `date` for video, photo and mixed libraries and `mtime` for audio. Read-only and computed, so a type's default can change without a stored library changing. A client sends it as `sort` only for a query with no search text: a text search with no sort is ranked by relevance, and sending this would replace that ranking. A client without the capability keeps its own fallback." }
             effective_sort_dir: { type: string, enum: [asc, desc], description: "The direction of effective_sort: the library's own default_sort_dir (empty is asc) when default_sort is set, else the type's default, which is desc for every type." }
+
+    CollectionLayout:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          maxItems: 10000
+          description: Array order is display order, within each parent.
+          items: { $ref: "#/components/schemas/CollectionLayoutEntry" }
+
+    CollectionLayoutEntry:
+      type: object
+      required: [id, kind]
+      properties:
+        id: { type: string, pattern: "^[0-9a-f]{24}$", description: "The collection's id; for a group, an id the client mints." }
+        parent_id: { type: string, description: "The group this collection is in. Omitted at the top level, which is the only place a group may be for now." }
+        kind: { type: string, enum: [group, collection] }
+        name: { type: string, maxLength: 100, description: "A group's name. Ignored for a collection." }
+        hidden: { type: boolean, description: "Left out of the sidebar only. Hiding a group hides what is in it without changing each collection's own flag. Omitted when false." }
+        collapsed: { type: boolean, description: "A group folded in the sidebar. Omitted when false." }
 
     Collection:
       type: object
