@@ -64,7 +64,7 @@ func restoreFixture(t *testing.T) (*Server, http.Handler, config.Library, string
 		"-f", "lavfi", "-i", "sine=duration=6", "-c:v", "libx264", "-c:a", "aac", "-shortest", abs)
 	if err := chapterwrite.Write(abs, []chapterwrite.Chapter{
 		{Start: 0, Title: "Opening"}, {Start: 3, Title: "Second half"},
-	}, 6, nil); err != nil {
+	}, 6); err != nil {
 		t.Fatal(err)
 	}
 	title, rating, kw := "A clip", 4, []string{"beach", "summer"}

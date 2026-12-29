@@ -38,6 +38,14 @@
 // `-overwrite_original`, and `photoconvert` writes a new file and trashes the
 // original. See `TC-0029`.
 //
+// An ffmpeg remux writes the container again from the parts ffmpeg knows and
+// silently loses the rest: the rating, freeform tags, camera, description, XMP,
+// the exact location. A writer that remuxes the user's own file calls
+// `CarryMetadata` in `remux.Spec.Fixup`, which puts the original's metadata
+// boxes into the copy whole; don't put tags back one at a time. `chapterwrite`
+// and `subwrite` do; `tagnormalize` does not yet (TC-0255). A writer that only
+// changes a tag or the cover should not remux at all.
+//
 // Overwriting a few bytes with as many others is different: nothing moves and
 // the file keeps its length. Two writers do that in place, to turn a picture:
 // `Turn.WriteTo` here (a video's display matrix, and the count of turns in

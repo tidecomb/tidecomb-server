@@ -73,13 +73,8 @@ func TestWriteRoundTrip(t *testing.T) {
 		run(t, "kid3-cli", "-c", "set rating 80", "-c", "set picture:"+cover+" front", video)
 	}
 
-	rating := 4
-	var restore *int
-	if haveKid3 {
-		restore = &rating
-	}
 	chapters := []Chapter{{Start: 0, Title: "First"}, {Start: 5, Title: "Second"}}
-	if err := Write(video, chapters, 10, restore); err != nil {
+	if err := Write(video, chapters, 10); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 
@@ -100,7 +95,7 @@ func TestWriteRoundTrip(t *testing.T) {
 		if !probeHasCover(t, video) {
 			t.Error("cover art not preserved across remux")
 		}
-		// The rating tag survives (re-applied after ffmpeg dropped it).
+		// The rating tag survives (ffmpeg drops it).
 		if r := probeRating(t, video); r != "80" {
 			t.Errorf("rating after remux = %q, want 80", r)
 		}
@@ -108,7 +103,7 @@ func TestWriteRoundTrip(t *testing.T) {
 
 	// An untitled first chapter stays untitled and keeps its bounds: with
 	// no title line ffmpeg gave it the next chapter's title.
-	if err := Write(video, []Chapter{{Start: 0, Title: ""}, {Start: 5, Title: "Second"}}, 10, restore); err != nil {
+	if err := Write(video, []Chapter{{Start: 0, Title: ""}, {Start: 5, Title: "Second"}}, 10); err != nil {
 		t.Fatalf("Write(untitled first): %v", err)
 	}
 	if got := probeChapters(t, video); len(got) != 2 || got[0] != "" || got[1] != "Second" {
@@ -116,7 +111,7 @@ func TestWriteRoundTrip(t *testing.T) {
 	}
 
 	// Clearing: an empty list removes all chapters.
-	if err := Write(video, nil, 10, restore); err != nil {
+	if err := Write(video, nil, 10); err != nil {
 		t.Fatalf("Write(clear): %v", err)
 	}
 	if got := probeChapters(t, video); len(got) != 0 {
@@ -151,7 +146,7 @@ func TestWriteRefusesMatroskaWithoutTouchingTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = Write(video, []Chapter{{Start: 0, Title: "First"}}, 2, nil)
+	err = Write(video, []Chapter{{Start: 0, Title: "First"}}, 2)
 	if err == nil {
 		t.Fatal("Write on a .mkv must be refused — remux would mux it as MP4 under its own name")
 	}
@@ -229,7 +224,7 @@ func TestWriteRefusesMovWithCoverArt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = Write(video, []Chapter{{Start: 0, Title: "First"}}, 2, nil)
+	err = Write(video, []Chapter{{Start: 0, Title: "First"}}, 2)
 	if err == nil {
 		t.Fatal("Write on a .mov carrying cover art must be refused — the mov muxer flavor would destroy it")
 	}
@@ -265,7 +260,7 @@ func TestWriteMovWithoutCoverStillWorks(t *testing.T) {
 		"-f", "lavfi", "-i", "testsrc=size=128x72:rate=10:duration=4",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", video)
 
-	if err := Write(video, []Chapter{{Start: 0, Title: "Intro"}, {Start: 2, Title: "Middle"}}, 4, nil); err != nil {
+	if err := Write(video, []Chapter{{Start: 0, Title: "Intro"}, {Start: 2, Title: "Middle"}}, 4); err != nil {
 		t.Fatalf("Write on a cover-less .mov should succeed: %v", err)
 	}
 	got := probeChapters(t, video)
@@ -394,7 +389,7 @@ func TestWritePreservesMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Write(video, []Chapter{{Start: 0, Title: "First"}}, 4, nil); err != nil {
+	if err := Write(video, []Chapter{{Start: 0, Title: "First"}}, 4); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 

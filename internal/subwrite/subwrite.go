@@ -35,7 +35,6 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
-	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 )
 
 // HandlerName is written into the track's mov 'hdlr' box, and is how this
@@ -252,37 +251,26 @@ type Options struct {
 	Language string
 }
 
-// preserveRating returns a remux Fixup that re-applies src's star rating,
-// or nil when there is nothing to carry.
-//
-// ⚠️ This is not optional politeness, and it is deliberately NOT something
-// the caller passes in. ffmpeg's mov muxer drops the 'rate' atom, so a
-// transcript would silently cost the user their rating — and an API where
-// forgetting an argument destroys data is the wrong API. This package
-// reads the rating itself, so the invariant cannot be violated by a
-// caller. It is the same trap internal/chapterwrite works around and the
-// reason remux.Spec has a Fixup hook at all.
-//
-// The raw atom value is round-tripped rather than normalised to stars,
-// matching restoreRating in internal/scan/convert.go: whatever scale the
-// file used comes back exactly as it was. The native ilst parser is enough
-// here because this package only ever handles MP4 containers, so no kid3
-// process is spawned to read.
-func preserveRating(src string) func(string) error {
-	if !tagwrite.Available() {
-		return nil
+// carryMetadata is every write's remux Fixup: ffmpeg drops the tags it has no
+// name for, so src's are carried over whole. It also puts moov first, which a
+// browser needs to seek; that is why no write asks ffmpeg for +faststart.
+func carryMetadata(src string) func(string) error {
+	return func(tmp string) error { return mp4tags.CarryMetadata(src, tmp) }
+}
+
+// mapAll maps every stream of the file but its chapter titles. ffmpeg writes
+// those again as a track of its own, and mapped as well the old track would
+// stay as a dead one.
+func mapAll(path string) ([]string, error) {
+	ids, err := mp4tags.ChapterTracks(path)
+	if err != nil {
+		return nil, fmt.Errorf("subwrite: reading %s: %w", filepath.Base(path), err)
 	}
-	tags, err := mp4tags.ParseFile(src)
-	if err != nil || tags.Rating == "" {
-		return nil // unreadable or absent: nothing to carry
+	args := []string{"-map", "0"}
+	for _, id := range ids {
+		args = append(args, "-map", fmt.Sprintf("-0:i:%d", id))
 	}
-	raw := tags.Rating
-	return func(tmp string) error {
-		if err := tagwrite.ApplyRaw(tmp, [][2]string{{"rating", raw}}); err != nil {
-			return fmt.Errorf("restoring rating after muxing a transcript: %w", err)
-		}
-		return nil
-	}
+	return args, nil
 }
 
 // Available reports whether the muxer this package needs is present.
@@ -341,10 +329,9 @@ func Write(ctx context.Context, path string, cues []Cue, opt Options) error {
 	// otherwise — so re-transcribing replaces rather than accumulating a
 	// second track. -map 1 adds the new one. -c copy never re-encodes;
 	// -c:s mov_text converts the SRT into the MP4-native timed-text form.
-	// -movflags +faststart moves moov to the front so the browser can seek
-	// over HTTP range requests, the same reason chapterwrite passes it.
-	args := []string{
-		"-map", "0",
+	args, err := mapAll(path)
+	if err != nil {
+		return err
 	}
 	if ours {
 		args = append(args, "-map", "-0:s")
@@ -356,7 +343,6 @@ func Write(ctx context.Context, path string, cues []Cue, opt Options) error {
 		"-c:s", "mov_text",
 		"-metadata:s:s:0", "handler_name="+HandlerName,
 		"-metadata:s:s:0", "language="+lang,
-		"-movflags", "+faststart",
 	)
 
 	return remux.Run(ctx, remux.Spec{
@@ -365,7 +351,7 @@ func Write(ctx context.Context, path string, cues []Cue, opt Options) error {
 		Prefix: "subout",
 		Inputs: []string{srt},
 		Args:   args,
-		Fixup:  preserveRating(path),
+		Fixup:  carryMetadata(path),
 	})
 }
 
@@ -453,15 +439,17 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 	// subtitle streams.
 	outIdx := len(tech.Subtitles) - 1
 
-	args := []string{
-		"-map", "0",
+	args, err := mapAll(path)
+	if err != nil {
+		return err
+	}
+	args = append(args,
 		"-map", fmt.Sprintf("-0:s:%d", track),
 		"-map", "1",
 		"-map_metadata", "0",
 		"-c", "copy",
 		"-c:s", "mov_text",
-		"-movflags", "+faststart",
-	}
+	)
 	// handler_name/language are set only when there is a value to carry —
 	// an untouched foreign track whose tool wrote no handler at all (rare,
 	// but existing.Handler can be "") is left for ffmpeg's own default
@@ -479,7 +467,7 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 		Prefix: "subedit",
 		Inputs: []string{srt},
 		Args:   args,
-		Fixup:  preserveRating(path),
+		Fixup:  carryMetadata(path),
 	})
 }
 
@@ -516,20 +504,22 @@ func DeleteTrack(ctx context.Context, path string, track int) error {
 	// added back, so unlike Write/WriteTrack there is no -c:s mov_text:
 	// every remaining stream, subtitle or otherwise, is a plain stream
 	// copy.
-	args := []string{
-		"-map", "0",
+	args, err := mapAll(path)
+	if err != nil {
+		return err
+	}
+	args = append(args,
 		"-map", fmt.Sprintf("-0:s:%d", track),
 		"-map_metadata", "0",
 		"-c", "copy",
-		"-movflags", "+faststart",
-	}
+	)
 
 	return remux.Run(ctx, remux.Spec{
 		Src:    path,
 		Label:  "subtitle delete",
 		Prefix: "subdel",
 		Args:   args,
-		Fixup:  preserveRating(path),
+		Fixup:  carryMetadata(path),
 	})
 }
 
@@ -581,15 +571,17 @@ func AddTrack(ctx context.Context, path string, cues []Cue, lang string, importe
 	// re-encoded: only the new one is converted from SRT, so a bitmap
 	// sibling (which has no text encoder) passes through untouched.
 	outIdx := len(tech.Subtitles)
-	args := []string{
-		"-map", "0",
+	args, err := mapAll(path)
+	if err != nil {
+		return err
+	}
+	args = append(args,
 		"-map", "1",
 		"-map_metadata", "0",
 		"-c", "copy",
 		fmt.Sprintf("-c:s:%d", outIdx), "mov_text",
-		fmt.Sprintf("-metadata:s:s:%d", outIdx), "language=" + MovLanguage(lang),
-		"-movflags", "+faststart",
-	}
+		fmt.Sprintf("-metadata:s:s:%d", outIdx), "language="+MovLanguage(lang),
+	)
 	if !imported {
 		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+HandlerName)
 	}
@@ -600,7 +592,7 @@ func AddTrack(ctx context.Context, path string, cues []Cue, lang string, importe
 		Prefix: "subadd",
 		Inputs: []string{srt},
 		Args:   args,
-		Fixup:  preserveRating(path),
+		Fixup:  carryMetadata(path),
 	})
 }
 

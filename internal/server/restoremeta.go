@@ -221,7 +221,7 @@ func (s *Server) restoreChapters(r *http.Request, f *search.Result, abs string, 
 	if err != nil {
 		return &restoreChapters{Skipped: err.Error()}
 	}
-	if err := chapterwrite.Write(abs, norm, tech.Duration, f.Rating); err != nil {
+	if err := chapterwrite.Write(abs, norm, tech.Duration); err != nil {
 		s.report(r.Context(), telemetry.Signal{
 			Event: writeEvent(err), Library: f.Library, FileID: f.ID,
 			Path: f.Path, Detail: "restoring chapters", Err: err,
