@@ -49,6 +49,7 @@ import {
   ChapterList,
   Player,
   PlayerHandle,
+  PlayerPosition,
   useFullscreen,
 } from "./player";
 import { firstItem, useQueue } from "./queue";
@@ -210,13 +211,19 @@ export function FileDetail({
   const [convertTo, setConvertTo] = useState<PhotoFormat | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   // Rotation (TC-0242): the files with a request in flight, what the server
-  // said about the last one, and how many times the photo on screen has
-  // been turned here, which is what starts PhotoView over.
+  // said about the last one, and how many times the file on screen has been
+  // turned here, which is what starts PhotoView over and remounts Player.
   const canTransform = useCapability("files.transform");
   const canCutAudio = useCapability("audio.cut");
   const [rotating, setRotating] = useState<ReadonlySet<string>>(new Set());
   const [rotateNotice, setRotateNotice] = useState<{ id: string; text: string }>();
   const [turn, setTurn] = useState(0);
+  // Where the player was when its video was turned, for the one replacing it.
+  const [resume, setResume] = useState<{ id: string; turn: number; at: PlayerPosition }>();
+  // Spent once the viewer leaves the file: coming back starts it over.
+  useEffect(() => setResume(undefined), [id]);
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
   // The id on screen now, for a response that lands after a queue step.
   const idRef = useRef(id);
   idRef.current = id;
@@ -606,7 +613,9 @@ export function FileDetail({
       queue.replace(updated);
       onFileUpdated?.(updated);
       if (idRef.current === updated.id && mediaVersion(updated) !== mediaVersion(before)) {
-        setTurn((n) => n + 1);
+        const at = playerRef.current?.position();
+        if (at) setResume({ id: updated.id, turn: turnRef.current + 1, at });
+        setTurn(turnRef.current + 1);
         // A slideshow gives the redrawn photo a whole dwell again.
         setLoadedId("");
       }
@@ -618,7 +627,10 @@ export function FileDetail({
     });
   };
   // The formats whose orientation flag the server rewrites.
-  const rotatable = isPhoto && canTransform && /\.(jpe?g|heic|heif|png)$/i.test(file.path);
+  const rotatable =
+    canTransform &&
+    ((isPhoto && /\.(jpe?g|heic|heif|png)$/i.test(file.path)) ||
+      (isVideo && /\.(mp4|m4v|mov)$/i.test(file.path)));
 
   const chapters = file.chapters ?? [];
   const shuffled = play?.params.sort === "random";
@@ -1357,9 +1369,12 @@ export function FileDetail({
           />
         ) : (
           <Player
-            key={file.id}
+            // A player takes its stream URL once, so a rotated video needs
+            // a new one; the turn, not the version, which a rating changes.
+            key={`${file.id}:${turn}`}
             ref={playerRef}
             file={file}
+            resume={resume?.turn === turn && resume.id === file.id ? resume.at : undefined}
             autoPlay={videoAutoPlay}
             onEnded={onEnded}
             isFullscreen={isFull}

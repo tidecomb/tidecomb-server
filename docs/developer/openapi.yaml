@@ -3038,7 +3038,7 @@ paths:
   /files/{id}/transform:
     post:
       tags: [files]
-      summary: Rotate a photo without re-encoding it
+      summary: Rotate a photo or video without re-encoding it
       description: >
         Turns a JPEG, HEIC or PNG photo by rewriting the flag that says how to
         show it (the EXIF `Orientation` tag, which a PNG keeps in its `eXIf`
@@ -3047,6 +3047,17 @@ paths:
         shows the old orientation. A HEIC can hold several images with their
         own `irot` values (a portrait iPhone photo does); each is turned by
         the same amount.
+
+
+        An MP4, M4V or MOV video is turned by its display matrix. Without an
+        embedded cover picture a few header bytes are overwritten and the
+        file keeps its size. A cover in an MP4 or M4V is turned with the
+        video, which rewrites the file (the sound and picture are copied, only
+        the cover is re-encoded), so the request takes longer on a large file.
+        A cover in a MOV cannot be turned: the video is, and `notes` says the
+        thumbnail is not. A matrix that cannot show a picture (all zeros, say)
+        counts as unrotated and is replaced. A video playing through
+        `/files/{id}/hls` starts a new session, so a client should reload it.
 
 
         `rotate` is degrees clockwise, **relative** to what is shown now, so
@@ -3058,7 +3069,8 @@ paths:
         The record is re-read before the response. `size` often does not
         change, while `csig` and `mtime` do, so key any cached image on those
         rather than on the size alone. `width` and `height` are the stored
-        dimensions and do not swap. A photo's date does not move: one with no
+        dimensions and do not swap; a video's `rotation` does change. A file's
+        date does not move: one with no
         date, in a library that takes dates from the file's modification time,
         first gets the time the file had before this request.
 
@@ -3090,8 +3102,8 @@ paths:
                   notes:
                     type: array
                     items: { type: string }
-                    description: Anything the person should be told. Empty for photos.
-        "400": { description: Not a photo (video and audio are not supported), or `rotate` is not one of the three values. }
+                    description: Anything the person should be told, such as a cover picture that could not be turned. Empty for photos.
+        "400": { description: Not a photo or video, or `rotate` is not one of the three values. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: No write access to the file's library. }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -3102,9 +3114,13 @@ paths:
             HEIC or PNG (RAW is refused), its contents do not match its
             extension, it is a HEIC with no `irot` property, stored mirrored,
             or with differing rotations, or it is a PNG that keeps its EXIF in
-            a text block. Also a failed read or write, with the tool's message.
+            a text block. For a video: it is not an MP4, M4V or MOV, is
+            incomplete or has stray data at its end, is stored scaled or
+            skewed, or is an old QuickTime file with no `ftyp` whose rotation
+            `csig` could not show. Also a failed read or write, with the
+            tool's message; a failed write leaves the file as it was.
         "500": { description: The file was written but could not be re-indexed. }
-        "503": { description: exiftool is not available on the server. }
+        "503": { description: exiftool (for a photo), or ffmpeg or kid3-cli (for a video with a cover picture) is not available on the server. }
 
   /files/{id}/restore-metadata:
     post:

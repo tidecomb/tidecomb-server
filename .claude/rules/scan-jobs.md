@@ -61,7 +61,7 @@ It retracts on the same rule, gated on `Incomplete.EditListChecked` so Refresh/r
 
 The remedy for all three findings is **Repair file** (`GET`/`POST /api/files/{id}/repair`, `internal/server/repair.go`, user docs `docs/user/repair.md` + `scanning.md`), applied in order: `trailing_data` copies the bytes before the junk; `truncated` is `scan.TrimTruncated`, a `remux.Run` stream copy with `-fflags +discardcorrupt` (without it ffmpeg copies the half-sample at EOF and the file ends in a decode error), `-map 0 -dn` (hint/timecode tracks can't be muxed) and `restoreRating`, verified whole and of the length the tables predicted in `Fixup`, written to a separate `.tcrepair-` file and committed the way the cutter's "Save cut" does — original `trash.Retire`d, then the copy renamed into place — because it rewrites the whole file (the maintainer's call: keep that original); `edit_list_replay` is `editlist.Repair`, which drops exact-duplicate elst entries and pads the freed bytes as a `free` box so no size or chunk offset moves.
 
-The in-Go repairs share `replaceViaCopy` (a synced `.tcrepair-` copy renamed over the original), so `tagwrite` stays the only in-place writer.
+The in-Go repairs share `replaceViaCopy` (a synced `.tcrepair-` copy renamed over the original), because a repair can change the file's length; what may be written in place is in `go doc ./internal/mp4tags`.
 
 `DeepChecked` guards `trailing_data` and `edit_list_replays` alike.
 

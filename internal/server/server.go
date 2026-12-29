@@ -188,8 +188,8 @@ type Server struct {
 	// encoding profile over a selection (video cutter item stage 5). See
 	// encodeapplyjob.go.
 	encodeApply *encodeApplyBatch
-	// fileLocks holds one mutex per file id that has been rotated. See
-	// lockFile.
+	// fileLocks holds one mutex per file id that has been rotated or had its
+	// tags edited. See lockFile.
 	fileLocks sync.Map
 	// qc is the vidqc quality check an encode can run after its commit —
 	// the cached availability probe and the check itself, swapped for fakes

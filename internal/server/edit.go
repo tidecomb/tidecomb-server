@@ -338,6 +338,10 @@ func (s *Server) writeTagPatch(ctx context.Context, t *writeTarget, patch tagPat
 		return e
 	}
 
+	// A cover rotation copies the file and renames the copy into place, which
+	// would undo a rating written in between.
+	defer s.lockFile(f.ID)()
+
 	if err := s.timeTagWrite(f.Library, func() (tagwrite.Route, error) {
 		return writeTagsFor(kind, t.abs, patch, protect)
 	}); err != nil {

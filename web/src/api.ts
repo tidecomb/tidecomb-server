@@ -2849,7 +2849,7 @@ export const api = {
   // field), not the curated MediaFile projection.
   fileRaw: (id: string, version: string) =>
     request<Record<string, unknown>>(`/api/files/${id}/raw?v=${encodeURIComponent(version)}`),
-  // rotateFile turns a photo by its orientation flag, in degrees clockwise
+  // rotateFile turns a photo or video by its orientation flag, in degrees clockwise
   // and relative to how it shows now. ⚠️ Not idempotent: never retry it; a
   // caller that does not know the outcome re-reads the record instead.
   rotateFile: (id: string, rotate: 90 | -90) =>

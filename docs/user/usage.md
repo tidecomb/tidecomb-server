@@ -460,6 +460,16 @@ files cannot be rotated: RAW photos get no menu items, and the page says why
 when it refuses one, such as a HEIC with no rotation setting of its own
 (which includes many made by converting another photo to HEIC).
 
+**Rotating a video.** The same two entries turn an `.mp4`, `.m4v` or `.mov`
+video, by the setting in the file that says which way up to show it, so nothing
+is re-encoded and it is usually instant. Playback picks up where it was. A video
+with its own cover picture (one you chose with **Pick thumbnail**, for example)
+has the cover turned too; the server then writes a new copy of the file, which
+takes a moment for a large one. A cover inside a `.mov` cannot be turned, so its
+thumbnail stays the old way up and the page says so. Other formats need
+**Convert to MP4** first. A synced copy on a phone downloads again, since the
+file has changed.
+
 **Cutting audio.** **Edit > Cut audio** trims the start and end of an `.m4a`,
 `.mp3`, `.flac` or `.wav` file, for anyone who can edit its library. The editor
 shows the cover art, a waveform (click it to load; it reads the whole file) and a

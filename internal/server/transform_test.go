@@ -73,7 +73,7 @@ func needExiftool(t *testing.T) {
 
 func TestTransformRefusals(t *testing.T) {
 	needExiftool(t)
-	h, store, lib, ids := transformServer(t, "a.jpg", "a.png", "a.cr2", "a.mp4", "a.m4a")
+	h, store, lib, ids := transformServer(t, "a.jpg", "a.png", "a.cr2", "a.mp4", "a.mkv", "a.m4a")
 	ctx := context.Background()
 	for _, c := range []struct {
 		file    string
@@ -91,13 +91,20 @@ func TestTransformRefusals(t *testing.T) {
 		}
 	}
 	// Video and audio are told apart by kind, whatever library holds them.
-	for name, kind := range map[string]string{"a.mp4": "video", "a.m4a": "audio"} {
-		if err := store.PutFile(ctx, db.File{ID: ids[name], Library: lib.ID, Path: name,
-			Type: kind, LastSeen: 1}); err != nil {
+	for _, c := range []struct {
+		name, kind string
+		want       int
+	}{
+		{"a.mp4", "video", http.StatusUnprocessableEntity}, // not really a video
+		{"a.mkv", "video", http.StatusUnprocessableEntity},
+		{"a.m4a", "audio", http.StatusBadRequest},
+	} {
+		if err := store.PutFile(ctx, db.File{ID: ids[c.name], Library: lib.ID, Path: c.name,
+			Type: c.kind, LastSeen: 1}); err != nil {
 			t.Fatal(err)
 		}
-		if w := transform(t, h, ids[name], 90); w.Code != http.StatusBadRequest {
-			t.Errorf("%s: %d %s, want 400", kind, w.Code, w.Body)
+		if w := transform(t, h, ids[c.name], 90); w.Code != c.want {
+			t.Errorf("%s: %d %s, want %d", c.name, w.Code, w.Body, c.want)
 		}
 	}
 	if w := transform(t, h, db.NewID(), 90); w.Code != http.StatusNotFound {

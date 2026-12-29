@@ -305,6 +305,21 @@ func WriteLocation(path, value string) error {
 	return nil
 }
 
+// CopyLocation copies the location atoms WriteLocation writes from one video to
+// another. An ffmpeg remux keeps only its own rounded copy of them.
+func CopyLocation(src, dst string) error {
+	msg := run([]string{"-api", "QuickTimeHandler=1", "-tagsFromFile", src,
+		"-UserData:GPSCoordinates", "-Keys:GPSCoordinates", "-ItemList:GPSCoordinates", dst})
+	// Warnings are about reading the source. An error here has no path to be
+	// attributed to that the caller knows.
+	for _, line := range strings.Split(msg, "\n") {
+		if strings.HasPrefix(line, "Error") {
+			return fmt.Errorf("copying the location: %s", line)
+		}
+	}
+	return nil
+}
+
 // attributeTo reduces an exiftool message to the part about this one path,
 // so the reason is not crowded out by a path the caller already knows.
 func attributeTo(msg, path string) string {
