@@ -7916,7 +7916,10 @@ components:
             parentheses and a trailing `/` are tolerated, and hemisphere
             letters may replace the sign (`33.8688 S, 151.2093 W`).
             Degrees/minutes/seconds is rejected rather than guessed at.
-            An empty string clears the location. Sending this for an **audio**
+            An empty string clears the location. Either way every other copy
+            of the old place in the file goes too, with its altitude, accuracy
+            and place name; a photo's city and country, and a GPS track
+            recorded in a video, stay. Sending this for an **audio**
             file is a 400 — an .m4a could hold the atoms, but a capture
             location on a music file is not a fact about anything.
 

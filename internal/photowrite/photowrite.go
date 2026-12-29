@@ -24,6 +24,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/geo"
 	"github.com/tidecomb/tidecomb-server/internal/photometa"
+	"github.com/tidecomb/tidecomb-server/internal/tagnormalize"
 )
 
 // Fields is the set of editable photo tags. A nil pointer means "leave
@@ -207,14 +209,17 @@ func toEXIFDate(s string) (string, error) {
 // hemisphere. Writing the magnitude with an explicit ref is unambiguous in
 // both cases, and photometa reads the pair back signed (it extracts with -n).
 //
-// Clearing removes all four, so no orphaned reference is left behind to be
-// applied to a coordinate written later.
+// Everything else in the file that says where it was taken, or describes that
+// place, goes in both cases (TC-0255): a photo editor's XMP copy of the
+// coordinate has no reference tags, so a magnitude written there lands in the
+// wrong hemisphere, and the altitude and accuracy are those of the old place.
+// City and country names are not touched; nobody asked for those to change.
 func gpsAssignments(value string) ([]string, error) {
 	if strings.TrimSpace(value) == "" {
-		return []string{
+		return append([]string{
 			"-GPSLatitude=", "-GPSLatitudeRef=",
 			"-GPSLongitude=", "-GPSLongitudeRef=",
-		}, nil
+		}, oldPhotoPlace...), nil
 	}
 	lat, lon, err := geo.ParseCoordinates(value)
 	if err != nil {
@@ -227,10 +232,27 @@ func gpsAssignments(value string) ([]string, error) {
 	if lon < 0 {
 		lonRef = "W"
 	}
-	return []string{
-		"-GPSLatitude=" + formatDegrees(math.Abs(lat)), "-GPSLatitudeRef=" + latRef,
-		"-GPSLongitude=" + formatDegrees(math.Abs(lon)), "-GPSLongitudeRef=" + lonRef,
-	}, nil
+	return append([]string{
+		"-EXIF:GPSLatitude=" + formatDegrees(math.Abs(lat)), "-EXIF:GPSLatitudeRef=" + latRef,
+		"-EXIF:GPSLongitude=" + formatDegrees(math.Abs(lon)), "-EXIF:GPSLongitudeRef=" + lonRef,
+		"-XMP-exif:GPSLatitude=", "-XMP-exif:GPSLongitude=",
+	}, oldPhotoPlace...), nil
+}
+
+// oldPhotoPlace removes what else a photo says about where it was taken, from
+// EXIF and XMP alike.
+var oldPhotoPlace = []string{
+	"-GPSAltitude=", "-GPSAltitudeRef=", "-GPSHPositioningError=",
+	"-GPSAreaInformation=", "-GPSProcessingMethod=",
+	"-GPSDestLatitude=", "-GPSDestLatitudeRef=", "-GPSDestLongitude=", "-GPSDestLongitudeRef=",
+	"-GPSDestBearing=", "-GPSDestBearingRef=", "-GPSDestDistance=", "-GPSDestDistanceRef=",
+}
+
+// oldVideoPlace removes what else a video says about where it was taken: the
+// 'loci' atom ffmpeg writes, which ffprobe reads as the location, the iTunes
+// and XMP copies, and the accuracy and place name phones add.
+var oldVideoPlace = []string{
+	"-UserData:LocationInformation=", "-ItemList:GPSCoordinates=", "-XMP-exif:GPS*=", "-Keys:Location*=",
 }
 
 // videoLocationAssignments builds the exiftool arguments that write a capture
@@ -244,18 +266,22 @@ func gpsAssignments(value string) ([]string, error) {
 // them as the ISO 6709 string scan.extractAV already reads back through
 // geo.ParseISO6709, which is what makes the write round-trip.
 //
+// Every other copy of the place is removed (oldVideoPlace, TC-0255), or a
+// cleared location would still be there for the next scan to read. A GPS track
+// recorded alongside the picture, as action cameras do, is not touched.
+//
 // The value is signed and space-separated rather than carrying N/S/E/W
 // hemisphere refs: QuickTime has no ref fields, the sign is the hemisphere.
 func videoLocationAssignments(value string) ([]string, error) {
 	if strings.TrimSpace(value) == "" {
-		return []string{"-Keys:GPSCoordinates=", "-UserData:GPSCoordinates="}, nil
+		return append([]string{"-Keys:GPSCoordinates=", "-UserData:GPSCoordinates="}, oldVideoPlace...), nil
 	}
 	lat, lon, err := geo.ParseCoordinates(value)
 	if err != nil {
 		return nil, err
 	}
 	v := formatDegrees(lat) + " " + formatDegrees(lon)
-	return []string{"-Keys:GPSCoordinates=" + v, "-UserData:GPSCoordinates=" + v}, nil
+	return append([]string{"-Keys:GPSCoordinates=" + v, "-UserData:GPSCoordinates=" + v}, oldVideoPlace...), nil
 }
 
 // ValidateLocation reports whether a location can be written to a video,
@@ -265,6 +291,9 @@ func ValidateLocation(value string) error {
 	_, err := videoLocationAssignments(value)
 	return err
 }
+
+// mp4Exts are the videos that can hold a location.
+var mp4Exts = map[string]bool{".mp4": true, ".m4v": true, ".mov": true}
 
 // WriteLocation writes a capture location into a video file.
 //
@@ -294,6 +323,13 @@ func WriteLocation(path, value string) error {
 	args, err := videoLocationAssignments(value)
 	if err != nil {
 		return err
+	}
+	// ffmpeg's own key for a location is one exiftool cannot write. Normalizing
+	// turns it into Apple's, which this replaces.
+	if mp4Exts[strings.ToLower(filepath.Ext(path))] {
+		if _, err := tagnormalize.Normalize(path); err != nil {
+			return fmt.Errorf("the location was not changed: %w", err)
+		}
 	}
 	// QuickTimeHandler=1 makes exiftool create the 'mdta' handler a Keys atom
 	// needs when the file has none yet — without it a file that never carried
