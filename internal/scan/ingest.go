@@ -30,7 +30,7 @@ type ExtractOptions struct {
 	// wants.
 	NameRel string
 
-	// Normalize runs the tagnormalize keys→ilst remux before reading an
+	// Normalize runs the tagnormalize keys→ilst rewrite before reading an
 	// MP4-family file, so mp4tags can read what ffmpeg wrote and kid3 can
 	// later edit it in place.
 	//

@@ -90,7 +90,7 @@ func hasID3v1(path string) bool {
 // because ffprobe reads ID3v1's Latin-1 text as invalid UTF-8 and the carry
 // corrects it.
 func CarryID3v1(path string) (Route, error) {
-	return RouteCopy, writeViaCopyStep(path, func(tmp string) error {
+	return RouteCopy, OnCopy(path, func(tmp string) error {
 		return runKid3(tmp, []string{"save"}) // runKid3 adds the carry
 	})
 }

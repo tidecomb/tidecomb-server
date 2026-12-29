@@ -385,14 +385,14 @@ var tagCopy = Write
 // dies first, and it keeps the real extension because TagLib picks its writer
 // by name — a temp called ".tctag-123" would be edited by nothing at all.
 func writeViaCopy(path string, f Fields) error {
-	return writeViaCopyStep(path, func(tmp string) error { return tagCopy(tmp, f) })
+	return OnCopy(path, func(tmp string) error { return tagCopy(tmp, f) })
 }
 
-// writeViaCopyStep is writeViaCopy with the edit as a function: it runs on the
+// OnCopy is writeViaCopy with the edit as a function: it runs on the
 // copy, and the copy replaces the original only if it returns nil and the copy
-// is still whole. Tag edits and artwork share it, so there is one place that
+// is still whole. Tag edits, artwork and normalization share it, so there is one place that
 // owns "the original survives whatever happened to the copy".
-func writeViaCopyStep(path string, step func(tmp string) error) error {
+func OnCopy(path string, step func(tmp string) error) error {
 	dir := filepath.Dir(path)
 
 	// Captured before, applied after the rename: the temp is created 0600
@@ -464,12 +464,10 @@ func copyFile(src, dst string) error {
 
 // ApplyRaw sets the given frames (frame name -> raw value) in place via
 // kid3-cli, without the round-trip verify or the star->percent rating
-// conversion Write applies. It exists for tagnormalize to restore a hybrid
-// file's authoritative tag values (read from its named ilst atoms) after an
-// ffmpeg remux, which may re-derive them from the QuickTime keys table and
-// always drops the star-rating atom. The "rating" frame's value is therefore
-// the raw percent (e.g. "80"), matching what the atom holds and the scanner
-// reads back. Empty-valued frames are skipped.
+// conversion Write applies. The "rating" frame's value is therefore the raw
+// percent (e.g. "80"), matching what the atom holds and the scanner reads back.
+// It exists to put a rating back after an ffmpeg remux, which drops it.
+// Empty-valued frames are skipped.
 func ApplyRaw(path string, frames [][2]string) error {
 	var cmds []string
 	for _, fr := range frames {
@@ -842,7 +840,7 @@ func WriteCovers(path string, imagePaths []string, verify func(tmp string) error
 		}
 		cmds = append(cmds, fmt.Sprintf("set picture:'%s' ''", p))
 	}
-	err := writeViaCopyStep(path, func(tmp string) error {
+	err := OnCopy(path, func(tmp string) error {
 		if err := runKid3(tmp, cmds); err != nil {
 			return err
 		}

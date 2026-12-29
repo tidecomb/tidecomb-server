@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 )
 
@@ -179,7 +180,7 @@ func CarryMetadata(src, dst string) (err error) {
 	if shift > math.MaxUint32 {
 		return errors.New("the movie header is too large")
 	}
-	if err := shiftChunks(moov[:len(tracks)], shift); err != nil {
+	if err := shiftChunks(moov[:len(tracks)], 0, shift); err != nil {
 		return err
 	}
 
@@ -212,10 +213,23 @@ func CarryMetadata(src, dst string) (err error) {
 	return nil
 }
 
-// ChapterTracks are the ids of the tracks that hold the file's chapter titles.
-// ffmpeg writes a new one from the chapters it read, so a remux that also maps
-// the old one keeps it as a dead data track.
-func ChapterTracks(path string) ([]uint32, error) {
+// MapAll is the ffmpeg arguments that map every stream of the file at path but
+// its chapter titles. ffmpeg writes those again as a track of its own, and
+// mapped as well the old track would stay as a dead one.
+func MapAll(path string) ([]string, error) {
+	ids, err := chapterTracks(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", filepath.Base(path), err)
+	}
+	args := []string{"-map", "0"}
+	for _, id := range ids {
+		args = append(args, "-map", fmt.Sprintf("-0:i:%d", id))
+	}
+	return args, nil
+}
+
+// chapterTracks are the ids of the tracks that hold the file's chapter titles.
+func chapterTracks(path string) ([]uint32, error) {
 	c, err := openContainer(path, os.O_RDONLY)
 	if err != nil {
 		return nil, err
@@ -260,8 +274,9 @@ func ChapterTracks(path string) ([]uint32, error) {
 	return slices.DeleteFunc(ids, func(id uint32) bool { return !named[id] }), nil
 }
 
-// shiftChunks adds by to every chunk offset in the tracks of a moov body.
-func shiftChunks(moov []byte, by int64) error {
+// shiftChunks adds by to every chunk offset in the tracks of a moov body that
+// is at or past from.
+func shiftChunks(moov []byte, from, by int64) error {
 	r := bytes.NewReader(moov)
 	var walk func(start, end int64) error
 	walk = func(start, end int64) error {
@@ -273,6 +288,8 @@ func shiftChunks(moov []byte, by int64) error {
 			case "stco":
 			case "co64":
 				width = 8
+			case "saio": // encrypted media; more offsets, not handled
+				return errors.New("the file is encrypted")
 			default:
 				return nil
 			}
@@ -285,11 +302,16 @@ func shiftChunks(moov []byte, by int64) error {
 			}
 			for at := body + 8; at < body+8+n*width; at += width {
 				if width == 8 {
-					binary.BigEndian.PutUint64(moov[at:], binary.BigEndian.Uint64(moov[at:])+uint64(by))
+					if v := binary.BigEndian.Uint64(moov[at:]); v >= uint64(from) {
+						binary.BigEndian.PutUint64(moov[at:], v+uint64(by))
+					}
 					continue
 				}
-				v := int64(binary.BigEndian.Uint32(moov[at:])) + by
-				if v > math.MaxUint32 {
+				v := int64(binary.BigEndian.Uint32(moov[at:]))
+				if v < from {
+					continue
+				}
+				if v += by; v > math.MaxUint32 {
 					return errors.New("the file is too close to 4 GB to be rewritten")
 				}
 				binary.BigEndian.PutUint32(moov[at:], uint32(v))

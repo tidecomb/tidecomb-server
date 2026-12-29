@@ -33,8 +33,9 @@
 //
 // A write that can move media must never be made to the original file: cut
 // short, it truncates the video. `tagwrite` decides that for tag edits (above);
-// `chapterwrite` and `tagnormalize` go through `internal/remux` (temp +
-// rename), a cover (`thumbembed`) through `tagwrite`'s copy, Repair file through a copy, `photowrite` through exiftool's
+// `chapterwrite` goes through `internal/remux` (temp + rename), as does
+// `tagnormalize` where it needs a new container; its usual rewrite and a cover
+// (`thumbembed`) go through `tagwrite`'s copy, Repair file through a copy, `photowrite` through exiftool's
 // `-overwrite_original`, and `photoconvert` writes a new file and trashes the
 // original. See `TC-0029`.
 //
@@ -42,9 +43,9 @@
 // silently loses the rest: the rating, freeform tags, camera, description, XMP,
 // the exact location. A writer that remuxes the user's own file calls
 // `CarryMetadata` in `remux.Spec.Fixup`, which puts the original's metadata
-// boxes into the copy whole; don't put tags back one at a time. `chapterwrite`
-// and `subwrite` do; `tagnormalize` does not yet (TC-0255). A writer that only
-// changes a tag or the cover should not remux at all.
+// boxes into the copy whole; don't put tags back one at a time (TC-0255). A
+// writer that only changes tags or the cover should not remux at all:
+// `StandardizeTags` turns QuickTime keys into named atoms by rewriting `moov`.
 //
 // Overwriting a few bytes with as many others is different: nothing moves and
 // the file keeps its length. Two writers do that in place, to turn a picture:

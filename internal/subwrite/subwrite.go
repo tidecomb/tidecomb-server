@@ -258,21 +258,6 @@ func carryMetadata(src string) func(string) error {
 	return func(tmp string) error { return mp4tags.CarryMetadata(src, tmp) }
 }
 
-// mapAll maps every stream of the file but its chapter titles. ffmpeg writes
-// those again as a track of its own, and mapped as well the old track would
-// stay as a dead one.
-func mapAll(path string) ([]string, error) {
-	ids, err := mp4tags.ChapterTracks(path)
-	if err != nil {
-		return nil, fmt.Errorf("subwrite: reading %s: %w", filepath.Base(path), err)
-	}
-	args := []string{"-map", "0"}
-	for _, id := range ids {
-		args = append(args, "-map", fmt.Sprintf("-0:i:%d", id))
-	}
-	return args, nil
-}
-
 // Available reports whether the muxer this package needs is present.
 func Available() bool { return remux.Available() }
 
@@ -329,7 +314,7 @@ func Write(ctx context.Context, path string, cues []Cue, opt Options) error {
 	// otherwise — so re-transcribing replaces rather than accumulating a
 	// second track. -map 1 adds the new one. -c copy never re-encodes;
 	// -c:s mov_text converts the SRT into the MP4-native timed-text form.
-	args, err := mapAll(path)
+	args, err := mp4tags.MapAll(path)
 	if err != nil {
 		return err
 	}
@@ -439,7 +424,7 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 	// subtitle streams.
 	outIdx := len(tech.Subtitles) - 1
 
-	args, err := mapAll(path)
+	args, err := mp4tags.MapAll(path)
 	if err != nil {
 		return err
 	}
@@ -504,7 +489,7 @@ func DeleteTrack(ctx context.Context, path string, track int) error {
 	// added back, so unlike Write/WriteTrack there is no -c:s mov_text:
 	// every remaining stream, subtitle or otherwise, is a plain stream
 	// copy.
-	args, err := mapAll(path)
+	args, err := mp4tags.MapAll(path)
 	if err != nil {
 		return err
 	}
@@ -571,7 +556,7 @@ func AddTrack(ctx context.Context, path string, cues []Cue, lang string, importe
 	// re-encoded: only the new one is converted from SRT, so a bitmap
 	// sibling (which has no text encoder) passes through untouched.
 	outIdx := len(tech.Subtitles)
-	args, err := mapAll(path)
+	args, err := mp4tags.MapAll(path)
 	if err != nil {
 		return err
 	}
