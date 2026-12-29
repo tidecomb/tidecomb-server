@@ -3052,8 +3052,8 @@ paths:
         An MP4, M4V or MOV video is turned by its display matrix. Without an
         embedded cover picture a few header bytes are overwritten and the
         file keeps its size. A cover in an MP4 or M4V is turned with the
-        video, which rewrites the file (the sound and picture are copied, only
-        the cover is re-encoded), so the request takes longer on a large file.
+        video on a copy of the file that then replaces it (only the cover is
+        re-encoded), so the request takes longer on a large file.
         A cover in a MOV cannot be turned: the video is, and `notes` says the
         thumbnail is not. A matrix that cannot show a picture (all zeros, say)
         counts as unrotated and is replaced. A video playing through
@@ -3225,7 +3225,7 @@ paths:
         Embeds the chosen frame into the file itself as its cover-art
         stream (`db.VideoMeta.CoverStream`), replacing any existing one
         rather than appending beside it — a second pick always lands as
-        exactly one `attached_pic` stream.
+        exactly one `attached_pic` stream. Nothing else in the file changes.
 
         `crop`, when present, is a rectangle normalised to 0..1 against
         the source frame's own width and height — never client pixels,
@@ -3252,8 +3252,8 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: "Mount is read-only.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "422": { description: "The embed failed (the remux did not complete).", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "503": { description: "ffmpeg is not installed on the server. Not retryable — an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "The embed failed; the file is as it was.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "ffmpeg or kid3-cli is not installed on the server. Not retryable — an operator has to install it.", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /files/{id}/artwork:
     put:
       tags: [edit]

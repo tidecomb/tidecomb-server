@@ -49,7 +49,8 @@ import (
 // their temps land beside the library file being edited rather than in
 // scratch space. Each is Run's own output temp only; none of the three has
 // a second hidden-scratch-rename half the way `.tccut-`/`.tcencode-`/
-// `.tcsmartcut-` do.
+// `.tcsmartcut-` do. (thumbembed no longer remuxes, so `.thumbembed-` now
+// only collects what an older version left behind.)
 //
 // `.subdel-` (subtitle track delete, subwrite.DeleteTrack) is the same
 // no-Dst in-place shape as `.subedit-` — caught by

@@ -827,12 +827,23 @@ func CoverSupported(path string) bool {
 // imagePath must be a file the server itself created: it goes inside kid3's
 // command string, so a quote, backslash or newline in it is refused.
 func WriteCover(path, imagePath string, verify func(tmp string) error) (Route, error) {
-	if strings.ContainsAny(imagePath, "'\\\"\n\r") {
-		return "", fmt.Errorf("kid3-cli write failed: unusable image path")
+	return WriteCovers(path, []string{imagePath}, verify)
+}
+
+// WriteCovers is WriteCover for a file with several pictures: given exactly as
+// many images as the file has pictures, they replace them all, in order. Each
+// `set picture` removes the first and appends its own last, so the number of
+// pictures never grows past the one a file without any gets.
+func WriteCovers(path string, imagePaths []string, verify func(tmp string) error) (Route, error) {
+	var cmds []string
+	for _, p := range imagePaths {
+		if strings.ContainsAny(p, "'\\\"\n\r") {
+			return "", fmt.Errorf("kid3-cli write failed: unusable image path")
+		}
+		cmds = append(cmds, fmt.Sprintf("set picture:'%s' ''", p))
 	}
-	cmd := fmt.Sprintf("set picture:'%s' ''", imagePath)
 	err := writeViaCopyStep(path, func(tmp string) error {
-		if err := runKid3(tmp, []string{cmd}); err != nil {
+		if err := runKid3(tmp, cmds); err != nil {
 			return err
 		}
 		if verify != nil {

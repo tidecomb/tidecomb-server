@@ -10,16 +10,9 @@
 // pass (internal/scan/metadata.go) that calls it and the server handler
 // that will.
 //
-// Three things this shares with internal/chapterwrite, which rewrites a
-// container the same way and learned them first — see
-// TC-0108:
-//
-//   - `-movflags +faststart`, or ffmpeg leaves moov after mdat and the
-//     browser cannot seek the file it just wrote.
-//   - the mov muxer drops the 'rate' star-rating atom, so a rating is
-//     re-applied afterwards via internal/tagwrite.
-//   - the remux commits by atomic rename, so nothing is changed unless
-//     the whole operation succeeds.
+// The cover is written as a tag, by kid3 on a copy that is then renamed over
+// the original (writeCovers says why not by a remux), so nothing else in the
+// file changes and nothing at all does unless the whole write succeeds.
 package thumbembed
 
 import (
@@ -34,7 +27,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
-	"github.com/tidecomb/tidecomb-server/internal/remux"
+	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 )
 
@@ -157,41 +150,22 @@ type Options struct {
 	// frame, which keeps today's fit-inside-maxEdge, never-upscale
 	// behavior exactly as it was before the picker existed.
 	Crop *Rect
-
-	// ReplaceStreamIndex names an existing cover-art stream (an absolute
-	// ffprobe stream index, i.e. db.VideoMeta.CoverStream) to drop, so a
-	// second write *replaces* the cover instead of appending beside it.
-	// nil when the file has no cover, which is the scan's only case.
-	ReplaceStreamIndex *int
-
-	// RestoreRating is a 1-5 star rating to re-apply after the remux,
-	// because ffmpeg's mov muxer drops the 'rate' atom. nil or <= 0 skips
-	// it. Same contract as chapterwrite.Write's restoreRating.
-	RestoreRating *int
 }
 
-// Apply extracts a frame from abs and embeds it into the file as a
-// cover-art stream, preserving every existing stream untouched. Returns
-// the new stream's index, found by re-probing the file after the write
-// rather than assumed from stream order (`-map 0` preserves the original
-// streams in place and appends the new one, but re-probing is correct
-// regardless of a muxer's own conventions, and cheap here — a one-time
-// background operation, never a hot path).
-//
-// The original is left byte-identical unless the whole operation
-// succeeds: remux.Run builds a temp beside the destination and commits by
-// rename.
+// Apply extracts a frame from abs and embeds it as the file's first cover,
+// replacing the one it has. It returns the cover's stream index as a probe of
+// the written file reports it.
 func Apply(ctx context.Context, abs string, opts Options) (streamIndex int, err error) {
-	// Before anything is extracted, let alone written. remux.MuxFormat
-	// would otherwise mux this file as MP4 whatever it actually is — see
-	// mp4Exts.
+	// Before anything is extracted, let alone written.
 	if !Supported(abs) {
 		return 0, fmt.Errorf("%w: %s — convert it to .mp4 first (tidecomb convert)",
 			ErrUnsupportedContainer, filepath.Ext(abs))
 	}
 
-	// Probed once up front: VideoStreamCount is what makes the output
-	// stream naming below exact instead of assumed (see vIndex), and
+	if !tagwrite.Available() {
+		return 0, errors.New("embedding a cover needs kid3-cli, which is not available on the server")
+	}
+
 	// Width/Height (the real track's, never the cover's — mediainfo.Tech's
 	// own doc comment) is the native resolution a crop rect is measured
 	// against, per findings 4 and 5.
@@ -201,8 +175,7 @@ func Apply(ctx context.Context, abs string, opts Options) (streamIndex int, err 
 	}
 	cropW, cropH := cropDims(tech)
 
-	dir := filepath.Dir(abs)
-	frame, err := os.CreateTemp(dir, ".thumbembed-*.jpg")
+	frame, err := os.CreateTemp("", "thumbembed-*.jpg")
 	if err != nil {
 		return 0, err
 	}
@@ -214,102 +187,33 @@ func Apply(ctx context.Context, abs string, opts Options) (streamIndex int, err 
 		return 0, err
 	}
 
-	// vIndex is where the newly-appended frame lands within ffmpeg's
-	// output *video*-stream group ("v:N"), computed rather than assumed:
-	// -map 0 carries every pre-existing video stream through in order
-	// (minus whichever one ReplaceStreamIndex drops), and -map 1 appends
-	// the frame after all of them. A bare "v:1" was only ever right for a
-	// file with exactly one pre-existing video stream and no dropped
-	// cover — a second real video track (multi-angle) would otherwise
-	// land the frame at the wrong index and re-encode a real track to
-	// mjpeg instead. Verified against a two-video-track fixture.
-	vIndex := tech.VideoStreamCount
-	if opts.ReplaceStreamIndex != nil {
-		vIndex--
+	jpeg, err := os.ReadFile(frameName)
+	if err != nil {
+		return 0, err
 	}
-	if vIndex < 0 {
-		vIndex = 0
+	covers, err := mp4tags.Covers(abs)
+	if err != nil {
+		return 0, fmt.Errorf("reading the current cover: %w", err)
 	}
-
-	// -map 0 keeps every existing stream (audio, subtitles, any existing
-	// chapter track) exactly as it was; -map 1 appends the frame as a new
-	// stream, re-encoded to MJPEG and flagged as the container's cover-art
-	// stream.
-	args := []string{"-map", "0"}
-	if opts.ReplaceStreamIndex != nil {
-		// ⚠️ Without this, a second write does not replace the cover: the
-		// old one is still mapped, so `-c:v:N`/`-disposition:v:N` address
-		// *it* rather than the new frame. The old cover keeps attached_pic,
-		// the new frame lands as an undispositioned mjpeg stream nothing
-		// reads, and the thumbnail does not change. Verified.
-		args = append(args, "-map", fmt.Sprintf("-0:%d", *opts.ReplaceStreamIndex))
+	if len(covers) == 0 {
+		covers = make([][]byte, 1)
 	}
-	args = append(args, "-map", "1", "-c", "copy",
-		fmt.Sprintf("-c:v:%d", vIndex), "mjpeg",
-		fmt.Sprintf("-disposition:v:%d", vIndex), "attached_pic",
-		// Without this ffmpeg writes moov *after* mdat and the browser
-		// cannot seek the file — the same hazard, and the same fix, as
-		// internal/chapterwrite.
-		"-movflags", "+faststart")
-
-	if err := remux.Run(ctx, remux.Spec{
-		Src:    abs,
-		Label:  "thumbnail-embed",
-		Prefix: "thumbembed",
-		Inputs: []string{frameName},
-		Args:   args,
-		// Runs against the temp, before the commit, so any failure here —
-		// including the cover check below — still leaves the original
-		// untouched: remux.Run only renames the temp over abs when Fixup
-		// returns nil, never merely because ffmpeg's own exit code was 0.
-		//
-		// ⚠️ That distinction is load-bearing, not defensive. Found while
-		// tracking down the .mov exclusion above: ffmpeg's "mov" muxer
-		// flavor exits 0 while silently *dropping* the newly-mapped
-		// attached_pic stream — a real "succeeded" process that produced
-		// the wrong file. Before this moved here, that check ran only
-		// after remux.Run had already renamed the temp into place, so a
-		// .mov file's failed pick still silently overwrote the original
-		// with a re-muxed (faststart-added, cover-less) copy — verified:
-		// the file's bytes and stream layout changed even though Apply
-		// returned an error to its caller. Gating the commit itself,
-		// rather than checking after the fact, is what actually keeps
-		// the promise remux.Run's own doc comment makes.
-		Fixup: func(tmp string) error {
-			probed, err := mediainfo.Probe(tmp)
-			if err != nil {
-				return fmt.Errorf("probing the embed before committing it: %w", err)
-			}
-			if probed.CoverStreamIndex == nil {
-				return errors.New("embed appeared to succeed but no cover stream was found")
-			}
-			// ffmpeg's mov muxer omits the 'rate' atom, so re-apply a tag
-			// rating.
-			if opts.RestoreRating == nil || *opts.RestoreRating <= 0 {
-				return nil
-			}
-			if err := tagwrite.Write(tmp, tagwrite.Fields{Rating: opts.RestoreRating}); err != nil {
-				return fmt.Errorf("restoring rating after remux: %w", err)
-			}
-			return nil
-		},
+	covers[0] = jpeg
+	var stream int
+	if err := writeCovers(abs, covers, func(tmp string) error {
+		got, err := mediainfo.Probe(tmp)
+		if err != nil {
+			return fmt.Errorf("probing the embed before committing it: %w", err)
+		}
+		if got.CoverStreamIndex == nil {
+			return errors.New("embed appeared to succeed but no cover stream was found")
+		}
+		stream = *got.CoverStreamIndex
+		return nil
 	}); err != nil {
 		return 0, err
 	}
-
-	// Re-probed rather than trusting the index Fixup already found: this
-	// is the committed file at its final path, and re-probing is cheap
-	// insurance against the ill-defined case of the commit itself somehow
-	// changing what a re-probe would see (it shouldn't — this is belt and
-	// suspenders, not the actual guarantee, which lives in Fixup above).
-	tech, err = mediainfo.Probe(abs)
-	if err != nil {
-		return 0, fmt.Errorf("re-probing after embed: %w", err)
-	}
-	if tech.CoverStreamIndex == nil {
-		return 0, fmt.Errorf("embed committed but no cover stream was found on re-probe — this should be unreachable; Fixup already verified one")
-	}
-	return *tech.CoverStreamIndex, nil
+	return stream, nil
 }
 
 // Preview renders the exact frame Apply would embed for offsetSeconds and

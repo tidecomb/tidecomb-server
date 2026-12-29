@@ -4,7 +4,7 @@ paths:
   - "internal/photowrite/orientation.go"
   - "internal/photowrite/irot.go"
   - "internal/mp4tags/turn.go"
-  - "internal/thumbembed/turn.go"
+  - "internal/thumbembed/covers.go"
 ---
 
 # Lossless rotation
@@ -23,11 +23,11 @@ paths:
 
 ## Video
 
-- **`mp4tags.Turn` is the one patch**, planned from the original and holding values, not offsets, so it can be written to the file, to a copy or to a remux. Every `vide` track is turned except the pictures of a chapter track. The picture's top left corner stays where it was, so four turns restore the file byte for byte.
-- **Two write paths.** No cover, and every `.mov`: in place (`Turn.WriteTo`: `ftyp`, sync, matrix, sync, read back, restore on failure; through `replaceViaCopy` when `always_copy_tag_writes` is on). An MP4 or M4V with a cover: `thumbembed.TurnCovers`, one remux with the patch in its `Fixup`. Never remux first and patch after: a failure in between leaves the cover turned and the video not. **Never remux a `.mov`**: ffmpeg drops its cover.
+- **`mp4tags.Turn` is the one patch**, planned from the original and holding values, not offsets, so it can be written to the file or to a copy whose tags have changed. Every `vide` track is turned except the pictures of a chapter track. The picture's top left corner stays where it was, so four turns restore the file byte for byte.
+- **Two write paths.** No cover, and every `.mov`: in place (`Turn.WriteTo`: `ftyp`, sync, matrix, sync, read back, restore on failure; through `replaceViaCopy` when `always_copy_tag_writes` is on). An MP4 or M4V with a cover: `thumbembed.TurnCovers`, a copy that kid3 puts the turned cover in and that gets the matrix before it is renamed into place. Never turn one first and the other after: a failure in between leaves the cover turned and the video not.
 - **`csig` must change with the turn**, or the native clients never re-download: with `moov` larger than its 64 KiB sample the matrix is invisible to it. The turn is therefore counted in the top two bits of `ftyp`'s minor version. A file with no `ftyp` is refused unless its matrix lies inside a sample.
 - **An unusable matrix (singular, all zeros) counts as unrotated and is replaced**, so Rotate also fixes one. Scaled or skewed is refused: it may be meant. So is a rotation in `mvhd`, which applies on top of the track's.
-- **The cover remux has to put things back.** By default ffmpeg drops creation dates (hence the explicit `-map_metadata 0`), `rate`, every freeform tag and the exact location, and carries the old chapter track along as a dead data track, one more per turn. `restoreTags` compares the result with the original and fails, before the rename, rather than lose a tag. The thumbnail picker's `Apply` shares the remux but not these repairs.
-- **A chapter track's pictures read as covers** in ffprobe. `mp4tags.CoverCount` counts the real ones (`covr`); when the two differ the file is patched in place, with the note.
+- **A cover is written by kid3, never by a remux** (`thumbembed.writeCovers`, shared with the thumbnail picker; see `thumbnail-picker.md`).
+- **A chapter track's pictures read as covers** in ffprobe. `mp4tags.Covers` returns the real ones (`covr`); a file that has more in ffprobe's count gets the note, since those are not turned.
 - **Live HLS sessions for the file are dropped** (`fallbacks.drop`): they hold segments, and a copy-or-encode plan, from before the turn.
 - Validate and Repair do not look at rotation, on purpose: a wrong but valid one can only be seen.

@@ -1036,18 +1036,8 @@ func extractAV(lib config.Library, j pendingFile, probe, audio bool, opts Extrac
 	embedded, embedAttempted, embedFailReason := false, false, ""
 	if techOK && t.CoverStreamIndex == nil && thumbembed.ShouldEmbed(kind, opts.EmbedDefaultThumbnail, j.rel) {
 		embedAttempted = true
-		// The rating is read from the file above and re-applied after the
-		// remux, because ffmpeg's mov muxer drops the 'rate' atom. Without
-		// this the embed silently unrates every video it touches while the
-		// index — populated from the same tags a few lines down — keeps
-		// claiming the stars are there.
-		var restoreRating *int
-		if stars, ok := ratingStars(tags.Rating); ok && stars > 0 {
-			restoreRating = &stars
-		}
 		if idx, err := thumbembed.Apply(context.Background(), abs, thumbembed.Options{
 			OffsetSeconds: opts.ThumbSeekSeconds,
-			RestoreRating: restoreRating,
 		}); err == nil {
 			embedded = true
 			t.CoverStreamIndex = &idx
@@ -1055,23 +1045,9 @@ func extractAV(lib config.Library, j pendingFile, probe, audio bool, opts Extrac
 			embedFailReason = err.Error()
 		}
 		// Re-read size/csig before the witness below is stamped — same
-		// reasoning as the backfill restamp above. Unlike a tag write,
-		// remux.Run preserves the original mtime (internal/fsattr), so it
-		// is re-read too only for robustness, not because it is expected
-		// to differ.
-		//
-		// ⚠️ This runs on *failure* as well as success, and that is the
-		// point: remux.Run commits its rename before Apply's re-probe
-		// runs, so a verdict of "failed" does not prove the bytes are
-		// untouched. Stamping the witness from a stale stat would then
-		// leave the next scan seeing drift, re-extracting, and attempting
-		// the write again — every pass, forever.
-		//
-		// Belt-and-braces rather than a fix for something observed: the
-		// container guard in thumbembed.ShouldEmbed closes the case that
-		// actually reached this window (.mkv, which remux would have
-		// muxed as MP4 under its own name). This closes the shape of it,
-		// for whatever lands in that window next.
+		// reasoning as the backfill restamp above. On failure as well as
+		// success: a stale witness would have every later scan see drift and
+		// try the write again.
 		if st, err := os.Stat(abs); err == nil {
 			j.mtime, j.size = st.ModTime().Unix(), st.Size()
 		}

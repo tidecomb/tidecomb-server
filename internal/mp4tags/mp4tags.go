@@ -179,8 +179,6 @@ type Tags struct {
 	Rating      string // raw value of the 'rate' atom, e.g. "80" or "255"
 	Keywords    string // comma-separated keyword list, from the iTunes 'keyw' atom or a freeform ----:keywords atom
 	Freeform    map[string]string
-
-	freeform []FreeformTag // Freeform with the names as stored
 }
 
 // CatalogNumber returns the CATALOGNUMBER freeform tag, if present.
@@ -496,7 +494,6 @@ func readItem(r io.ReaderAt, typ string, start, end int64, tags *Tags) error {
 		if name != "" && value != "" {
 			up := strings.ToUpper(name)
 			tags.Freeform[up] = value
-			tags.freeform = append(tags.freeform, FreeformTag{name, value})
 			// Keywords are written two ways in the wild: the standard iTunes
 			// 'keyw' atom (handled above) and a freeform ----:…:keywords atom
 			// (what kid3-cli writes). Accept either so a kid3 write reads back.

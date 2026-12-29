@@ -33,8 +33,8 @@
 //
 // A write that can move media must never be made to the original file: cut
 // short, it truncates the video. `tagwrite` decides that for tag edits (above);
-// `chapterwrite`, `tagnormalize` and `thumbembed` go through `internal/remux`
-// (temp + rename), Repair file through a copy, `photowrite` through exiftool's
+// `chapterwrite` and `tagnormalize` go through `internal/remux` (temp +
+// rename), a cover (`thumbembed`) through `tagwrite`'s copy, Repair file through a copy, `photowrite` through exiftool's
 // `-overwrite_original`, and `photoconvert` writes a new file and trashes the
 // original. See `TC-0029`.
 //

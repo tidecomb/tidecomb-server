@@ -32,15 +32,10 @@ const (
 type matrix [9]int32
 
 // Turn is a planned turn of one file: the exact bytes to leave in it. It holds
-// values, not offsets, so it can also be written to a remux of the file.
+// values, not offsets, so it can also be written to a copy whose tags have changed.
 type Turn struct {
 	matrices []matrix // one per video track, in file order
 	minor    *[4]byte // ftyp's minor version; nil when the file has no ftyp
-
-	// ChapterTracks are the ids of the text tracks that hold chapter titles.
-	// ffmpeg writes a new one from the chapters it read, so a remux that also
-	// maps the old one keeps it as a dead data track.
-	ChapterTracks []uint32
 }
 
 // PlanTurn works out how to turn the video at path degrees clockwise (a
@@ -68,7 +63,7 @@ func PlanTurn(path string, degrees int) (*Turn, error) {
 		return nil, err
 	}
 	quarters := ((degrees/90)%4 + 4) % 4
-	t := &Turn{ChapterTracks: l.chapterTracks}
+	t := &Turn{}
 	sampled := false
 	for _, v := range l.videos {
 		m, err := v.turned(quarters)
@@ -273,9 +268,8 @@ func (v videoTrack) corner(a, b, c, d int64) (left, top int64) {
 }
 
 type turnFields struct {
-	minorAt       int64 // offset of ftyp's minor version, -1 without an ftyp
-	videos        []videoTrack
-	chapterTracks []uint32
+	minorAt int64 // offset of ftyp's minor version, -1 without an ftyp
+	videos  []videoTrack
 }
 
 // findTurnFields locates what a turn overwrites. An embedded cover is not a
@@ -370,9 +364,6 @@ func findTurnFields(r io.ReaderAt, size int64) (turnFields, error) {
 			return l, err
 		}
 		if chapters[t.id] {
-			if t.handler != "vide" {
-				l.chapterTracks = append(l.chapterTracks, t.id)
-			}
 			continue
 		}
 		if t.handler != "vide" {
@@ -427,18 +418,20 @@ func readUint32(r io.ReaderAt, at int64) (uint32, error) {
 	return binary.BigEndian.Uint32(b[:]), err
 }
 
-// CoverCount is how many pictures the file's cover art tag (covr) holds.
-func CoverCount(path string) (int, error) {
+// Covers are the pictures in the file's cover art tag (covr), in order. The
+// pictures of a chapter track, which ffprobe reports as covers too, are not
+// among them.
+func Covers(path string) ([][]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	var covers [][]byte
 	var down func(at, end int64, path ...string) error
 	down = func(at, end int64, path ...string) error {
 		return eachBox(f, at, end, func(typ string, body, end int64) error {
@@ -446,7 +439,12 @@ func CoverCount(path string) (int, error) {
 				return nil
 			}
 			if len(path) == 1 {
-				n++
+				// The picture follows 4 bytes of type and 4 of locale.
+				b := make([]byte, max(0, end-body-8))
+				if _, err := f.ReadAt(b, body+8); err != nil && len(b) > 0 {
+					return err
+				}
+				covers = append(covers, b)
 				return nil
 			}
 			if typ == "meta" {
@@ -456,18 +454,5 @@ func CoverCount(path string) (int, error) {
 		})
 	}
 	err = down(0, st.Size(), "moov", "udta", "meta", "ilst", "covr", "data")
-	return n, err
-}
-
-// FreeformTag is one freeform ("----") tag under its name as stored. ParseFile
-// upper-cases the names, which suits reading but not writing one back.
-type FreeformTag struct{ Name, Value string }
-
-// FreeformTags lists the file's freeform tags in file order.
-func FreeformTags(path string) ([]FreeformTag, error) {
-	t, err := ParseFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return t.freeform, nil
+	return covers, err
 }

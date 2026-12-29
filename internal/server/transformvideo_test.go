@@ -312,8 +312,8 @@ func TestTransformMovWithCover(t *testing.T) {
 	if len(r.Notes) != 1 || displayRotation(t, abs) != 90 || size() != was {
 		t.Errorf("notes %v, shown at %d, size %d was %d", r.Notes, displayRotation(t, abs), size(), was)
 	}
-	if n, _ := mp4tags.CoverCount(abs); n != 1 {
-		t.Errorf("%d covers, want the one it had", n)
+	if c, _ := mp4tags.Covers(abs); len(c) != 1 {
+		t.Errorf("%d covers, want the one it had", len(c))
 	}
 }
 

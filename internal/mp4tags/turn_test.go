@@ -113,13 +113,6 @@ func TestTurnWritesOnlyTheMatrix(t *testing.T) {
 		orig, _ := os.ReadFile(path)
 		at := bytes.Index(orig, video) + len(video) - 8 - matrixLen
 
-		turn, err := PlanTurn(path, 90)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(turn.ChapterTracks) != 1 || turn.ChapterTracks[0] != 3 {
-			t.Errorf("chapter tracks %v, want [3]", turn.ChapterTracks)
-		}
 		seen := map[string]bool{string(orig[:signatureSample]): true}
 		for i := 1; i <= 4; i++ {
 			applyTurn(t, path, 90)

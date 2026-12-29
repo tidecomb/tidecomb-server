@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"sync"
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
-	"github.com/tidecomb/tidecomb-server/internal/editlist"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/photowrite"
@@ -146,10 +144,10 @@ const noteCoverKept = "The video was rotated, but the cover picture embedded in 
 
 // rotateVideo turns the video t, which has passed the write gates, by its
 // display matrix (mp4tags.Turn). The matrix does not touch an embedded cover,
-// which is what the thumbnail shows, so the cover is turned too: that takes a
-// remux, with the matrix written to the remuxed copy so that both land in one
-// rename. Without a cover the few bytes are overwritten where they are. So they
-// are in a .mov with one, because ffmpeg drops a .mov's cover.
+// which is what the thumbnail shows, so the cover is turned too, on a copy that
+// also gets the matrix, so that both land in one rename. Without a cover the
+// few bytes are overwritten where they are. So they are in a .mov with one,
+// which thumbembed does not write.
 func (s *Server) rotateVideo(ctx context.Context, t *writeTarget, degrees int, protect tagwrite.Protection) ([]string, *apiError) {
 	f := t.f
 	notes := []string{}
@@ -166,11 +164,11 @@ func (s *Server) rotateVideo(ctx context.Context, t *writeTarget, degrees int, p
 	if _, err := mp4tags.PlanTurn(t.abs, degrees); err != nil {
 		return unprocessable(err)
 	}
-	covers, err := mp4tags.CoverCount(t.abs)
+	covers, err := mp4tags.Covers(t.abs)
 	if err != nil {
 		return unprocessable(err)
 	}
-	if covers > 0 && !(thumbembed.Available() && mediainfo.Available() && tagwrite.Available()) {
+	if len(covers) > 0 && ext != ".mov" && !(thumbembed.Available() && tagwrite.Available()) {
 		return nil, refuse(http.StatusServiceUnavailable,
 			"rotating a video with a cover picture needs ffmpeg and kid3-cli on the server")
 	}
@@ -188,50 +186,26 @@ func (s *Server) rotateVideo(ctx context.Context, t *writeTarget, degrees int, p
 	if err != nil {
 		return unprocessable(err)
 	}
-	if covers, err = mp4tags.CoverCount(t.abs); err != nil {
+	if covers, err = mp4tags.Covers(t.abs); err != nil {
 		return unprocessable(err)
 	}
-	remuxCover := false
-	var tech *mediainfo.Tech
-	if mediainfo.Available() {
-		if tech, err = mediainfo.Probe(t.abs); err != nil {
+	turnCovers := len(covers) > 0 && ext != ".mov"
+	if len(covers) > 0 && !turnCovers {
+		notes = append(notes, noteCoverKept)
+	} else if mediainfo.Available() {
+		// The pictures of a chapter track read as covers too, and stay.
+		tech, err := mediainfo.Probe(t.abs)
+		if err != nil {
 			return unprocessable(err)
 		}
-		// The pictures of a chapter track read as covers too. A remux would
-		// make real covers of them, so a file with any is patched in place.
-		if n := len(thumbembed.CoverStreams(tech)); n > 0 {
-			remuxCover = ext != ".mov" && n == covers
-			if !remuxCover {
-				notes = append(notes, noteCoverKept)
-			}
+		if coverCount(tech) > len(covers) {
+			notes = append(notes, noteCoverKept)
 		}
 	}
 
 	switch {
-	case remuxCover:
-		// ffmpeg would write the repeat into the file for good.
-		if replays, _ := editlist.Replays(t.abs); replays {
-			return unprocessable(errors.New("this video's edit list plays the same part twice; use Repair file first"))
-		}
-		located := tech.Tags["location"] != "" && photowrite.Available()
-		err = thumbembed.TurnCovers(ctx, t.abs, tech, thumbembed.TurnOptions{
-			Degrees:       degrees,
-			ChapterTracks: turn.ChapterTracks,
-			Fixup: func(tmp string) error {
-				if located {
-					if err := photowrite.CopyLocation(t.abs, tmp); err != nil {
-						return err
-					}
-				}
-				if err := turn.WriteTo(tmp); err != nil {
-					return err
-				}
-				if m, err := mp4tags.MissingBytes(tmp); err != nil || m != 0 {
-					return fmt.Errorf("the rotated copy failed its integrity check (missing %d bytes, %v)", m, err)
-				}
-				return nil
-			},
-		})
+	case turnCovers:
+		err = thumbembed.TurnCovers(ctx, t.abs, degrees, turn.WriteTo)
 	case protect == tagwrite.Always:
 		err = replaceViaCopy(t.abs, func(tmp *os.File, size int64) error {
 			return copyPrefix(tmp, t.abs, size)
@@ -241,7 +215,7 @@ func (s *Server) rotateVideo(ctx context.Context, t *writeTarget, degrees int, p
 	}
 	if err != nil {
 		event := writeEvent(err)
-		if errors.Is(err, mp4tags.ErrNotRestored) && !remuxCover && protect != tagwrite.Always {
+		if errors.Is(err, mp4tags.ErrNotRestored) && !turnCovers && protect != tagwrite.Always {
 			event = telemetry.EventWriteTorn
 		}
 		s.report(ctx, telemetry.Signal{
