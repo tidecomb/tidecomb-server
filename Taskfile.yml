@@ -92,6 +92,12 @@ tasks:
       - go vet ./...
       - go test ./...
 
+  smoke:web:
+    desc: 'Drive the dashboard in headless browsers against throwaway servers (BROWSERS="chromium firefox"; TIDECOMB_FIXTURES for the phone recording)'
+    deps: [build]
+    cmds:
+      - node scripts/smoke-web.mjs {{.BROWSERS | default ""}}
+
   compat:
     desc: 'Run the ffmpeg compatibility suite against this machine''s ffmpeg (report: COMPAT_REPORT=file)'
     cmds:
