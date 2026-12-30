@@ -362,6 +362,12 @@ func chapterTracks(path string) ([]uint32, error) {
 // shiftChunks adds by to every chunk offset in the tracks of a moov body that
 // is at or past from.
 func shiftChunks(moov []byte, from, by int64) error {
+	return moveChunks(moov, func(v int64) (int64, bool) { return v + by, v >= from })
+}
+
+// moveChunks changes the chunk offsets in the tracks of a moov body to what to
+// says, where it says anything.
+func moveChunks(moov []byte, to func(int64) (int64, bool)) error {
 	r := bytes.NewReader(moov)
 	var walk func(start, end int64) error
 	walk = func(start, end int64) error {
@@ -387,16 +393,16 @@ func shiftChunks(moov []byte, from, by int64) error {
 			}
 			for at := body + 8; at < body+8+n*width; at += width {
 				if width == 8 {
-					if v := binary.BigEndian.Uint64(moov[at:]); v >= uint64(from) {
-						binary.BigEndian.PutUint64(moov[at:], v+uint64(by))
+					if v, ok := to(int64(binary.BigEndian.Uint64(moov[at:]))); ok {
+						binary.BigEndian.PutUint64(moov[at:], uint64(v))
 					}
 					continue
 				}
-				v := int64(binary.BigEndian.Uint32(moov[at:]))
-				if v < from {
+				v, ok := to(int64(binary.BigEndian.Uint32(moov[at:])))
+				if !ok {
 					continue
 				}
-				if v += by; v > math.MaxUint32 {
+				if v > math.MaxUint32 {
 					return errors.New("the file is too close to 4 GB to be rewritten")
 				}
 				binary.BigEndian.PutUint32(moov[at:], uint32(v))

@@ -14,6 +14,9 @@
 // itself, nor ask for "-movflags +faststart": every MP4 comes out with its
 // index first.
 //
+// An edit that only adds or removes tracks sets Tracks instead, and nothing else
+// in the file is written again.
+//
 // Getting any step wrong is quietly destructive — a temp left in the library
 // gets indexed, a missed attribute restore silently makes a video private to
 // the server user and resets its date — which is the reason this is one
@@ -83,6 +86,13 @@ type Spec struct {
 	// Format is the "-f" muxer. Empty derives it from Dst's extension.
 	Format string
 
+	// Tracks, when set, makes this an edit of Src's tracks: ffmpeg gets only
+	// Inputs and writes only the new tracks (no Args, no ffmpeg), and they are
+	// joined to Src's own boxes, which stay as they are (mp4tags.EditTracks).
+	// It is given the file whose track ids to name. That is Src, unless Src is
+	// one that ffmpeg has to write anew first: fragmented or incomplete.
+	Tracks func(file string) (mp4tags.TrackEdit, error)
+
 	// Fixup, when set, runs against the finished temp file, metadata
 	// included, before it is committed: a check or a last change whose
 	// failure must leave the original untouched.
@@ -138,15 +148,10 @@ func Run(ctx context.Context, s Spec) error {
 	// server user and destroy its modification date.
 	restoreAttrs, _ := fsattr.PreserveTo(s.Src, dst)
 
-	// The leading dot matters: the scan walk skips dotfiles, so a temp is
-	// never indexed even if the process dies before cleanup. The real
-	// extension is kept so tooling that sniffs by name behaves.
-	out, err := os.CreateTemp(dir, "."+s.Prefix+"-*"+filepath.Ext(dst))
+	outName, err := s.temp(dir)
 	if err != nil {
 		return err
 	}
-	out.Close()
-	outName := out.Name()
 
 	// From here on, remove the output temp unless it is successfully
 	// renamed over the destination.
@@ -157,9 +162,88 @@ func Run(ctx context.Context, s Spec) error {
 		}
 	}()
 
+	if s.Tracks != nil {
+		err = s.editTracks(ctx, dir, outName)
+	} else {
+		err = s.write(ctx, outName)
+	}
+	if err != nil {
+		return err
+	}
+	if s.Fixup != nil {
+		if err := s.Fixup(outName); err != nil {
+			return err
+		}
+	}
+
+	if err := os.Rename(outName, dst); err != nil {
+		return fmt.Errorf("replacing original: %w", err)
+	}
+	committed = true
+	restoreAttrs()
+	return nil
+}
+
+// temp makes an empty work file in dir. The leading dot matters: the scan walk
+// skips dotfiles, so a temp is never indexed even if the process dies before
+// cleanup. The real extension is kept so tooling that sniffs by name behaves.
+func (s Spec) temp(dir string) (string, error) {
+	f, err := os.CreateTemp(dir, "."+s.Prefix+"-*"+filepath.Ext(s.dst()))
+	if err != nil {
+		return "", err
+	}
+	return f.Name(), f.Close()
+}
+
+// editTracks writes Src with its tracks edited to outName.
+func (s Spec) editTracks(ctx context.Context, dir, outName string) error {
+	src := s.Src
+	if !mp4tags.CanEditTracks(src) {
+		again, err := s.temp(dir)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(again)
+		maps, err := mp4tags.MapAll(src)
+		if err != nil {
+			return err
+		}
+		relay := s
+		relay.Inputs, relay.InputOpts = nil, nil
+		relay.Args = append(maps, "-map_metadata", "0", "-c", "copy")
+		if err := relay.write(ctx, again); err != nil {
+			return err
+		}
+		src = again
+	}
+	edit, err := s.Tracks(src)
+	if err != nil {
+		return err
+	}
+	add := ""
+	if len(s.Args) > 0 {
+		if add, err = s.temp(dir); err != nil {
+			return err
+		}
+		defer os.Remove(add)
+		only := s
+		only.Src = ""
+		if err := only.write(ctx, add); err != nil {
+			return err
+		}
+	}
+	if err := mp4tags.EditTracks(src, add, outName, edit); err != nil {
+		return fmt.Errorf("%s: %w", s.Label, err)
+	}
+	return nil
+}
+
+// write runs ffmpeg and, from one MP4 to another, carries the metadata over.
+// Without a Src the inputs are Inputs alone.
+func (s Spec) write(ctx context.Context, outName string) error {
 	format := s.Format
 	if format == "" {
-		format = MuxFormat(dst)
+		format = MuxFormat(s.dst())
 	}
 	// "-progress pipe:1" puts ffmpeg's key=value progress stream on
 	// stdout, which is otherwise idle under "-v error" — so this adds a
@@ -168,7 +252,9 @@ func Run(ctx context.Context, s Spec) error {
 	// because placement affects behavior.
 	args := []string{"-v", "error", "-y", "-progress", "pipe:1"}
 	args = append(args, s.SrcArgs...)
-	args = append(args, "-i", s.Src)
+	if s.Src != "" {
+		args = append(args, "-i", s.Src)
+	}
 	for i, in := range s.Inputs {
 		if i < len(s.InputOpts) {
 			args = append(args, s.InputOpts[i]...)
@@ -178,7 +264,7 @@ func Run(ctx context.Context, s Spec) error {
 	args = append(args, s.Args...)
 	// CarryMetadata puts the index first itself, in the same pass.
 	mp4 := format == "mp4" || format == "mov"
-	carry := mp4 && mp4tags.HasMovie(s.Src)
+	carry := mp4 && s.Src != "" && mp4tags.HasMovie(s.Src)
 	if mp4 && !carry {
 		args = append(args, "-movflags", "+faststart")
 	}
@@ -203,17 +289,6 @@ func Run(ctx context.Context, s Spec) error {
 			return fmt.Errorf("%s: %w", s.Label, err)
 		}
 	}
-	if s.Fixup != nil {
-		if err := s.Fixup(outName); err != nil {
-			return err
-		}
-	}
-
-	if err := os.Rename(outName, dst); err != nil {
-		return fmt.Errorf("replacing original: %w", err)
-	}
-	committed = true
-	restoreAttrs()
 	return nil
 }
 
