@@ -112,7 +112,7 @@ func TestRunCommitsWhenFixupSucceeds(t *testing.T) {
 		Src:    src,
 		Label:  "test",
 		Prefix: "remuxtest",
-		Args:   []string{"-c", "copy", "-movflags", "+faststart"},
+		Args:   []string{"-c", "copy"},
 		Fixup: func(tmp string) error {
 			fixupRan = true
 			return nil
@@ -128,11 +128,11 @@ func TestRunCommitsWhenFixupSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// +faststart changes the byte layout even though the content is the
+	// Putting the index first changes the byte layout even though the content is the
 	// same, so a real commit landed rather than the pre-remux bytes
 	// simply being left alone by coincidence.
 	if string(before) == string(after) {
-		t.Error("expected the remux (with +faststart) to actually change the file's bytes")
+		t.Error("expected the remux to actually change the file's bytes")
 	}
 }
 

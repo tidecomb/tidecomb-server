@@ -93,9 +93,8 @@ func (o ConvertOptions) matches(name string) bool {
 // collection it belonged to.
 //
 // Descriptive metadata survives to exactly the extent it lives in the file:
-// tags come across via -map_metadata, and the star rating is re-applied
-// afterwards because ffmpeg's mp4 muxer drops the 'rate' atom (see
-// restoreRating). Anything that existed only in the database is re-derived
+// remux.Run carries over all of a .mov's, and from another container tags come
+// across via -map_metadata and the star rating via restoreRating. Anything that existed only in the database is re-derived
 // from the converted file like any other re-extraction — which for an .avi
 // means nothing, since the format cannot store tags at all.
 //
@@ -293,23 +292,25 @@ func retire(src, base, trashDir string) error {
 	return err
 }
 
-// restoreRating re-applies the source's star rating to the converted file.
+// restoreRating re-applies the star rating of a source that is not an MP4, whose
+// metadata remux.Run cannot carry over: ffmpeg's muxer does not write the 'rate'
+// atom. Returns nil when there is nothing to do.
 //
-// ffmpeg's mov/mp4 muxer does not emit the 'rate' atom, so a stream copy
-// silently drops the rating of any source that had one — the same trap
-// internal/chapterwrite documents and works around after its own remux.
-// Without this, converting a rated .mov would quietly unrate it.
+// It reads through kid3 because the legacy audio formats keep ratings in
+// unrelated places — ID3 POPM in .aac and .wav, ASF WM/SharedUserRating in .wma —
+// and kid3 reads all of them, where internal/id3 covers only the first. A
+// process per converted file is acceptable here because conversion already runs
+// ffmpeg over every byte of that file; this must not be copied into the scan's
+// metadata phase.
 //
-// The value is the raw percent the atom holds, passed through unchanged so
-// it round-trips exactly as the scanner will read it back. Returns nil when
-// the source has no readable rating, which is every .avi (no tag model) and
-// every untagged file, so no kid3 process is spawned in the common case.
+// The value is the raw percent, passed through unchanged so it round-trips
+// exactly as the scanner will read it back.
 func restoreRating(src string) func(string) error {
-	if !tagwrite.Available() {
+	if mp4tags.IsContainer(src) || !tagwrite.Available() {
 		return nil
 	}
-	raw := sourceRating(src)
-	if raw == "" {
+	raw, err := tagwrite.ReadRating(src)
+	if err != nil || raw == "" { // an unreadable one is no reason to fail
 		return nil
 	}
 	return func(tmp string) error {
@@ -320,39 +321,12 @@ func restoreRating(src string) func(string) error {
 	}
 }
 
-// sourceRating reads the raw star rating a source file carries, dispatched
-// on its container the same way tagwrite.verify is: the native ilst parser
-// for MP4, kid3 for everything else.
-//
-// Going through kid3 for non-MP4 is what makes this work for the legacy
-// audio formats. Their ratings live in four unrelated places — ID3 POPM in
-// .aac and .wav, ASF WM/SharedUserRating in .wma — and kid3 reads all of
-// them, where internal/id3 covers only the first. A process per converted
-// file is acceptable here because conversion already runs ffmpeg over every
-// byte of that file; this must not be copied into the scan's metadata phase.
-//
-// An empty result means "no rating to carry", which is the common case and
-// costs nothing further.
-func sourceRating(src string) string {
-	if mp4tags.IsContainer(src) {
-		tags, err := mp4tags.ParseFile(src)
-		if err != nil {
-			return ""
-		}
-		return tags.Rating
-	}
-	raw, err := tagwrite.ReadRating(src)
-	if err != nil {
-		return "" // unreadable rating is not a reason to fail the conversion
-	}
-	return raw
-}
-
 // locationArgs carries a capture location across the remux. A plain
 // `-c copy` drops Apple's QuickTime location key, so the ISO 6709 string is
-// read from the source and written to the MP4 udta '©xyz' atom via ffmpeg's
-// `location` tag. Returns nothing when the source has no location, which is
-// every AVI.
+// read from the source and given to ffmpeg as its `location` tag, which it
+// writes to an MP4 as a `loci` atom. From one MP4 to another remux.Run carries
+// the original's own atoms instead. Returns nothing when the source has no
+// location, which is every AVI.
 func locationArgs(tech *mediainfo.Tech) []string {
 	if tech == nil {
 		return nil

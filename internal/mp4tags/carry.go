@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -118,6 +119,78 @@ func (c *container) udta(drop ...string) (rest []byte, dropped map[string][]byte
 	return rest, dropped, nil
 }
 
+// looseText finds the title and the like that a QuickTime file keeps in udta
+// itself, where an MP4 has them in its tag box: by type, the item of wrote, the
+// tag box ffmpeg made of them. In an MP4 they cannot stay loose, because an edit
+// changes the tag box and a reader would then show the old value beside the new.
+func (c *container) looseText(wrote []byte) (map[string][]byte, error) {
+	if len(wrote) == 0 { // a .mov, which keeps them
+		return nil, nil
+	}
+	t, err := readTagBox(wrote[8:])
+	if err != nil {
+		return nil, err
+	}
+	items, err := boxes(bytes.NewReader(t.named), 0, int64(len(t.named)))
+	if err != nil {
+		return nil, err
+	}
+	loose := map[string][]byte{}
+	for _, i := range items {
+		if _, found, err := c.udta(i.typ); err != nil {
+			return nil, err
+		} else if len(found[i.typ]) > 0 {
+			loose[i.typ] = t.named[i.start:i.to]
+		}
+	}
+	return loose, nil
+}
+
+// addTag adds a named atom to the first tag box (meta) in tags that has a list,
+// unless it is there already.
+func addTag(tags []byte, typ string, item []byte) ([]byte, error) {
+	r := bytes.NewReader(tags)
+	metas, err := boxes(r, 0, int64(len(tags)))
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range metas {
+		t, err := readTagBox(tags[m.body:m.to])
+		if err != nil {
+			return nil, err
+		}
+		if t.has[typ] {
+			return tags, nil
+		}
+	}
+	for _, m := range metas {
+		in, err := boxes(r, metaChildStart(r, m.body, m.to), m.to)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range in {
+			if b.typ != "ilst" {
+				continue
+			}
+			list := appendBox(nil, "ilst", tags[b.body:b.to], item)
+			meta := appendBox(nil, "meta", tags[m.body:b.start], list, tags[b.to:m.to])
+			return slices.Concat(tags[:m.start], meta, tags[m.to:]), nil
+		}
+	}
+	return nil, errors.New("the file's tag box has no list of tags")
+}
+
+// HasMovie reports whether the file at path is an MP4 whose header can be read,
+// whatever its name says.
+func HasMovie(path string) bool {
+	c, err := openContainer(path, os.O_RDONLY)
+	if err != nil {
+		return false
+	}
+	c.f.Close()
+	return true
+}
+
 // movieMetadata are the boxes beside the tracks that describe the movie.
 var movieMetadata = []string{"udta", "meta", "uuid"}
 
@@ -152,7 +225,7 @@ func CarryMetadata(src, dst string) (err error) {
 		}
 	}
 	tracks := moov
-	kept, _, err := from.udta("chpl")
+	_, had, err := from.udta("meta")
 	if err != nil {
 		return err
 	}
@@ -160,13 +233,25 @@ func CarryMetadata(src, dst string) (err error) {
 	if err != nil {
 		return err
 	}
-	udta := own["chpl"]
-	// Without tags of its own a file keeps the empty set ffmpeg wrote, which is
-	// what lets kid3 write one later.
-	if _, had, err := from.udta("meta"); err != nil {
+	// A file without a tag box gets the one ffmpeg wrote, which is what lets
+	// kid3 edit it.
+	tags := had["meta"]
+	if len(tags) == 0 {
+		tags = own["meta"]
+	}
+	loose, err := from.looseText(own["meta"])
+	if err != nil {
 		return err
-	} else if len(had["meta"]) == 0 {
-		udta = append(udta, own["meta"]...)
+	}
+	for typ, item := range loose {
+		if tags, err = addTag(tags, typ, item); err != nil {
+			return err
+		}
+	}
+	udta, drop := append(own["chpl"], tags...), slices.AppendSeq([]string{"chpl", "meta"}, maps.Keys(loose))
+	kept, _, err := from.udta(drop...)
+	if err != nil {
+		return err
 	}
 	if udta = append(udta, kept...); len(udta) > 0 {
 		moov = appendBox(moov, "udta", udta)
@@ -277,6 +362,12 @@ func chapterTracks(path string) ([]uint32, error) {
 // shiftChunks adds by to every chunk offset in the tracks of a moov body that
 // is at or past from.
 func shiftChunks(moov []byte, from, by int64) error {
+	return moveChunks(moov, func(v int64) (int64, bool) { return v + by, v >= from })
+}
+
+// moveChunks changes the chunk offsets in the tracks of a moov body to what to
+// says, where it says anything.
+func moveChunks(moov []byte, to func(int64) (int64, bool)) error {
 	r := bytes.NewReader(moov)
 	var walk func(start, end int64) error
 	walk = func(start, end int64) error {
@@ -302,16 +393,16 @@ func shiftChunks(moov []byte, from, by int64) error {
 			}
 			for at := body + 8; at < body+8+n*width; at += width {
 				if width == 8 {
-					if v := binary.BigEndian.Uint64(moov[at:]); v >= uint64(from) {
-						binary.BigEndian.PutUint64(moov[at:], v+uint64(by))
+					if v, ok := to(int64(binary.BigEndian.Uint64(moov[at:]))); ok {
+						binary.BigEndian.PutUint64(moov[at:], uint64(v))
 					}
 					continue
 				}
-				v := int64(binary.BigEndian.Uint32(moov[at:]))
-				if v < from {
+				v, ok := to(int64(binary.BigEndian.Uint32(moov[at:])))
+				if !ok {
 					continue
 				}
-				if v += by; v > math.MaxUint32 {
+				if v > math.MaxUint32 {
 					return errors.New("the file is too close to 4 GB to be rewritten")
 				}
 				binary.BigEndian.PutUint32(moov[at:], uint32(v))

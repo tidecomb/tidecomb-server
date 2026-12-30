@@ -1,5 +1,6 @@
 // Package subwrite writes a transcript into an MP4-container file as a
-// mov_text (3GPP Timed Text) track, by remuxing with ffmpeg.
+// mov_text (3GPP Timed Text) track. ffmpeg writes only that track; it is joined
+// to the file's own (remux.Spec.Tracks), which stay as they are.
 //
 // It is the storage half of speech-to-text; internal/whisper is the engine
 // half, and the two do not import each other. This one knows nothing about
@@ -13,8 +14,8 @@
 //
 // # This rewrites the whole file
 //
-// mov_text is a track, so adding one is a full remux — a multi-gigabyte
-// file is copied. It is a stream copy, never a re-encode, so it is
+// mov_text is a track, so adding one moves everything else in the file — a
+// multi-gigabyte file is copied. Nothing is re-encoded, so it is
 // I/O-bound rather than CPU-bound, but the cost is real and it is why
 // transcription is a deliberate user action and never something a scan
 // does. size, mtime and csig all change, so the caller MUST re-state and
@@ -27,8 +28,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -251,13 +254,6 @@ type Options struct {
 	Language string
 }
 
-// carryMetadata is every write's remux Fixup: ffmpeg drops the tags it has no
-// name for, so src's are carried over whole. It also puts moov first, which a
-// browser needs to seek; that is why no write asks ffmpeg for +faststart.
-func carryMetadata(src string) func(string) error {
-	return func(tmp string) error { return mp4tags.CarryMetadata(src, tmp) }
-}
-
 // Available reports whether the muxer this package needs is present.
 func Available() bool { return remux.Available() }
 
@@ -306,38 +302,54 @@ func Write(ctx context.Context, path string, cues []Cue, opt Options) error {
 	}
 	defer os.Remove(srt)
 
-	lang := MovLanguage(opt.Language)
-
-	// -map 0 keeps every existing stream (video, audio, cover art);
-	// -map -0:s drops any subtitle track already there, which by this
-	// point can only be one we wrote ourselves — inspect refused
-	// otherwise — so re-transcribing replaces rather than accumulating a
-	// second track. -map 1 adds the new one. -c copy never re-encodes;
-	// -c:s mov_text converts the SRT into the MP4-native timed-text form.
-	args, err := mp4tags.MapAll(path)
-	if err != nil {
-		return err
-	}
-	if ours {
-		args = append(args, "-map", "-0:s")
-	}
-	args = append(args,
-		"-map", "1",
-		"-map_metadata", "0",
-		"-c", "copy",
-		"-c:s", "mov_text",
-		"-metadata:s:s:0", "handler_name="+HandlerName,
-		"-metadata:s:s:0", "language="+lang,
-	)
-
+	// A transcript already there can only be one we wrote ourselves, since
+	// inspect refused otherwise, so re-transcribing replaces it rather than
+	// adding a second track.
 	return remux.Run(ctx, remux.Spec{
 		Src:    path,
 		Label:  "transcript",
 		Prefix: "subout",
 		Inputs: []string{srt},
-		Args:   args,
-		Fixup:  carryMetadata(path),
+		Args:   newTrack(HandlerName, MovLanguage(opt.Language)),
+		Tracks: dropSubtitles(func(int) bool { return ours }),
 	})
+}
+
+// newTrack is the ffmpeg arguments that write one SRT input as a mov_text track,
+// the MP4-native timed-text form. An empty name or language is left to ffmpeg.
+func newTrack(handler, lang string) []string {
+	args := []string{"-map", "0", "-c:s", "mov_text"}
+	if handler != "" {
+		args = append(args, "-metadata:s:s:0", "handler_name="+handler)
+	}
+	if lang != "" {
+		args = append(args, "-metadata:s:s:0", "language="+lang)
+	}
+	return args
+}
+
+// dropSubtitles removes the subtitle tracks whose ordinal among a file's
+// subtitle streams drop picks. Everything else in the file stays as it is.
+func dropSubtitles(drop func(n int) bool) func(string) (mp4tags.TrackEdit, error) {
+	return func(file string) (e mp4tags.TrackEdit, err error) {
+		// For an MP4, ffprobe's stream id is the track's.
+		out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "s",
+			"-show_entries", "stream=id", "-of", "default=nw=1:nk=1", file).Output()
+		if err != nil {
+			return e, fmt.Errorf("subwrite: reading the subtitle tracks: %w", err)
+		}
+		for n, id := range strings.Fields(string(out)) {
+			if !drop(n) {
+				continue
+			}
+			v, err := strconv.ParseUint(id, 0, 32)
+			if err != nil {
+				return e, fmt.Errorf("subwrite: reading the subtitle tracks: %w", err)
+			}
+			e.Drop = append(e.Drop, uint32(v))
+		}
+		return e, nil
+	}
 }
 
 // EditOptions configures a targeted track replacement (WriteTrack).
@@ -363,14 +375,13 @@ type EditOptions struct {
 // video, audio, cover art, and every sibling subtitle track, whichever
 // language or origin they carry.
 //
-// This is the fix for finding 2: Write's own "-map -0:s" drops *every*
-// subtitle stream before adding one back, which is safe today only because
+// This is the fix for finding 2: Write itself drops *every*
+// subtitle track before adding one back, which is safe today only because
 // inspect refuses outright the moment any foreign track is present. Once a
 // caller may explicitly opt into editing a foreign track (AllowForeign),
 // that all-or-nothing drop would silently destroy every sibling language
 // track the moment one of them is edited. WriteTrack drops only the
-// stream being replaced ("-map -0:s:N") and re-derives the new track's
-// real output stream index instead of hard-coding s:s:0.
+// track being replaced.
 //
 // The replaced track's handler_name is preserved exactly as it was: a
 // track this server wrote stays marked as ours, and a user's own track
@@ -414,45 +425,18 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 		lang = MovLanguage(opt.Language)
 	}
 
-	// Exactly one subtitle stream is dropped ("-map -0:s:track") and
-	// exactly one is added ("-map 1"), so the new stream always lands at
-	// the same position the dropped one vacates in the *count* of
-	// subtitle streams: one less than the file had, i.e. len-1. It does
-	// not matter which ordinal was replaced — ffmpeg appends "-map 1"
-	// after every stream the "-map 0 -map -0:s:N" pair keeps, in their
-	// original relative order, so the new track is always last among
-	// subtitle streams.
-	outIdx := len(tech.Subtitles) - 1
-
-	args, err := mp4tags.MapAll(path)
-	if err != nil {
-		return err
-	}
-	args = append(args,
-		"-map", fmt.Sprintf("-0:s:%d", track),
-		"-map", "1",
-		"-map_metadata", "0",
-		"-c", "copy",
-		"-c:s", "mov_text",
-	)
 	// handler_name/language are set only when there is a value to carry —
 	// an untouched foreign track whose tool wrote no handler at all (rare,
 	// but existing.Handler can be "") is left for ffmpeg's own default
-	// rather than being given a marker it never had.
-	if existing.Handler != "" {
-		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+existing.Handler)
-	}
-	if lang != "" {
-		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "language="+lang)
-	}
-
+	// rather than being given a marker it never had. The new track is last
+	// among the file's tracks, whichever it replaces.
 	return remux.Run(ctx, remux.Spec{
 		Src:    path,
 		Label:  "subtitle edit",
 		Prefix: "subedit",
 		Inputs: []string{srt},
-		Args:   args,
-		Fixup:  carryMetadata(path),
+		Args:   newTrack(existing.Handler, lang),
+		Tracks: dropSubtitles(func(n int) bool { return n == track }),
 	})
 }
 
@@ -483,28 +467,11 @@ func DeleteTrack(ctx context.Context, path string, track int) error {
 		return fmt.Errorf("%w: %d (file has %d subtitle track(s))", ErrTrackNotFound, track, len(tech.Subtitles))
 	}
 
-	// -map 0 keeps every stream, -map -0:s:{track} drops exactly the one
-	// being deleted (never the blanket -map -0:s Write uses, for the same
-	// sibling-track reason WriteTrack itself documents). No stream is
-	// added back, so unlike Write/WriteTrack there is no -c:s mov_text:
-	// every remaining stream, subtitle or otherwise, is a plain stream
-	// copy.
-	args, err := mp4tags.MapAll(path)
-	if err != nil {
-		return err
-	}
-	args = append(args,
-		"-map", fmt.Sprintf("-0:s:%d", track),
-		"-map_metadata", "0",
-		"-c", "copy",
-	)
-
 	return remux.Run(ctx, remux.Spec{
 		Src:    path,
 		Label:  "subtitle delete",
 		Prefix: "subdel",
-		Args:   args,
-		Fixup:  carryMetadata(path),
+		Tracks: dropSubtitles(func(n int) bool { return n == track }),
 	})
 }
 
@@ -539,45 +506,23 @@ func AddTrack(ctx context.Context, path string, cues []Cue, lang string, importe
 		return ErrNoCues
 	}
 
-	tech, err := mediainfo.Probe(path)
-	if err != nil {
-		return fmt.Errorf("subwrite: inspecting %s: %w", filepath.Base(path), err)
-	}
-
 	srt, err := writeTemp(filepath.Dir(path), doc)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(srt)
 
-	// "-map 1" comes after every stream "-map 0" keeps, so the new track's
-	// output subtitle index is the number of subtitle streams already
-	// there. Existing subtitle streams are stream-copied ("-c copy"), never
-	// re-encoded: only the new one is converted from SRT, so a bitmap
-	// sibling (which has no text encoder) passes through untouched.
-	outIdx := len(tech.Subtitles)
-	args, err := mp4tags.MapAll(path)
-	if err != nil {
-		return err
+	handler := HandlerName
+	if imported {
+		handler = ""
 	}
-	args = append(args,
-		"-map", "1",
-		"-map_metadata", "0",
-		"-c", "copy",
-		fmt.Sprintf("-c:s:%d", outIdx), "mov_text",
-		fmt.Sprintf("-metadata:s:s:%d", outIdx), "language="+MovLanguage(lang),
-	)
-	if !imported {
-		args = append(args, fmt.Sprintf("-metadata:s:s:%d", outIdx), "handler_name="+HandlerName)
-	}
-
 	return remux.Run(ctx, remux.Spec{
 		Src:    path,
 		Label:  "subtitle add",
 		Prefix: "subadd",
 		Inputs: []string{srt},
-		Args:   args,
-		Fixup:  carryMetadata(path),
+		Args:   newTrack(handler, MovLanguage(lang)),
+		Tracks: dropSubtitles(func(int) bool { return false }),
 	})
 }
 

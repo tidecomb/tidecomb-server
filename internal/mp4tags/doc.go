@@ -33,7 +33,7 @@
 //
 // A write that can move media must never be made to the original file: cut
 // short, it truncates the video. `tagwrite` decides that for tag edits (above);
-// `chapterwrite` goes through `internal/remux` (temp + rename), as does
+// `chapterwrite` and `subwrite` go through `internal/remux` (temp + rename), as does
 // `tagnormalize` where it needs a new container; its usual rewrite and a cover
 // (`thumbembed`) go through `tagwrite`'s copy, Repair file through a copy, `photowrite` through exiftool's
 // `-overwrite_original`, and `photoconvert` writes a new file and trashes the
@@ -41,9 +41,14 @@
 //
 // An ffmpeg remux writes the container again from the parts ffmpeg knows and
 // silently loses the rest: the rating, freeform tags, camera, description, XMP,
-// the exact location. A writer that remuxes the user's own file calls
-// `CarryMetadata` in `remux.Spec.Fixup`, which puts the original's metadata
-// boxes into the copy whole; don't put tags back one at a time (TC-0255). A
+// the exact location. So `remux.Run` calls `CarryMetadata` on every MP4 it makes
+// from another, which puts the original's metadata boxes into the copy whole;
+// a caller doesn't put tags back one at a time (TC-0255, TC-0256). A
+// remux also drops or damages tracks ffmpeg cannot write (a camera's telemetry, a
+// phone's motion data) and what is stored per track, so adding or removing a
+// track, which chapter and subtitle edits are, has ffmpeg write only the new one
+// and joins it to the original's own boxes: `EditTracks`, through
+// `remux.Spec.Tracks`. A
 // writer that only changes tags or the cover should not remux at all:
 // `StandardizeTags` turns QuickTime keys into named atoms by rewriting `moov`.
 //

@@ -170,7 +170,7 @@ func TestSmartCut(t *testing.T) {
 				r := r
 				key := fmt.Sprintf("smartcut %s %g-%g", s.name, r.Start, r.End)
 				dst := filepath.Join(dir, fmt.Sprintf("cut-%g-%g.mp4", r.Start, r.End))
-				plan, err := smartcut.Write(contextBG(), src, dst, r, profile, nil, smartcut.WriteOptions{})
+				plan, err := smartcut.Write(contextBG(), src, dst, r, profile, smartcut.WriteOptions{})
 				rec := map[string]any{"kind": "smartcut", "source": s.name, "from": r.Start, "to": r.End}
 				want := s.want(r)
 				if err != nil {

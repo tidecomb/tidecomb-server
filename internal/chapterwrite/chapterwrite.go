@@ -1,25 +1,17 @@
 // Package chapterwrite writes chapter marks into MP4-container video
-// files by remuxing with ffmpeg.
+// files.
 //
 // It is the write-side counterpart to internal/mediainfo's chapter reads.
 // Unlike descriptive tags (moov.udta.meta.ilst atoms, edited in place by
 // internal/tagwrite / kid3-cli), MP4 chapters are a separate chapter
-// track that TagLib cannot author — so the only reliable path is an
-// ffmpeg stream-copy remux to a new file, then an atomic rename over the
-// original. The remux is I/O-bound (no re-encode) but does copy the whole
-// file, so it is heavier than an in-place tag edit.
+// track that TagLib cannot author. So ffmpeg writes that track, alone, and it is
+// joined to a copy of the original (remux.Spec.Tracks), which then replaces it.
+// Every other track and tag stays as it is: covers, a camera's telemetry and the
+// pictures of the chapters included. Nothing is re-encoded, but the whole file is
+// copied, so it is heavier than an in-place tag edit.
 //
-// Three subtleties the remux must handle (verified empirically):
-//   - ffmpeg's mov muxer drops every tag it has no name for, the star
-//     rating among them, so the original's metadata is carried over whole
-//     afterwards (mp4tags.CarryMetadata).
-//   - `-map 0` preserves every stream — cover art included — on every
-//     container this package accepts except .mov: its "mov" muxer flavor
-//     silently drops any attached_pic stream no matter how it is mapped
-//     (this was claimed fixed by `-map 0` alone; it wasn't — see
-//     ErrCoverArtWouldBeLost and Write's .mov guard). `-map -0:d` drops
-//     the old chapter/data track so replacing chapters does not
-//     duplicate it. MP4 anchors the first chapter at 0:00.
+// Two subtleties (verified empirically):
+//   - MP4 anchors the first chapter at 0:00.
 //   - remux.MuxFormat muxes anything that isn't .mov as MP4 regardless of
 //     its actual extension, so an unsupported container (.mkv, .avi, …)
 //     must be refused rather than silently rewritten as MP4 under its own
@@ -35,7 +27,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 )
@@ -54,12 +45,7 @@ const chapterTimebase = 1000
 
 // mp4Exts are the containers this package may rewrite.
 //
-// ⚠️ Deliberately the same set as internal/subwrite's copy — unlike
-// internal/thumbembed's narrower one, this includes .mov: chapters are
-// their own track, not an attached_pic stream, so a chapter edit on a
-// .mov remuxes cleanly. It is only cover art the "mov" muxer flavor
-// cannot carry through, which Write guards separately (see
-// ErrCoverArtWouldBeLost) rather than by excluding the container.
+// ⚠️ Deliberately the same set as internal/subwrite's copy.
 // internal/scan/mp4exts_shared_test.go's TestMP4ExtsMatchSubwrite asserts
 // this copy agrees with subwrite's, so a divergence is a build failure
 // rather than a silent bug.
@@ -78,24 +64,6 @@ var mp4Exts = map[string]bool{
 // a deny-list, so an unknown container fails closed instead of being
 // quietly rewritten.
 var ErrUnsupportedContainer = errors.New("chapterwrite: only MP4-family files can carry chapters")
-
-// ErrCoverArtWouldBeLost reports a .mov file that already carries
-// embedded cover art (an attached_pic stream) a chapter edit cannot
-// preserve: ffmpeg's "mov" muxer flavor silently drops any attached_pic
-// stream on any remux, no matter how it is mapped — the same limitation
-// internal/thumbembed found first and excludes .mov entirely for (see
-// TC-0108). Switching this
-// package to the "mp4" flavor for .mov is not the fix: it can carry
-// attached_pic, but refuses outright on the Apple-only opaque companion
-// tracks (spatial audio, HDR metadata) a real iPhone .mov commonly
-// carries alongside its cover — tracks `-map 0` otherwise keeps.
-//
-// So, unlike thumbembed, chapterwrite does not exclude .mov outright —
-// chapters alone remux cleanly on it — but refuses the one case that
-// would actually destroy something: a .mov that already has a cover.
-// Refusing rather than silently dropping the cover or attempting a
-// re-embed that would hit the identical muxer limitation right back.
-var ErrCoverArtWouldBeLost = errors.New("chapterwrite: this .mov file has embedded cover art that a chapter edit would destroy")
 
 // Supported reports whether path is a container Write may rewrite.
 func Supported(path string) bool {
@@ -157,26 +125,21 @@ func escapeMeta(s string) string {
 }
 
 // Write replaces the chapters in the file at path with the given list
-// (an empty list clears them). It remuxes with ffmpeg (stream copy) to a
-// temp file in the same directory, carries the original's metadata over,
-// then renames the temp file over the original. The original is left untouched unless
-// the whole operation succeeds.
+// (an empty list clears them). The original is left untouched unless the
+// whole operation succeeds.
 func Write(path string, chapters []Chapter, duration float64) error {
 	if !Supported(path) {
 		return fmt.Errorf("%w: %s — convert it to .mp4 first (tidecomb convert)",
 			ErrUnsupportedContainer, filepath.Ext(path))
 	}
-	// .mov's own muxer flavor cannot carry attached_pic through a remux
-	// (see ErrCoverArtWouldBeLost), so a file that already has a cover
-	// must be refused before anything is touched, not discovered after.
-	if strings.ToLower(filepath.Ext(path)) == ".mov" {
-		tech, err := mediainfo.Probe(path)
-		if err != nil {
-			return fmt.Errorf("chapterwrite: probing for cover art before remux: %w", err)
-		}
-		if tech.CoverStreamIndex != nil {
-			return fmt.Errorf("%w — convert it to .mp4 first (tidecomb convert)", ErrCoverArtWouldBeLost)
-		}
+	spec := remux.Spec{
+		Src:    path,
+		Label:  "chapter",
+		Prefix: "chapout",
+		Tracks: func(string) (mp4tags.TrackEdit, error) { return mp4tags.TrackEdit{Chapters: true}, nil },
+	}
+	if len(chapters) == 0 {
+		return remux.Run(context.Background(), spec)
 	}
 
 	meta, err := os.CreateTemp(filepath.Dir(path), ".chapmeta-*.txt")
@@ -191,23 +154,10 @@ func Write(path string, chapters []Chapter, duration float64) error {
 	if err := meta.Close(); err != nil {
 		return err
 	}
-
-	return remux.Run(context.Background(), remux.Spec{
-		Src:    path,
-		Label:  "chapter",
-		Prefix: "chapout",
-		Inputs: []string{meta.Name()},
-		// -map 0 keeps every stream — cover art included on every
-		// container reaching this point, since a .mov that has one was
-		// already refused above; -map -0:d drops the old chapter/data
-		// track; -map_chapters 1 takes chapters from the meta file; -c
-		// copy avoids re-encoding. No -movflags +faststart: CarryMetadata
-		// puts moov first, which a browser needs to seek.
-		Args: []string{
-			"-map", "0", "-map", "-0:d",
-			"-map_metadata", "0", "-map_chapters", "1",
-			"-c", "copy",
-		},
-		Fixup: func(tmp string) error { return mp4tags.CarryMetadata(path, tmp) },
-	})
+	// ffmpeg writes chapters only beside another track, so it gets a moment of
+	// silence, which is not kept.
+	spec.Inputs = []string{"anullsrc=d=0.1", meta.Name()}
+	spec.InputOpts = [][]string{{"-f", "lavfi"}}
+	spec.Args = []string{"-map", "0", "-map_chapters", "1", "-c:a", "aac"}
+	return remux.Run(context.Background(), spec)
 }

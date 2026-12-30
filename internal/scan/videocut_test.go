@@ -58,7 +58,7 @@ func TestCutFileInPlace(t *testing.T) {
 	}
 
 	rng := videocut.Range{Start: 1.5, End: 5.0}
-	out, err := CutFile(ctx, s, lib, before.ID, rng, false, nil)
+	out, err := CutFile(ctx, s, lib, before.ID, rng, false)
 	if err != nil {
 		t.Fatalf("CutFile: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestCutFileSaveAsNew(t *testing.T) {
 	before := oneFile(t, s)
 
 	rng := videocut.Range{Start: 1.5, End: 5.0}
-	out, err := CutFile(ctx, s, lib, before.ID, rng, true, nil)
+	out, err := CutFile(ctx, s, lib, before.ID, rng, true)
 	if err != nil {
 		t.Fatalf("CutFile: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestCutFileRestoresRating(t *testing.T) {
 	}
 
 	rng := videocut.Range{Start: 0, End: 3.0}
-	if _, err := CutFile(ctx, s, lib, before.ID, rng, false, before.Rating); err != nil {
+	if _, err := CutFile(ctx, s, lib, before.ID, rng, false); err != nil {
 		t.Fatalf("CutFile: %v", err)
 	}
 

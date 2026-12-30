@@ -110,7 +110,7 @@ func TestWriteConcatKeepsEveryStream(t *testing.T) {
 	}
 	var log []string
 	dst := filepath.Join(dir, "cut.mp4")
-	plan, err := Write(context.Background(), src, dst, r, testProfile, nil,
+	plan, err := Write(context.Background(), src, dst, r, testProfile,
 		WriteOptions{OnOutput: func(l string) { log = append(log, l) }})
 	if err != nil {
 		t.Fatalf("Write: %v", err)

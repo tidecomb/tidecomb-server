@@ -44,8 +44,7 @@ type TrimResult struct {
 // "-fflags +discardcorrupt" drops the one sample cut in half by the
 // truncation; without it ffmpeg copies the partial packet and the result
 // ends in a decode error. Data streams (RTP hint tracks, timecode) go,
-// since the mp4 muxer cannot write them. The star rating, which ffmpeg's
-// muxer drops, is put back as Convert to MP4 does (restoreRating).
+// since the mp4 muxer cannot write them.
 //
 // Before the copy replaces the original it must be whole (mp4tags.Inspect),
 // and its length must fall where the sample tables said the present media
@@ -64,7 +63,6 @@ func TrimTruncated(ctx context.Context, libRoot, abs string) (TrimResult, error)
 	}
 	res := TrimResult{Before: tech.Duration}
 
-	rating := restoreRating(abs)
 	verify := func(tmp string) error {
 		out, err := mp4tags.Inspect(tmp)
 		if err != nil || !out.Whole() {
@@ -82,9 +80,6 @@ func TrimTruncated(ctx context.Context, libRoot, abs string) (TrimResult, error)
 				ErrTrimUnverified, res.Before-in.MissingSeconds, t.Duration)
 		}
 		res.After = t.Duration
-		if rating != nil {
-			return rating(tmp)
-		}
 		return nil
 	}
 	// ".tcrepair-" is registered in remux.TempPrefixes, so a crash between
@@ -93,7 +88,7 @@ func TrimTruncated(ctx context.Context, libRoot, abs string) (TrimResult, error)
 	err = remux.Run(ctx, remux.Spec{
 		Src: abs, Dst: tmp, Label: "repair", Prefix: "tcrepair",
 		SrcArgs: []string{"-fflags", "+discardcorrupt"},
-		Args:    []string{"-map", "0", "-dn", "-c", "copy", "-map_metadata", "0", "-movflags", "+faststart"},
+		Args:    []string{"-map", "0", "-dn", "-c", "copy", "-map_metadata", "0"},
 		Fixup:   verify,
 	})
 	if err != nil {

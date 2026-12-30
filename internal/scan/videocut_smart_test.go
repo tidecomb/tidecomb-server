@@ -63,7 +63,7 @@ func TestCutFileSmartInPlace(t *testing.T) {
 	}
 
 	rng := videocut.Range{Start: 2.0, End: 6.0}
-	out, plan, err := CutFileSmart(ctx, s, lib, before.ID, rng, false, smartTestProfile, nil, smartcut.WriteOptions{})
+	out, plan, err := CutFileSmart(ctx, s, lib, before.ID, rng, false, smartTestProfile, smartcut.WriteOptions{})
 	if err != nil {
 		t.Fatalf("CutFileSmart: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestCutFileSmartSaveAsNew(t *testing.T) {
 	before := oneFile(t, s)
 
 	rng := videocut.Range{Start: 2.0, End: 6.0}
-	out, _, err := CutFileSmart(ctx, s, lib, before.ID, rng, true, smartTestProfile, nil, smartcut.WriteOptions{})
+	out, _, err := CutFileSmart(ctx, s, lib, before.ID, rng, true, smartTestProfile, smartcut.WriteOptions{})
 	if err != nil {
 		t.Fatalf("CutFileSmart: %v", err)
 	}

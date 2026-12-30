@@ -57,9 +57,6 @@ type CutOutcome struct {
 //     path's counterpart: ExtractInto + PutFile mint a second record for
 //     the new bytes, exactly as handleUploadComplete does for an upload.
 //
-// Both preserve the source's star rating (restoreRating) across the
-// remux, which -c copy silently drops.
-//
 // The expensive, failure-prone step — the ffmpeg remux itself — runs
 // first, against the caller's ctx, while the original is completely
 // untouched; a client disconnecting during it is safe to abort (nothing
@@ -69,7 +66,7 @@ type CutOutcome struct {
 // documents: the bytes are already on disk, so a dropped connection must
 // not abort the commit and leave the library half-migrated (see
 // TC-0120).
-func CutFile(ctx context.Context, s *db.Store, lib config.Library, id string, rng videocut.Range, saveAsNew bool, restoreRating *int) (CutOutcome, error) {
+func CutFile(ctx context.Context, s *db.Store, lib config.Library, id string, rng videocut.Range, saveAsNew bool) (CutOutcome, error) {
 	overallStart := time.Now()
 	rel, _, _, err := s.FileIdentity(ctx, id)
 	if err != nil {
@@ -83,7 +80,7 @@ func CutFile(ctx context.Context, s *db.Store, lib config.Library, id string, rn
 	// the commit steps below — is still collected by the maintenance sweep.
 	tmp := filepath.Join(filepath.Dir(src), ".tccut-"+db.NewID()+filepath.Ext(src))
 	remuxStart := time.Now()
-	if err := videocut.Write(ctx, src, tmp, rng, restoreRating); err != nil {
+	if err := videocut.Write(ctx, src, tmp, rng); err != nil {
 		return out, err
 	}
 	remuxElapsed := time.Since(remuxStart)
@@ -112,7 +109,7 @@ func CutFile(ctx context.Context, s *db.Store, lib config.Library, id string, rn
 // (job-queue item stage 7). The zero value wires nothing, so every caller
 // with no job to report into (every test, and CutFile's own plain-cut
 // sibling has no equivalent at all) costs nothing extra.
-func CutFileSmart(ctx context.Context, s *db.Store, lib config.Library, id string, rng videocut.Range, saveAsNew bool, profile encodeprofile.Profile, restoreRating *int, opts smartcut.WriteOptions) (CutOutcome, smartcut.Plan, error) {
+func CutFileSmart(ctx context.Context, s *db.Store, lib config.Library, id string, rng videocut.Range, saveAsNew bool, profile encodeprofile.Profile, opts smartcut.WriteOptions) (CutOutcome, smartcut.Plan, error) {
 	overallStart := time.Now()
 	rel, _, _, err := s.FileIdentity(ctx, id)
 	if err != nil {
@@ -128,7 +125,7 @@ func CutFileSmart(ctx context.Context, s *db.Store, lib config.Library, id strin
 	// the original's exact path from.
 	tmp := filepath.Join(filepath.Dir(src), ".tcsmartcut-"+db.NewID()+filepath.Ext(src))
 	remuxStart := time.Now()
-	plan, err := smartcut.Write(ctx, src, tmp, rng, profile, restoreRating, opts)
+	plan, err := smartcut.Write(ctx, src, tmp, rng, profile, opts)
 	out.Plan = &plan
 	if err != nil {
 		return out, plan, err

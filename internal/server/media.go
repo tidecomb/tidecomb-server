@@ -263,12 +263,7 @@ func downloadTranscodeArgs(o hls.Options, rec *search.Result) []string {
 				"-bufsize:v", strconv.FormatInt(bufsize, 10))
 		}
 	}
-	// +faststart, not the frag_keyframe flavour serveCappedAudio needs:
-	// remux.Run writes to a real, seekable temp file (unlike Stream's
-	// pipe), so the ordinary faststart pass — which needs to seek back and
-	// rewrite the header once the moov atom is known — is exactly what a
-	// file meant to be saved and played locally wants.
-	return append(args, "-movflags", "+faststart")
+	return args
 }
 
 // serveCappedAudio transcodes abs down to bitrate and writes the result

@@ -173,24 +173,10 @@ func TestWriteRefusesMatroskaWithoutTouchingTheFile(t *testing.T) {
 	}
 }
 
-// TestWriteRefusesMovWithCoverArt is the second symptom recorded in
-// TC-0108: ffmpeg's "mov"
-// muxer flavor silently drops any attached_pic stream on any write, so a
-// chapter edit on a .mov that already carries cover art destroyed it —
-// contradicting this package's own former doc comment claiming `-map 0`
-// preserves everything.
-//
-// The fixture is built under the "mp4" flavor (which *can* carry
-// attached_pic — verified by TestWriteRoundTrip) and then pointed at
-// through a .mov name, rather than produced directly as a .mov: ffmpeg's
-// "mov" flavor cannot itself write an attached_pic stream at all, single
-// pass or remuxed (verified empirically while writing this test — every
-// invocation tried silently omitted the stream, matching
-// internal/thumbembed's own finding). A real device .mov that already
-// has a cover got it from something other than ffmpeg's own mov muxer,
-// but what Supported and mediainfo.Probe see is identical either way, so
-// this reproduces exactly the case the guard exists for.
-func TestWriteRefusesMovWithCoverArt(t *testing.T) {
+// TestWriteKeepsTheCoverOfAMov: ffmpeg's "mov" muxer flavor drops a cover, so
+// these files used to be refused (TC-0108). The fixture is an MP4 under a .mov
+// name, because ffmpeg cannot write a .mov with a cover.
+func TestWriteKeepsTheCoverOfAMov(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
@@ -219,34 +205,16 @@ func TestWriteRefusesMovWithCoverArt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	before, err := os.ReadFile(video)
-	if err != nil {
+	if err := Write(video, []Chapter{{Start: 0, Title: "First"}}, 2); err != nil {
 		t.Fatal(err)
 	}
-
-	err = Write(video, []Chapter{{Start: 0, Title: "First"}}, 2)
-	if err == nil {
-		t.Fatal("Write on a .mov carrying cover art must be refused — the mov muxer flavor would destroy it")
-	}
-	if !errors.Is(err, ErrCoverArtWouldBeLost) {
-		t.Errorf("want ErrCoverArtWouldBeLost; got %v", err)
-	}
-
-	after, err := os.ReadFile(video)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Error("a refused write must leave the file byte-identical")
+	if !probeHasCover(t, video) {
+		t.Error("the cover is gone")
 	}
 }
 
-// TestWriteMovWithoutCoverStillWorks confirms the guard is scoped to
-// files that actually carry a cover: chapterwrite's mp4Exts includes
-// .mov (chapters are their own track, not an attached_pic stream), so an
-// ordinary .mov with no cover art must remux cleanly, same as before
-// the container guard existed.
-func TestWriteMovWithoutCoverStillWorks(t *testing.T) {
+// TestWriteMov: chapters go into an ordinary .mov too.
+func TestWriteMov(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}

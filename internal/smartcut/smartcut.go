@@ -115,7 +115,6 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/nice"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
-	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 	"github.com/tidecomb/tidecomb-server/internal/videocut"
 	"github.com/tidecomb/tidecomb-server/internal/x265"
 )
@@ -585,21 +584,12 @@ func decodeCheck(ctx context.Context, tmp string) error {
 	return nil
 }
 
-// verifyAndRestoreRating builds writeConcat's final remux.Spec.Fixup:
-// verify first,
-// then restore the star rating ffmpeg's mov/mp4 muxer drops on any remux —
-// in that order, so a rating write is never applied to a result about to
-// be refused anyway.
-func verifyAndRestoreRating(ctx context.Context, r videocut.Range, want streamCounts, restoreRating *int) func(tmp string) error {
+// verified is writeConcat's final remux.Spec.Fixup. It sees the file as it will
+// be committed, metadata included.
+func verified(ctx context.Context, r videocut.Range, want streamCounts) func(tmp string) error {
 	return func(tmp string) error {
 		if err := verify(ctx, tmp, r, want); err != nil {
 			return fmt.Errorf("%w: %v", ErrVerificationFailed, err)
-		}
-		if restoreRating == nil || *restoreRating <= 0 {
-			return nil
-		}
-		if err := tagwrite.Write(tmp, tagwrite.Fields{Rating: restoreRating}); err != nil {
-			return fmt.Errorf("restoring rating after smart cut: %w", err)
 		}
 		return nil
 	}
@@ -633,7 +623,7 @@ type WriteOptions struct {
 //
 // Returns the Plan actually realized (even on error, once one has been
 // computed) so a caller can log or report which shape of cut ran.
-func Write(ctx context.Context, src, dst string, r videocut.Range, profile encodeprofile.Profile, restoreRating *int, opts WriteOptions) (Plan, error) {
+func Write(ctx context.Context, src, dst string, r videocut.Range, profile encodeprofile.Profile, opts WriteOptions) (Plan, error) {
 	window := keyframes.NewWindow(r.Start, (r.End-r.Start)+windowMargin)
 	times, err := keyframes.Index(ctx, src, window)
 	if err != nil {
@@ -658,7 +648,7 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 		// Already keyframe-aligned at both ends: nothing here does better
 		// than the plain lossless cutter, which has its own container/
 		// cover-art handling this package need not duplicate.
-		return plan, videocut.Write(ctx, src, dst, r, restoreRating)
+		return plan, videocut.Write(ctx, src, dst, r)
 	}
 	if plan.WholeEncode {
 		logSegment(opts, "smart cut plan: "+plan.Describe())
@@ -703,7 +693,7 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 		logSegment(opts, "  "+l)
 	}
 
-	fixup := verifyAndRestoreRating(ctx, r, sp.want(), restoreRating)
+	fixup := verified(ctx, r, sp.want())
 	logSegment(opts, "smart cut plan: "+plan.Describe())
 	logSegment(opts, fmt.Sprintf("smart cut: re-encoded video uses %s CRF %d (the source's own codec); audio is copied, not re-encoded",
 		codec, profile.CRF))
@@ -920,7 +910,6 @@ func writeConcat(ctx context.Context, src, dst, dir string, r videocut.Range, pl
 		finalArgs = append(finalArgs, "-tag:v", "hvc1")
 	}
 	finalArgs = append(finalArgs, sp.outputArgs()...)
-	finalArgs = append(finalArgs, "-movflags", "+faststart")
 
 	logSegment(opts, "smart cut: finalizing")
 	err = remux.Run(ctx, remux.Spec{

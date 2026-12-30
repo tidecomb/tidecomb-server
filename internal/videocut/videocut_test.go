@@ -183,7 +183,7 @@ func TestWriteCutsExactlyOnKeyframe(t *testing.T) {
 	end := kf[3]   // the ~7.0s one
 
 	dst := filepath.Join(dir, "cut.mp4")
-	if err := Write(context.Background(), src, dst, Range{Start: start, End: end}, nil); err != nil {
+	if err := Write(context.Background(), src, dst, Range{Start: start, End: end}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 
@@ -237,10 +237,8 @@ func TestWriteCutsExactlyOnKeyframe(t *testing.T) {
 	}
 }
 
-// TestWriteRestoresRating confirms the Fixup re-applies a rating ffmpeg's
-// mov/mp4 muxer would otherwise silently drop, exactly as
-// chapterwrite.Write's identical Fixup is tested.
-func TestWriteRestoresRating(t *testing.T) {
+// TestWriteKeepsRating: a cut keeps the rating, which ffmpeg's mov/mp4 muxer drops.
+func TestWriteKeepsRating(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
@@ -258,14 +256,13 @@ func TestWriteRestoresRating(t *testing.T) {
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", src)
 	run(t, "kid3-cli", "-c", "set rating 80", src)
 
-	rating := 4
 	dst := filepath.Join(dir, "cut.mp4")
-	if err := Write(context.Background(), src, dst, Range{Start: 0, End: 3}, &rating); err != nil {
+	if err := Write(context.Background(), src, dst, Range{Start: 0, End: 3}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	got := strings.TrimSpace(runOut(t, "kid3-cli", "-c", "get rating", dst))
 	if got != "80" {
-		t.Errorf("rating after cut = %q, want 80 (a -c copy remux drops it without the Fixup)", got)
+		t.Errorf("rating after cut = %q, want 80", got)
 	}
 }
 
@@ -290,7 +287,7 @@ func TestWriteRefusesUnsupportedContainerWithoutTouchingTheFile(t *testing.T) {
 	}
 
 	dst := filepath.Join(dir, "cut.mkv")
-	err = Write(context.Background(), src, dst, Range{Start: 0, End: 1}, nil)
+	err = Write(context.Background(), src, dst, Range{Start: 0, End: 1})
 	if err == nil {
 		t.Fatal("Write on a .mkv must be refused")
 	}
@@ -340,7 +337,7 @@ func TestWriteRefusesMovWithCoverArt(t *testing.T) {
 	}
 
 	dst := filepath.Join(dir, "cut.mov")
-	err := Write(context.Background(), video, dst, Range{Start: 0, End: 2}, nil)
+	err := Write(context.Background(), video, dst, Range{Start: 0, End: 2})
 	if err == nil {
 		t.Fatal("Write on a .mov carrying cover art must be refused")
 	}
@@ -379,7 +376,7 @@ func TestWriteDropsChapters(t *testing.T) {
 		"-map", "0", "-map_metadata", "0", "-map_chapters", "1", "-c", "copy", withChapters)
 
 	dst := filepath.Join(dir, "cut.mp4")
-	if err := Write(context.Background(), withChapters, dst, Range{Start: 0, End: 4}, nil); err != nil {
+	if err := Write(context.Background(), withChapters, dst, Range{Start: 0, End: 4}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	out, err := exec.Command("ffprobe", "-v", "error", "-show_chapters",

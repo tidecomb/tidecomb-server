@@ -12,22 +12,14 @@
 // End.
 //
 // Same remux shape as internal/chapterwrite, which this package is
-// modelled on line for line: `-map 0 -map -0:d -map_metadata 0 -c copy
-// -movflags +faststart` through internal/remux, with a rating re-applied
-// afterward because ffmpeg's mov/mp4 muxer drops the 'rate' atom. Two
-// differences from chapterwrite:
+// modelled on line for line: `-map 0 -map -0:d -map_metadata 0 -c copy`
+// through internal/remux, which carries the metadata over. One difference:
 //   - `-map_chapters -1` drops any chapter track outright, deliberately.
 //     A trim shifts the timeline underneath a chapter's stored offset, so
 //     copying chapters verbatim across a cut would leave every one of
 //     them pointing at the wrong moment (or past the new end) — worse
 //     than having none. Not one of the item's own findings; recorded here
 //     since nothing else documents the decision.
-//   - No locationArgs (internal/scan/convert.go's ISO-6709 metadata
-//     rewrite): that exists only because a *container* change (.mov ->
-//     .mp4) loses the QuickTime-specific location atom under a plain
-//     `-map_metadata 0`. A cut never changes the container, so
-//     `-map_metadata 0` alone already carries it, exactly as it does for
-//     chapterwrite's own in-place remux.
 package videocut
 
 import (
@@ -45,7 +37,6 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
-	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 )
 
 // Range is the portion of a source to keep, in seconds: [Start, End).
@@ -204,7 +195,6 @@ func (r Range) Args() []string {
 		"-map_metadata", "0",
 		"-map_chapters", "-1",
 		"-c", "copy",
-		"-movflags", "+faststart",
 	}
 }
 
@@ -222,15 +212,13 @@ func Available() bool {
 // Write cuts r out of src and writes the result to dst (which may equal
 // src for a destructive in-place overwrite; callers that need the
 // original preserved must pass a different dst and handle placing it
-// themselves — see internal/scan.CutFile). restoreRating, when > 0, is
-// re-applied after the remux because ffmpeg's mov/mp4 muxer drops the
-// 'rate' atom.
+// themselves — see internal/scan.CutFile).
 //
 // The original is left untouched unless the whole operation succeeds
 // (remux.Run's own guarantee): a refused container or cover-art check
 // fails before anything runs, and a failed ffmpeg pass or Fixup never
 // reaches dst.
-func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) error {
+func Write(ctx context.Context, src, dst string, r Range) error {
 	start := time.Now()
 	var srcSize int64
 	if info, err := os.Stat(src); err == nil {
@@ -253,14 +241,6 @@ func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) er
 		}
 	}
 
-	// ratingElapsed is measured inside the Fixup closure and read after
-	// Run returns — the closure runs synchronously inside Run, so there is
-	// no race. Zero when the source carries no rating (the common "was
-	// this slow because of storage or because of the always-unpadded
-	// rating-restore write" question — see
-	// [[real-library-layout-for-verification]] — needs both numbers, not
-	// just a total).
-	var ratingElapsed time.Duration
 	err := remux.Run(ctx, remux.Spec{
 		Src:     src,
 		Dst:     dst,
@@ -268,32 +248,12 @@ func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) er
 		Prefix:  "tccut",
 		SrcArgs: r.SrcArgs(),
 		Args:    r.Args(),
-		// ffmpeg's mov/mp4 muxer omits the 'rate' atom, so re-apply a tag
-		// rating — identical to chapterwrite.Write's own Fixup.
-		Fixup: func(tmp string) error {
-			if restoreRating == nil || *restoreRating <= 0 {
-				return nil
-			}
-			fixupStart := time.Now()
-			werr := tagwrite.Write(tmp, tagwrite.Fields{Rating: restoreRating})
-			ratingElapsed = time.Since(fixupStart)
-			if werr != nil {
-				return fmt.Errorf("restoring rating after cut: %w", werr)
-			}
-			return nil
-		},
 	})
 	total := time.Since(start)
 	if err != nil {
 		slog.Error("video cut remux", "path", src, "size_mb", srcSize>>20, "elapsed", total, "err", err)
 		return err
 	}
-	// "ffmpeg_elapsed" is total minus the rating restore, which runs after
-	// ffmpeg inside the same Run call — an approximation (it also folds in
-	// the .mov cover-art probe and a couple of os.Stat calls) but close
-	// enough to answer "which phase actually took the time" from the log
-	// alone, without needing to reproduce the report.
-	slog.Info("video cut remux", "path", src, "size_mb", srcSize>>20,
-		"elapsed", total, "ffmpeg_elapsed", total-ratingElapsed, "rating_restore_elapsed", ratingElapsed)
+	slog.Info("video cut remux", "path", src, "size_mb", srcSize>>20, "elapsed", total)
 	return nil
 }

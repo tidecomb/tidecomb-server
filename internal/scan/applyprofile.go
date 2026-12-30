@@ -243,11 +243,9 @@ type ApplyProfileOutcome struct {
 // container rather than just .mov, since the risk here is the stream
 // selector, not a muxer quirk specific to one container.
 //
-// The star rating is restored exactly as ConvertMovFile's own Fixup does
-// (ffmpeg's mov/mp4 muxer drops the 'rate' atom on any remux, re-encode or
-// not), and any capture-location tag survives via locationArgs — both
-// reused from convert.go rather than duplicated, since this is the same
-// package.
+// An MP4-family source's metadata is carried over whole by remux.Run. Another
+// container's rating and location go through restoreRating and locationArgs, as
+// in ConvertMovFile.
 func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id string, profile encodeprofile.Profile, saveAsNew bool, filename string, opts ApplyProfileOptions) (ApplyProfileOutcome, error) {
 	overallStart := time.Now()
 	rel, _, _, err := s.FileIdentity(ctx, id)
@@ -346,7 +344,6 @@ func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id s
 		args = append(args, x265.Args(x265.PoolParam(ctx))...)
 	}
 	args = append(args, locationArgs(tech)...)
-	args = append(args, "-movflags", "+faststart")
 
 	// ".tcencode-" is registered in remux.TempPrefixes (internal/remux/
 	// sweep.go), the same dual use internal/scan.CutFile's ".tccut-" temp

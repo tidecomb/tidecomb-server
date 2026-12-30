@@ -125,7 +125,7 @@ func TestArgs(t *testing.T) {
 
 	copyBoth := PlanFor("mjpeg", "pcm_s16le")
 	got := joined(copyBoth, QualityMedium)
-	for _, want := range []string{"-c:v copy", "-c:a copy", "-movflags +faststart"} {
+	for _, want := range []string{"-c:v copy", "-c:a copy"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("copy plan args missing %q: %s", want, got)
 		}
