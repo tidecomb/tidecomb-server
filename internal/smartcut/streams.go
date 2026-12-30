@@ -67,8 +67,7 @@ func planStreams(ctx context.Context, src, dir string, r videocut.Range, streams
 	for i := range p.fates {
 		f := &p.fates[i]
 		switch {
-		case f.Stream.Type == "video" && f.Stream.Cover:
-			f.Fate = mediainfo.FateCopy
+		case f.Stream.Cover && f.Fate == mediainfo.FateCopy:
 			st := f.Stream
 			p.cover = &st
 		case f.Stream.Type == "audio" && f.Fate != mediainfo.FateDropped:

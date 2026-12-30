@@ -306,46 +306,46 @@ func TestWriteRefusesUnsupportedContainerWithoutTouchingTheFile(t *testing.T) {
 	}
 }
 
-// TestWriteRefusesMovWithCoverArt mirrors chapterwrite's identical guard:
-// ffmpeg's "mov" muxer flavor silently drops any attached_pic stream on
-// any remux, so a .mov that already carries a cover must be refused
-// rather than silently losing it.
-func TestWriteRefusesMovWithCoverArt(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed")
+// A cut keeps every cover, in a .mov too, where ffmpeg alone would drop it.
+func TestWriteKeepsCovers(t *testing.T) {
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not installed")
+		}
 	}
-	if _, err := exec.LookPath("ffprobe"); err != nil {
-		t.Skip("ffprobe not installed")
-	}
-	if _, err := exec.LookPath("kid3-cli"); err != nil {
-		t.Skip("kid3-cli not installed")
-	}
-
 	dir := t.TempDir()
-	mp4 := filepath.Join(dir, "clip.mp4")
-	cover := filepath.Join(dir, "cover.jpg")
-	video := filepath.Join(dir, "clip.mov")
-
-	run(t, "ffmpeg", "-v", "error", "-y",
-		"-f", "lavfi", "-i", "testsrc=size=128x72:rate=10:duration=4",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", mp4)
-	run(t, "ffmpeg", "-v", "error", "-y",
-		"-f", "lavfi", "-i", "color=c=red:s=64x64:d=1", "-frames:v", "1", cover)
-	run(t, "kid3-cli", "-c", "set picture:"+cover+" front", mp4)
-	if err := os.Rename(mp4, video); err != nil {
-		t.Fatal(err)
+	png, jpg, made := filepath.Join(dir, "a.png"), filepath.Join(dir, "b.jpg"), filepath.Join(dir, "made.mp4")
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1", "-frames:v", "1", png)
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=48x48:d=1", "-frames:v", "1", jpg)
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=128x72:rate=10:duration=4", "-i", png, "-i", jpg,
+		"-map", "0", "-map", "1", "-map", "2", "-c", "copy", "-c:v:0", "libx264", "-g", "10", "-pix_fmt:v:0", "yuv420p",
+		"-disposition:v:1", "attached_pic", "-disposition:v:2", "attached_pic", made)
+	covers := func(path string) (out string) {
+		for _, n := range []string{"0:v:1", "0:v:2"} {
+			b, err := exec.Command("ffmpeg", "-v", "error", "-i", path, "-map", n, "-c", "copy", "-f", "md5", "-").CombinedOutput()
+			if err != nil {
+				t.Errorf("%s: cover %s: %v: %s", filepath.Base(path), n, err, b)
+			}
+			out += string(b)
+		}
+		return out
 	}
-
-	dst := filepath.Join(dir, "cut.mov")
-	err := Write(context.Background(), video, dst, Range{Start: 0, End: 2})
-	if err == nil {
-		t.Fatal("Write on a .mov carrying cover art must be refused")
-	}
-	if !errors.Is(err, ErrCoverArtWouldBeLost) {
-		t.Errorf("want ErrCoverArtWouldBeLost; got %v", err)
-	}
-	if _, err := os.Stat(dst); err == nil {
-		t.Error("a refused write must not produce a destination file")
+	want := covers(made)
+	for _, name := range []string{"a.mov", "a.mp4"} {
+		src, dst := filepath.Join(dir, name), filepath.Join(dir, "cut-"+name)
+		b, err := os.ReadFile(made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(src, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := Write(context.Background(), src, dst, Range{Start: 1, End: 3}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := covers(dst); got != want {
+			t.Errorf("%s: covers %s, want %s", name, got, want)
+		}
 	}
 }
 

@@ -646,8 +646,8 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 	if !plan.NeedsEncode() {
 		logSegment(opts, "smart cut plan: "+plan.Describe())
 		// Already keyframe-aligned at both ends: nothing here does better
-		// than the plain lossless cutter, which has its own container/
-		// cover-art handling this package need not duplicate.
+		// than the plain lossless cutter, which has its own container
+		// check this package need not duplicate.
 		return plan, videocut.Write(ctx, src, dst, r)
 	}
 	if plan.WholeEncode {
@@ -663,9 +663,6 @@ func Write(ctx context.Context, src, dst string, r videocut.Range, profile encod
 	tech, err := mediainfo.Probe(src)
 	if err != nil {
 		return plan, fmt.Errorf("smartcut: probing source: %w", err)
-	}
-	if strings.EqualFold(filepath.Ext(src), ".mov") && tech.CoverStreamIndex != nil {
-		return plan, fmt.Errorf("%w — convert it to .mp4 first (tidecomb convert)", videocut.ErrCoverArtWouldBeLost)
 	}
 	codec, ok := encodeprofile.CodecFromFFprobeName(tech.VideoCodec)
 	if !ok {

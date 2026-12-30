@@ -3,7 +3,6 @@ package scan
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,6 +17,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/convert"
 	"github.com/tidecomb/tidecomb-server/internal/encodeprofile"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
+	"github.com/tidecomb/tidecomb-server/internal/mtest"
 	"github.com/tidecomb/tidecomb-server/internal/subwrite"
 	"github.com/tidecomb/tidecomb-server/internal/trash"
 )
@@ -575,26 +575,9 @@ func TestApplyProfileFileRefusesChapterPictures(t *testing.T) {
 	s, lib := testSetup(t)
 	ctx := context.Background()
 	src := filepath.Join(lib.Path, "clip.mp4")
-	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=2",
-		"-f", "lavfi", "-i", "testsrc2=size=64x64:rate=1:duration=2", "-map", "0", "-map", "1",
-		"-c:v:0", "libx264", "-pix_fmt:v:0", "yuv420p", "-c:v:1", "mjpeg", "-pix_fmt:v:1", "yuvj420p", src).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	// Make the second track the first one's chapter pictures: a tref at the end
-	// of the first trak. moov is last, so nothing else moves.
+	mtest.ChapterPicturesMP4(t, src)
 	b, err := os.ReadFile(src)
 	if err != nil {
-		t.Fatal(err)
-	}
-	tref := []byte("\x00\x00\x00\x14tref\x00\x00\x00\x0cchap\x00\x00\x00\x02")
-	moov := bytes.LastIndex(b, []byte("moov")) - 4
-	trak := moov + bytes.Index(b[moov:], []byte("trak")) - 4
-	end := trak + int(binary.BigEndian.Uint32(b[trak:]))
-	for _, at := range []int{moov, trak} {
-		binary.BigEndian.PutUint32(b[at:], binary.BigEndian.Uint32(b[at:])+uint32(len(tref)))
-	}
-	b = slices.Concat(b[:end], tref, b[end:])
-	if err := os.WriteFile(src, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Scan(ctx, s, lib); err != nil {

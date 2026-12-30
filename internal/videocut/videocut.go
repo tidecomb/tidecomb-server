@@ -11,15 +11,13 @@
 // against a keyframe (OnKeyframe); a caller must not extend that check to
 // End.
 //
-// Same remux shape as internal/chapterwrite, which this package is
-// modelled on line for line: `-map 0 -map -0:d -map_metadata 0 -c copy`
-// through internal/remux, which carries the metadata over. One difference:
+// `-map 0 -map -0:d -map_metadata 0 -c copy` goes through internal/remux, which
+// carries the metadata and covers over. Chapters are the exception:
 //   - `-map_chapters -1` drops any chapter track outright, deliberately.
 //     A trim shifts the timeline underneath a chapter's stored offset, so
 //     copying chapters verbatim across a cut would leave every one of
 //     them pointing at the wrong moment (or past the new end) — worse
-//     than having none. Not one of the item's own findings; recorded here
-//     since nothing else documents the decision.
+//     than having none. The pictures of chapters go with them.
 package videocut
 
 import (
@@ -62,12 +60,6 @@ var ErrInvalidRange = errors.New("videocut: invalid cut range")
 // remux.MuxFormat only knows how to mux "mov" or "mp4", so anything
 // outside mp4Exts would silently become an MP4 wearing its old extension.
 var ErrUnsupportedContainer = errors.New("videocut: only MP4-family files can be cut losslessly")
-
-// ErrCoverArtWouldBeLost mirrors chapterwrite.ErrCoverArtWouldBeLost: a
-// .mov's "mov" muxer flavor drops any attached_pic stream on any remux, no
-// matter how it is mapped, so a .mov that already carries a cover must be
-// refused rather than silently losing it.
-var ErrCoverArtWouldBeLost = errors.New("videocut: this .mov file has embedded cover art that a lossless cut would destroy")
 
 // keyframeTolerance is how close a Start must land to a reported keyframe
 // timestamp to count as exact. Matches formatSeconds' own millisecond
@@ -215,7 +207,7 @@ func Available() bool {
 // themselves — see internal/scan.CutFile).
 //
 // The original is left untouched unless the whole operation succeeds
-// (remux.Run's own guarantee): a refused container or cover-art check
+// (remux.Run's own guarantee): a refused container
 // fails before anything runs, and a failed ffmpeg pass or Fixup never
 // reaches dst.
 func Write(ctx context.Context, src, dst string, r Range) error {
@@ -229,25 +221,26 @@ func Write(ctx context.Context, src, dst string, r Range) error {
 		return fmt.Errorf("%w: %s — convert it to .mp4 first (tidecomb convert)",
 			ErrUnsupportedContainer, filepath.Ext(src))
 	}
-	// See ErrCoverArtWouldBeLost: only .mov's own muxer flavor has this
-	// limitation, so only .mov needs the extra probe.
-	if strings.ToLower(filepath.Ext(src)) == ".mov" {
-		tech, err := mediainfo.Probe(src)
-		if err != nil {
-			return fmt.Errorf("videocut: probing for cover art before remux: %w", err)
-		}
-		if tech.CoverStreamIndex != nil {
-			return fmt.Errorf("%w — convert it to .mp4 first (tidecomb convert)", ErrCoverArtWouldBeLost)
+	args := r.Args()
+	tech, err := mediainfo.Probe(src)
+	if err != nil {
+		return fmt.Errorf("videocut: probing source: %w", err)
+	}
+	// The chapters are dropped. Without them their pictures would be left as a
+	// second video.
+	for _, st := range tech.Streams {
+		if st.ChapterPictures {
+			args = append(args, "-map", fmt.Sprintf("-0:v:%d", st.Ordinal))
 		}
 	}
 
-	err := remux.Run(ctx, remux.Spec{
+	err = remux.Run(ctx, remux.Spec{
 		Src:     src,
 		Dst:     dst,
 		Label:   "cut",
 		Prefix:  "tccut",
 		SrcArgs: r.SrcArgs(),
-		Args:    r.Args(),
+		Args:    args,
 	})
 	total := time.Since(start)
 	if err != nil {
