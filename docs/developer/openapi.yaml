@@ -7355,7 +7355,7 @@ components:
           minimum: 0
           maximum: 60
           default: 2
-          description: "Whole seconds after a chapter's start that its picture is taken, to get past black frames and fades. 0 is a real value, the chapter's first frame, not \"use the default\". A client requests `t` = the chapter start rounded up to a whole second, plus this offset, kept before the next chapter's start (or the end of the file for the last chapter) and never earlier than the chapter's own start."
+          description: "Whole seconds after a chapter's start that its picture is taken, to get past black frames and fades. 0 is a real value, the chapter's first frame, not \"use the default\". A client requests `t` = the chapter start rounded up to a whole second, plus this offset, kept before the next chapter's start (or the end of the file for the last chapter) and never earlier than the chapter's own start. A last chapter whose rounded-up start is at or past the end of the file has no picture: do not ask, since `/thumb` answers a time past the last frame with the file's first frame."
 
     LibraryPatch:
       type: object

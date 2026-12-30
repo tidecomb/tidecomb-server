@@ -51,6 +51,11 @@ import { CollectionsPage } from "./collections";
 import type { LayoutEdit } from "./collectionlayout";
 import { JobQueuePage } from "./jobs";
 import { SetupPage } from "./setup";
+import {
+  DEFAULT_CHAPTER_THUMB_OFFSET,
+  MAX_CHAPTER_THUMB_OFFSET,
+  chapterThumbOffset,
+} from "./chapterthumbs";
 import { DEFAULT_THUMB_TIME, formatThumbOffset, parseThumbOffset } from "./thumboffset";
 import {
   DEFAULT_HOVER_PREVIEW_FRAMES,
@@ -338,6 +343,7 @@ function newDraft(): Draft {
     // discovered in a settings page. Ignored (and not sent) for a type
     // that can't hold video — see the submit handler below.
     hover_preview: true,
+    chapter_thumbnails: true,
   };
 }
 
@@ -2857,6 +2863,9 @@ function LibraryForm({
         // Only meaningful for a type that can hold video; the value can
         // linger in the draft after switching type away and back.
         hover_preview: typeHasVideo(d.type) ? (d.hover_preview ?? true) : false,
+        // Left out, not false, for a type without video: the server keeps
+        // its default, so the setting is on if the type changes later.
+        chapter_thumbnails: typeHasVideo(d.type) ? d.chapter_thumbnails : undefined,
       });
       // A new library is empty until scanned, so start the quick scan
       // the row's Scan button runs. The row then finds it running and
@@ -2905,18 +2914,32 @@ function LibraryForm({
             onBrowse={() => setBrowsing(true)}
             afterType={
               typeHasVideo(d.type) && (
-                <FormRow
-                  label="Hover preview"
-                  htmlFor={`${fid}-hover`}
-                  info="Hovering a video tile (long-press on iPad and iPhone) plays a short slideshow of frames from across the video in place of its poster. Its frame count, size and speed can be changed later on the library's page."
-                >
-                  <input
-                    id={`${fid}-hover`}
-                    type="checkbox"
-                    checked={d.hover_preview ?? true}
-                    onChange={(e) => setD((p) => ({ ...p, hover_preview: e.target.checked }))}
-                  />
-                </FormRow>
+                <>
+                  <FormRow
+                    label="Hover preview"
+                    htmlFor={`${fid}-hover`}
+                    info="Hovering a video tile (long-press on iPad and iPhone) plays a short slideshow of frames from across the video in place of its poster. Its frame count, size and speed can be changed later on the library's page."
+                  >
+                    <input
+                      id={`${fid}-hover`}
+                      type="checkbox"
+                      checked={d.hover_preview ?? true}
+                      onChange={(e) => setD((p) => ({ ...p, hover_preview: e.target.checked }))}
+                    />
+                  </FormRow>
+                  <FormRow
+                    label="Chapter thumbnails"
+                    htmlFor={`${fid}-chthumbs`}
+                    info="Show a picture beside each chapter in a video's Chapters tab. How far into the chapter it is taken can be changed later on the library's page."
+                  >
+                    <input
+                      id={`${fid}-chthumbs`}
+                      type="checkbox"
+                      checked={d.chapter_thumbnails ?? true}
+                      onChange={(e) => setD((p) => ({ ...p, chapter_thumbnails: e.target.checked }))}
+                    />
+                  </FormRow>
+                </>
               )
             }
           />
@@ -3164,6 +3187,8 @@ interface LibDraft extends CoreValues {
   hover_preview_frames: string;
   hover_preview_width: number;
   hover_preview_interval_ms: string;
+  chapter_thumbnails: boolean;
+  chapter_thumbnail_offset: string;
 }
 
 function draftOf(lib: Library): LibDraft {
@@ -3202,6 +3227,10 @@ function draftOf(lib: Library): LibDraft {
     hover_preview_frames: String(hoverPreviewFrameCount(lib.hover_preview_frames)),
     hover_preview_width: hoverPreviewWidth(lib.hover_preview_width),
     hover_preview_interval_ms: String(hoverPreviewIntervalMs(lib.hover_preview_interval_ms)),
+    // For a type without video the server reports false whatever is stored,
+    // so that false says nothing: show the default if the type is changed.
+    chapter_thumbnails: !typeHasVideo(lib.type) || lib.chapter_thumbnails !== false,
+    chapter_thumbnail_offset: String(chapterThumbOffset(lib)),
   };
 }
 
@@ -3232,6 +3261,9 @@ function draftProblems(d: LibDraft): string[] {
       out.push(
         `Hover preview interval must be ${MIN_HOVER_PREVIEW_INTERVAL_MS}–${MAX_HOVER_PREVIEW_INTERVAL_MS} ms.`
       );
+    }
+    if (!isWholeIn(d.chapter_thumbnail_offset, 0, MAX_CHAPTER_THUMB_OFFSET)) {
+      out.push(`Chapter thumbnail offset must be a whole number, 0–${MAX_CHAPTER_THUMB_OFFSET}.`);
     }
   }
   return out;
@@ -3301,6 +3333,16 @@ function patchOf(base: LibDraft, d: LibDraft, keys: (keyof LibDraft)[]): Partial
           Number(d.hover_preview_interval_ms),
           DEFAULT_HOVER_PREVIEW_INTERVAL_MS
         );
+        break;
+      // Not sent for a type without video, where the controls are hidden: an
+      // edit made before the type was changed must not replace the stored
+      // choice. The offset is sent as it is, since 0 is a real value here
+      // and not "the default".
+      case "chapter_thumbnails":
+        if (typeHasVideo(d.type)) p.chapter_thumbnails = d.chapter_thumbnails;
+        break;
+      case "chapter_thumbnail_offset":
+        if (typeHasVideo(d.type)) p.chapter_thumbnail_offset = Number(d.chapter_thumbnail_offset);
         break;
       case "id":
         break; // never changes
@@ -3754,6 +3796,42 @@ function LibrarySettings({
                     </span>
                   )}
                   <ClearHoverCache lib={lib} />
+                </div>
+              </FormRow>
+              <h4>Chapters</h4>
+              <FormRow
+                label="Chapter thumbnails"
+                htmlFor={`${fid}-chthumbs`}
+                changed={ch("chapter_thumbnails")}
+                info="Show a picture beside each chapter in a video's Chapters tab. The pictures are made from the video when the tab is opened; the file is not changed."
+              >
+                <input
+                  id={`${fid}-chthumbs`}
+                  type="checkbox"
+                  checked={d.chapter_thumbnails}
+                  onChange={(e) => set({ chapter_thumbnails: e.target.checked })}
+                />
+              </FormRow>
+              <FormRow
+                label="Offset"
+                htmlFor={`${fid}-choffset`}
+                changed={ch("chapter_thumbnail_offset")}
+                info="How far into the chapter its picture is taken, to get past a black frame or a fade. 0 is the chapter's first frame. It stays inside the chapter, and does not change where playback jumps to."
+              >
+                <div className="inline-controls">
+                  <input
+                    id={`${fid}-choffset`}
+                    className="num"
+                    type="number"
+                    min={0}
+                    max={MAX_CHAPTER_THUMB_OFFSET}
+                    step={1}
+                    placeholder={`${DEFAULT_CHAPTER_THUMB_OFFSET}`}
+                    disabled={!d.chapter_thumbnails}
+                    value={d.chapter_thumbnail_offset}
+                    onChange={(e) => set({ chapter_thumbnail_offset: e.target.value })}
+                  />
+                  <span className="hint">seconds after the chapter starts</span>
                 </div>
               </FormRow>
             </div>

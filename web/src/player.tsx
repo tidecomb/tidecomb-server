@@ -16,6 +16,7 @@
 // Audio is the exception and keeps native controls — see AudioPlayer.
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -35,6 +36,9 @@ import {
   SubtitleTrack,
   mediaVersion,
 } from "./api";
+import { useBusyRetry } from "./busyretry";
+import { chapterThumbTime } from "./chapterthumbs";
+import { useLoadSlot } from "./loadslots";
 import type { AudioControl } from "./popup";
 import { useHlsFallback } from "./hlsfallback";
 import { useVideoRecovery } from "./playback";
@@ -1337,13 +1341,21 @@ export const Player = forwardRef<
 // Chapters tab rather than under the player. A list of what is coming is
 // not what you opened a player to look at, but it is worth being able to
 // reach; the bar in the HUD is what stays permanently visible.
+//
+// `thumbs` puts a picture beside each row; the caller leaves it out when
+// there is nothing to show (the library has them off, or no frame can be
+// had), and the rows are then text alone. The list is mounted only while its
+// tab is selected, and that is what keeps opening a file from rendering a
+// picture per chapter: never mount it hidden.
 export function ChapterList({
   chapters,
   activeIndex,
+  thumbs,
   onSeek,
 }: {
   chapters: Chapter[];
   activeIndex: number;
+  thumbs?: { file: MediaFile; offset: number };
   onSeek: (t: number) => void;
 }) {
   // Auto-scroll the active chapter into view as playback advances, and
@@ -1355,7 +1367,7 @@ export function ChapterList({
   }, [activeIndex]);
 
   return (
-    <ol className="chapters">
+    <ol className={thumbs ? "chapters with-thumbs" : "chapters"}>
       {chapters.map((c, i) => (
         <li
           key={i}
@@ -1363,6 +1375,13 @@ export function ChapterList({
           className={i === activeIndex ? "active" : ""}
           onClick={() => onSeek(c.start)}
         >
+          {thumbs && (
+            <ChapterThumb
+              id={thumbs.file.id}
+              version={mediaVersion(thumbs.file)}
+              t={chapterThumbTime(chapters, i, thumbs.offset, thumbs.file.duration)}
+            />
+          )}
           <span className="time">{chapterTime(c.start)}</span>
           <span className="ch-title">{c.title ?? ""}</span>
         </li>
@@ -1370,6 +1389,47 @@ export function ChapterList({
     </ol>
   );
 }
+
+// ChapterThumb is one row's picture, in a box of a fixed size so rows do not
+// move as pictures arrive. Once it has failed for good the box goes too, and
+// the row reads as it would without thumbnails. Memoized because the list
+// re-renders with the playhead, several times a second.
+const ChapterThumb = memo(function ChapterThumb({
+  id,
+  version,
+  t,
+}: {
+  id: string;
+  version: string;
+  t: number | undefined;
+}) {
+  const src = api.thumbURL(id, version, t, 160);
+  const [failed, setFailed] = useState<string>();
+  const box = useRef<HTMLSpanElement>(null);
+  const slot = useLoadSlot(box, src);
+  const img = useBusyRetry(src, () => {
+    setFailed(src);
+    slot.settled();
+  });
+  if (t === undefined || failed === src) return null;
+  return (
+    <span className="ch-thumb" ref={box}>
+      {/* loading comes before src: set after it, the fetch has already begun.
+          alt is empty because the title beside it says what the row is. */}
+      {slot.allowed && (
+        <img
+          loading="lazy"
+          src={img.src}
+          srcSet={`${img.src} 1x, ${img.retry(api.thumbURL(id, version, t, 320))} 2x`}
+          alt=""
+          draggable={false}
+          onLoad={slot.settled}
+          onError={img.onError}
+        />
+      )}
+    </span>
+  );
+});
 
 // AudioPlayer deliberately keeps native controls. It has no chapter bar,
 // no time readout and no key bindings, so there is no second scrubber to

@@ -95,6 +95,16 @@ export interface Library {
   // hover_preview_interval_ms is how long each hover-preview frame shows
   // before advancing (0 = the default, 600; otherwise 200-5000).
   hover_preview_interval_ms?: number;
+  // chapter_thumbnails shows a picture beside each row of the Chapters tab.
+  // Unlike hover_preview it arrives resolved: false for a library that
+  // cannot hold video, whatever is stored. So never send it back for such a
+  // type, or that false replaces the stored choice. Absent (an older server)
+  // means on.
+  chapter_thumbnails?: boolean;
+  // chapter_thumbnail_offset is how many whole seconds into the chapter the
+  // picture is taken, 0-60. 0 is a real value; absent means 2. Read it
+  // through chapterThumbOffset (chapterthumbs.ts).
+  chapter_thumbnail_offset?: number;
   mounted: boolean;
   writable: boolean;
   file_count: number;
@@ -216,6 +226,8 @@ export interface LibraryInput {
   hover_preview_frames?: number;
   hover_preview_width?: number;
   hover_preview_interval_ms?: number;
+  chapter_thumbnails?: boolean;
+  chapter_thumbnail_offset?: number;
 }
 
 // LibraryEvent is one recorded scan problem: usually a file whose metadata
