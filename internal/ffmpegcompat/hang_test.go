@@ -164,7 +164,7 @@ func hangCases() []hangCase {
 				return guarded(ctx, func(ctx context.Context) error {
 					dst := filepath.Join(dir, fmt.Sprintf("cut%d.mp4", i))
 					defer os.Remove(dst)
-					_, err := smartcut.Write(ctx, src, dst, videocut.Range{Start: 2.0, End: 8.0}, profile, nil, smartcut.WriteOptions{})
+					_, err := smartcut.Write(ctx, src, dst, videocut.Range{Start: 2.0, End: 8.0}, profile, smartcut.WriteOptions{})
 					return err
 				})
 			}

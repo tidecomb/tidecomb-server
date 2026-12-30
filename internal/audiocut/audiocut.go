@@ -99,7 +99,6 @@ func Args(r Range) []string {
 		"-map_metadata", "0",
 		"-map_chapters", "-1",
 		"-c", "copy",
-		"-movflags", "+faststart",
 	}
 }
 
@@ -143,8 +142,8 @@ func Note(path string) string {
 }
 
 // Write copies the part of src described by r to dst. restoreRating, when
-// positive, is written back afterwards because ffmpeg's mov muxer drops the
-// rating atom (the same reason videocut.Write takes it).
+// positive, is written back afterwards to a FLAC or WAV, which ffmpeg writes
+// without it; the other formats keep all their metadata.
 func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) error {
 	began := time.Now()
 	m := formats[strings.ToLower(filepath.Ext(src))]
@@ -190,7 +189,7 @@ func Write(ctx context.Context, src, dst string, r Range, restoreRating *int) er
 		Args:    args,
 		Format:  format,
 		Fixup: func(tmp string) error {
-			if restoreRating == nil || *restoreRating <= 0 {
+			if m != reencode || restoreRating == nil || *restoreRating <= 0 {
 				return nil
 			}
 			if werr := tagwrite.Write(tmp, tagwrite.Fields{Rating: restoreRating}); werr != nil {

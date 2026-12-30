@@ -341,7 +341,7 @@ func TestShapesSmartCut(t *testing.T) {
 				key := fmt.Sprintf("shapes-smartcut %s %g-%g", s.name, r.Start, r.End)
 				rec := map[string]any{"kind": "shapes-smartcut", "source": s.name, "from": r.Start, "to": r.End}
 				dst := filepath.Join(dir, fmt.Sprintf("cut-%g-%g.mp4", r.Start, r.End))
-				_, err := smartcut.Write(contextBG(), src, dst, r, profile, nil, smartcut.WriteOptions{})
+				_, err := smartcut.Write(contextBG(), src, dst, r, profile, smartcut.WriteOptions{})
 				if err != nil {
 					rec["outcome"] = "refused"
 					rec["reason"] = refusalKind(err)
@@ -471,7 +471,7 @@ func TestSmartCutStartJustBeforeKeyframe(t *testing.T) {
 			for _, start := range []float64{2.99, 2.97, 3.0, 3.01} {
 				key := fmt.Sprintf("smartcut-edge %s %g", name, start)
 				dst := filepath.Join(dir, fmt.Sprintf("edge-%g.mp4", start))
-				_, err := smartcut.Write(contextBG(), src, dst, videocut.Range{Start: start, End: 8}, profile, nil, smartcut.WriteOptions{})
+				_, err := smartcut.Write(contextBG(), src, dst, videocut.Range{Start: start, End: 8}, profile, smartcut.WriteOptions{})
 				rec := map[string]any{"kind": "smartcut-edge", "source": name, "start": start}
 				if err != nil {
 					rec["outcome"] = "refused"
@@ -515,7 +515,7 @@ func TestSmartCutOffGridStart(t *testing.T) {
 			}
 			for _, start := range []float64{2.43, 2.5, 2.57, 2.6, 2.71} {
 				dst := filepath.Join(dir, fmt.Sprintf("off-%g.mp4", start))
-				_, err := smartcut.Write(contextBG(), filepath.Join(dir, f), dst, videocut.Range{Start: start, End: 8}, profile, nil, smartcut.WriteOptions{})
+				_, err := smartcut.Write(contextBG(), filepath.Join(dir, f), dst, videocut.Range{Start: start, End: 8}, profile, smartcut.WriteOptions{})
 				rec := map[string]any{"kind": "smartcut-off-grid", "source": name, "start": start}
 				if err != nil {
 					rec["outcome"] = "refused"

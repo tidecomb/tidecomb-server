@@ -345,12 +345,12 @@ func (s *Server) handleCut(w http.ResponseWriter, r *http.Request) {
 				OnProgress: func(sec, duration float64) { s.cuts.progress(job, sec, duration) },
 			}
 			var plan smartcut.Plan
-			out, plan, runErr = scan.CutFileSmart(ctx, s.store, *lib, f.ID, rng, patch.SaveAsNew, profile, f.Rating, opts)
+			out, plan, runErr = scan.CutFileSmart(ctx, s.store, *lib, f.ID, rng, patch.SaveAsNew, profile, opts)
 			slog.Info("smart cut plan", "file", f.ID, "whole_encode", plan.WholeEncode,
 				"head_encode", plan.HeadEncode, "tail_encode", plan.TailEncode,
 				"middle_start", plan.MiddleStart, "middle_end", plan.MiddleEnd)
 		} else {
-			out, runErr = scan.CutFile(ctx, s.store, *lib, f.ID, rng, patch.SaveAsNew, f.Rating)
+			out, runErr = scan.CutFile(ctx, s.store, *lib, f.ID, rng, patch.SaveAsNew)
 		}
 		slog.Info("cut request", "file", f.ID, "path", f.Path, "save_as_new", patch.SaveAsNew, "smart", patch.Smart,
 			"slot_elapsed", slotElapsed, "cut_elapsed", time.Since(cutStart), "total_elapsed", time.Since(runStart))

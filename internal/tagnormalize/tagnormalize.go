@@ -107,14 +107,8 @@ func relay(path string, only mp4tags.Format, muxer string, then func(tmp string)
 		Label:  "metadata",
 		Prefix: "tagnorm",
 		Format: muxer,
-		// No +faststart: CarryMetadata puts moov first.
-		Args: append(maps, "-map_metadata", "0", "-c", "copy"),
-		Fixup: func(tmp string) error {
-			if err := mp4tags.CarryMetadata(path, tmp); err != nil || then == nil {
-				return err
-			}
-			return then(tmp)
-		},
+		Args:   append(maps, "-map_metadata", "0", "-c", "copy"),
+		Fixup:  then,
 	})
 	return err == nil, err
 }

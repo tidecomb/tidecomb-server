@@ -41,9 +41,9 @@
 //
 // An ffmpeg remux writes the container again from the parts ffmpeg knows and
 // silently loses the rest: the rating, freeform tags, camera, description, XMP,
-// the exact location. A writer that remuxes the user's own file calls
-// `CarryMetadata` in `remux.Spec.Fixup`, which puts the original's metadata
-// boxes into the copy whole; don't put tags back one at a time (TC-0255). A
+// the exact location. So `remux.Run` calls `CarryMetadata` on every MP4 it makes
+// from another, which puts the original's metadata boxes into the copy whole;
+// a caller doesn't put tags back one at a time (TC-0255, TC-0256). A
 // writer that only changes tags or the cover should not remux at all:
 // `StandardizeTags` turns QuickTime keys into named atoms by rewriting `moov`.
 //

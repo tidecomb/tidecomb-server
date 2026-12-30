@@ -108,7 +108,7 @@ func TestWriteHEVCOpenGOPSplices(t *testing.T) {
 	}
 	r := videocut.Range{Start: 2.0, End: 8.0}
 	dst := filepath.Join(dir, "cut.mp4")
-	plan, err := Write(context.Background(), src, dst, r, testProfile, nil, WriteOptions{})
+	plan, err := Write(context.Background(), src, dst, r, testProfile, WriteOptions{})
 	if err != nil {
 		t.Fatalf("Write: %v (keyframes %v)", err, kf)
 	}
@@ -163,7 +163,7 @@ func TestWriteHEVCClosedGOPKeepsConcat(t *testing.T) {
 	dst := filepath.Join(dir, "cut.mp4")
 	profile := encodeprofile.Profile{Name: "t", Codec: encodeprofile.CodecH265,
 		CRF: 22, AudioBitrate: encodeprofile.AudioBitrate128}
-	plan, err := Write(context.Background(), src, dst, r, profile, nil, WriteOptions{})
+	plan, err := Write(context.Background(), src, dst, r, profile, WriteOptions{})
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestWriteHeadMiddleTail(t *testing.T) {
 	}
 
 	dst := filepath.Join(dir, "cut.mp4")
-	gotPlan, err := Write(context.Background(), src, dst, r, testProfile, nil, WriteOptions{})
+	gotPlan, err := Write(context.Background(), src, dst, r, testProfile, WriteOptions{})
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -396,11 +396,11 @@ func TestWriteAlreadyKeyframeAligned(t *testing.T) {
 	}
 
 	viaSmart := filepath.Join(dir, "via_smart.mp4")
-	if _, err := Write(context.Background(), src, viaSmart, r, testProfile, nil, WriteOptions{}); err != nil {
+	if _, err := Write(context.Background(), src, viaSmart, r, testProfile, WriteOptions{}); err != nil {
 		t.Fatalf("smartcut.Write: %v", err)
 	}
 	viaPlain := filepath.Join(dir, "via_plain.mp4")
-	if err := videocut.Write(context.Background(), src, viaPlain, r, nil); err != nil {
+	if err := videocut.Write(context.Background(), src, viaPlain, r); err != nil {
 		t.Fatalf("videocut.Write: %v", err)
 	}
 
@@ -434,7 +434,7 @@ func TestWriteReportsProgressAcrossHeadAndTail(t *testing.T) {
 	var calls int
 	var lastDuration, maxSec float64
 	dst := filepath.Join(dir, "cut.mp4")
-	plan, err := Write(context.Background(), src, dst, r, testProfile, nil, WriteOptions{
+	plan, err := Write(context.Background(), src, dst, r, testProfile, WriteOptions{
 		OnOutput: func(string) {},
 		OnProgress: func(sec, duration float64) {
 			mu.Lock()
@@ -476,10 +476,9 @@ func TestWriteRestoresRating(t *testing.T) {
 		t.Skipf("kid3-cli set rating: %v: %s", err, out)
 	}
 
-	rating := 4
 	dst := filepath.Join(dir, "cut.mp4")
 	r := videocut.Range{Start: 2.0, End: 7.0} // off-keyframe both ends, copy 3..6
-	if _, err := Write(context.Background(), src, dst, r, testProfile, &rating, WriteOptions{}); err != nil {
+	if _, err := Write(context.Background(), src, dst, r, testProfile, WriteOptions{}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	out, err := exec.Command("kid3-cli", "-c", "get rating", dst).Output()
@@ -521,7 +520,7 @@ func TestWriteRefusesUnsupportedCodec(t *testing.T) {
 	}
 
 	dst := filepath.Join(dir, "cut.mp4")
-	_, err = Write(context.Background(), src, dst, r, testProfile, nil, WriteOptions{})
+	_, err = Write(context.Background(), src, dst, r, testProfile, WriteOptions{})
 	if err == nil {
 		t.Fatal("Write on an mpeg4 source needing an encode must be refused")
 	}
@@ -558,12 +557,12 @@ func TestVerifyRejectsWrongDuration(t *testing.T) {
 	if err := verify(ctx, src, videocut.Range{Start: 0, End: 500}, oneAudio); err == nil {
 		t.Error("a wildly wrong requested duration must fail verification")
 	}
-	// verify() itself returns a plain error; verifyAndRestoreRating is what
+	// verify() itself returns a plain error; verified is what
 	// wraps it in ErrVerificationFailed one layer up — confirmed directly
 	// below via the Fixup closure it returns.
-	fixup := verifyAndRestoreRating(ctx, videocut.Range{Start: 0, End: 500}, oneAudio, nil)
+	fixup := verified(ctx, videocut.Range{Start: 0, End: 500}, oneAudio)
 	if err := fixup(src); !errors.Is(err, ErrVerificationFailed) {
-		t.Errorf("verifyAndRestoreRating must wrap a verification failure in ErrVerificationFailed; got %v", err)
+		t.Errorf("verified must wrap a verification failure in ErrVerificationFailed; got %v", err)
 	}
 }
 
@@ -591,7 +590,7 @@ func TestWriteHEVCOpenGOPNoHeadTail(t *testing.T) {
 	src := synthHEVCFixture(t, dir, "clip.mp4", 12, "0,1.52,3.0,3.2,6.0,9.52")
 	r := videocut.Range{Start: 3.0, End: 7.0}
 	dst := filepath.Join(dir, "cut.mp4")
-	plan, err := Write(context.Background(), src, dst, r, testProfile, nil, WriteOptions{})
+	plan, err := Write(context.Background(), src, dst, r, testProfile, WriteOptions{})
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -635,7 +634,7 @@ func TestWriteHEVCMatchesSourceWPP(t *testing.T) {
 			for _, start := range []float64{2.0, 3.0} {
 				dst := filepath.Join(dir, fmt.Sprintf("cut-%g.mp4", start))
 				r := videocut.Range{Start: start, End: 8.0}
-				if _, err := Write(context.Background(), src, dst, r, testProfile, nil, WriteOptions{}); err != nil {
+				if _, err := Write(context.Background(), src, dst, r, testProfile, WriteOptions{}); err != nil {
 					t.Errorf("cut from %g: %v", start, err)
 				}
 			}

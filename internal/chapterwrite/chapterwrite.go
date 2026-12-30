@@ -9,10 +9,7 @@
 // original. The remux is I/O-bound (no re-encode) but does copy the whole
 // file, so it is heavier than an in-place tag edit.
 //
-// Three subtleties the remux must handle (verified empirically):
-//   - ffmpeg's mov muxer drops every tag it has no name for, the star
-//     rating among them, so the original's metadata is carried over whole
-//     afterwards (mp4tags.CarryMetadata).
+// Two subtleties the remux must handle (verified empirically):
 //   - `-map 0` preserves every stream — cover art included — on every
 //     container this package accepts except .mov: its "mov" muxer flavor
 //     silently drops any attached_pic stream no matter how it is mapped
@@ -36,7 +33,6 @@ import (
 	"strings"
 
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
-	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 )
 
@@ -158,7 +154,7 @@ func escapeMeta(s string) string {
 
 // Write replaces the chapters in the file at path with the given list
 // (an empty list clears them). It remuxes with ffmpeg (stream copy) to a
-// temp file in the same directory, carries the original's metadata over,
+// temp file in the same directory,
 // then renames the temp file over the original. The original is left untouched unless
 // the whole operation succeeds.
 func Write(path string, chapters []Chapter, duration float64) error {
@@ -201,13 +197,11 @@ func Write(path string, chapters []Chapter, duration float64) error {
 		// container reaching this point, since a .mov that has one was
 		// already refused above; -map -0:d drops the old chapter/data
 		// track; -map_chapters 1 takes chapters from the meta file; -c
-		// copy avoids re-encoding. No -movflags +faststart: CarryMetadata
-		// puts moov first, which a browser needs to seek.
+		// copy avoids re-encoding.
 		Args: []string{
 			"-map", "0", "-map", "-0:d",
 			"-map_metadata", "0", "-map_chapters", "1",
 			"-c", "copy",
 		},
-		Fixup: func(tmp string) error { return mp4tags.CarryMetadata(path, tmp) },
 	})
 }

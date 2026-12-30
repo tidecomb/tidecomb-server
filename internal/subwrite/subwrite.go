@@ -251,13 +251,6 @@ type Options struct {
 	Language string
 }
 
-// carryMetadata is every write's remux Fixup: ffmpeg drops the tags it has no
-// name for, so src's are carried over whole. It also puts moov first, which a
-// browser needs to seek; that is why no write asks ffmpeg for +faststart.
-func carryMetadata(src string) func(string) error {
-	return func(tmp string) error { return mp4tags.CarryMetadata(src, tmp) }
-}
-
 // Available reports whether the muxer this package needs is present.
 func Available() bool { return remux.Available() }
 
@@ -336,7 +329,6 @@ func Write(ctx context.Context, path string, cues []Cue, opt Options) error {
 		Prefix: "subout",
 		Inputs: []string{srt},
 		Args:   args,
-		Fixup:  carryMetadata(path),
 	})
 }
 
@@ -452,7 +444,6 @@ func WriteTrack(ctx context.Context, path string, track int, cues []Cue, opt Edi
 		Prefix: "subedit",
 		Inputs: []string{srt},
 		Args:   args,
-		Fixup:  carryMetadata(path),
 	})
 }
 
@@ -504,7 +495,6 @@ func DeleteTrack(ctx context.Context, path string, track int) error {
 		Label:  "subtitle delete",
 		Prefix: "subdel",
 		Args:   args,
-		Fixup:  carryMetadata(path),
 	})
 }
 
@@ -577,7 +567,6 @@ func AddTrack(ctx context.Context, path string, cues []Cue, lang string, importe
 		Prefix: "subadd",
 		Inputs: []string{srt},
 		Args:   args,
-		Fixup:  carryMetadata(path),
 	})
 }
 

@@ -1,13 +1,18 @@
 // Package remux runs an ffmpeg remux to a temp file and atomically commits
 // it, preserving the source's filesystem attributes.
 //
-// Three callers rewrite a media file's container this way — chapter edits
-// (internal/chapterwrite), QuickTime keys→iTunes normalization
-// (internal/tagnormalize) and container conversion (internal/convert) — and
-// they all need the same six-step dance: temp beside the destination,
-// cleanup on failure, ffmpeg, an optional fix-up pass, atomic rename, attribute
+// Everything that rewrites a media file's container goes through here: chapter
+// and subtitle edits, cuts, encodes, conversions, repairs. They all need the
+// same dance: temp beside the destination, cleanup on failure, ffmpeg, the
+// original's metadata, an optional fix-up pass, atomic rename, attribute
 // restore. Only the ffmpeg arguments and the fix-up differ, so those are the
 // caller's to supply and everything else lives here.
+//
+// ffmpeg writes only the tags it has a name for, so from one MP4 to another Run
+// carries the original's metadata over whole (mp4tags.CarryMetadata, TC-0256):
+// tags, rating, cover, camera, location, XMP. A caller must not put tags back
+// itself, nor ask for "-movflags +faststart": every MP4 comes out with its
+// index first.
 //
 // Getting any step wrong is quietly destructive — a temp left in the library
 // gets indexed, a missed attribute restore silently makes a video private to
@@ -27,6 +32,7 @@ import (
 	"strings"
 
 	"github.com/tidecomb/tidecomb-server/internal/fsattr"
+	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/nice"
 )
 
@@ -71,16 +77,15 @@ type Spec struct {
 	// goes immediately before the "-i" of Inputs[i]. Shorter than Inputs is fine.
 	// smartcut sets "-display_rotation" on its joined video this way.
 	InputOpts [][]string
-	// Args are the output-side arguments: stream maps, codecs, movflags.
-	// The caller owns these entirely; nothing is added or filtered.
+	// Args are the output-side arguments: stream maps and codecs. Not
+	// "-movflags +faststart", which Run sees to.
 	Args []string
 	// Format is the "-f" muxer. Empty derives it from Dst's extension.
 	Format string
 
-	// Fixup, when set, runs against the finished temp file before it is
-	// committed. It exists because ffmpeg's mov muxer drops the 'rate'
-	// star-rating atom, so callers re-apply tags here rather than after the
-	// rename — a failure then still leaves the original untouched.
+	// Fixup, when set, runs against the finished temp file, metadata
+	// included, before it is committed: a check or a last change whose
+	// failure must leave the original untouched.
 	Fixup func(tmp string) error
 
 	// OnOutput, when set, is called with each line ffmpeg writes to
@@ -171,6 +176,12 @@ func Run(ctx context.Context, s Spec) error {
 		args = append(args, "-i", in)
 	}
 	args = append(args, s.Args...)
+	// CarryMetadata puts the index first itself, in the same pass.
+	mp4 := format == "mp4" || format == "mov"
+	carry := mp4 && mp4tags.HasMovie(s.Src)
+	if mp4 && !carry {
+		args = append(args, "-movflags", "+faststart")
+	}
 	args = append(args, "-f", format, outName)
 
 	// nice.CommandContext, not exec.CommandContext directly: a conversion
@@ -187,6 +198,11 @@ func Run(ctx context.Context, s Spec) error {
 		return fmt.Errorf("ffmpeg %s remux failed: %v: %s", s.Label, err, errSink.tail())
 	}
 
+	if carry {
+		if err := mp4tags.CarryMetadata(s.Src, outName); err != nil {
+			return fmt.Errorf("%s: %w", s.Label, err)
+		}
+	}
 	if s.Fixup != nil {
 		if err := s.Fixup(outName); err != nil {
 			return err

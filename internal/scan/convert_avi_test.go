@@ -13,7 +13,6 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/convert"
 	"github.com/tidecomb/tidecomb-server/internal/db"
-	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/trash"
 )
 
@@ -305,7 +304,7 @@ func TestConvertCarriesInFileMetadata(t *testing.T) {
 		t.Errorf("path = %q, want clip.mp4", after.Path)
 	}
 	// In-file metadata must come across, via -map_metadata. The star rating
-	// needs its own mechanism and is covered by TestRestoreRating: a bare
+	// is covered by TestRewritesKeepTheMetadata: a bare
 	// ffmpeg-written .mov has no metadata box at all, so kid3 cannot put a
 	// rating on this fixture to begin with.
 	if after.Title != "Holiday Clip" {
@@ -351,56 +350,4 @@ func csigOf(t *testing.T, s *db.Store, id string) string {
 		t.Fatalf("decoding doc: %v", err)
 	}
 	return doc.Csig
-}
-
-// TestRestoreRating covers the mechanism that keeps a star rating alive
-// across a conversion. ffmpeg's mp4/mov muxer does not emit the 'rate' atom,
-// so a stream copy silently unrates any source that had one — the same trap
-// internal/chapterwrite works around after its own remux.
-func TestRestoreRating(t *testing.T) {
-	requireFFmpeg(t)
-	if _, err := exec.LookPath("kid3-cli"); err != nil {
-		t.Skip("kid3-cli not installed")
-	}
-	dir := t.TempDir()
-	src := filepath.Join(dir, "src.mp4")
-	dst := filepath.Join(dir, "dst.mp4")
-	for _, p := range []string{src, dst} {
-		if out, err := exec.Command("ffmpeg", "-y", "-v", "error",
-			"-f", "lavfi", "-i", "testsrc=duration=0.3:size=32x32:rate=5",
-			"-pix_fmt", "yuv420p", p).CombinedOutput(); err != nil {
-			t.Fatalf("synth: %v: %s", err, out)
-		}
-	}
-	// 4 stars on the percent scale internal/tagwrite writes.
-	if out, err := exec.Command("kid3-cli", "-c", "set rating 80", src).CombinedOutput(); err != nil {
-		t.Fatalf("kid3: %v: %s", err, out)
-	}
-	if tags, err := mp4tags.ParseFile(src); err != nil || tags.Rating != "80" {
-		t.Skipf("this kid3/TagLib cannot rate the fixture (rating=%q); nothing to test",
-			func() string { tg, _ := mp4tags.ParseFile(src); return tg.Rating }())
-	}
-	if tags, _ := mp4tags.ParseFile(dst); tags.Rating != "" {
-		t.Fatalf("precondition: dst already rated %q", tags.Rating)
-	}
-
-	fixup := restoreRating(src)
-	if fixup == nil {
-		t.Fatal("restoreRating returned nil for a rated source")
-	}
-	if err := fixup(dst); err != nil {
-		t.Fatalf("fixup: %v", err)
-	}
-	tags, err := mp4tags.ParseFile(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tags.Rating != "80" {
-		t.Errorf("rating on the converted file = %q, want 80", tags.Rating)
-	}
-
-	// An unrated source costs nothing: no kid3 process is spawned.
-	if restoreRating(dst) == nil {
-		t.Log("unrated source correctly yields no fixup")
-	}
 }

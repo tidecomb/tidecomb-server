@@ -33,10 +33,8 @@ type MovConvertOutcome struct {
 // rather than degrading the picture or silently re-encoding audio, which
 // is the entire reason this exists as its own action rather than reusing
 // ConvertContainers' policy. Tags and capture location are carried across
-// (-map_metadata 0, locationArgs), and the star rating is restored
-// afterwards, because ffmpeg's mov/mp4 muxer drops the 'rate' atom on any
-// remux — the same trap internal/chapterwrite and ConvertContainers
-// already work around.
+// by remux.Run, or for an .mkv, which has none it can carry, by ffmpeg and
+// restoreRating.
 //
 // The record id is preserved exactly as ConvertContainers/
 // reindexConverted already do it: collection membership must survive a

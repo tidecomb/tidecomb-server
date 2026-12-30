@@ -482,10 +482,6 @@ func PlanForAudio(audioCodec string) Plan {
 // Args renders the ffmpeg output-side arguments for the plan at the given
 // audio quality. Callers pass these to remux.Spec.Args.
 //
-// -map 0 keeps every stream; -movflags +faststart puts moov at the front so
-// the dashboard can seek over HTTP range requests, matching what the chapter
-// and normalize remuxes do.
-//
 // Note what is *not* set on the audio encode: no sample rate, no channel
 // layout. ffmpeg carries the source's values through, so an 8 kHz mono
 // camera track stays 8 kHz mono rather than being upsampled into a stereo
@@ -596,5 +592,5 @@ func (p Plan) Args(q Quality) []string {
 			args = append(args, "-c:s", "mov_text")
 		}
 	}
-	return append(args, "-movflags", "+faststart")
+	return args
 }
