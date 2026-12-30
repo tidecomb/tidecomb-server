@@ -3,8 +3,8 @@ package convert
 import "github.com/tidecomb/tidecomb-server/internal/mediainfo"
 
 // EncodeFates decides, per stream, what an encode does with it: the first
-// real video stream and every decodable audio stream are re-encoded, text
-// subtitles become mov_text (a copy when they already are), and whatever
+// real video stream and every decodable audio stream are re-encoded, covers
+// are copied, text subtitles become mov_text (a copy when they already are), and whatever
 // no MP4 can hold is dropped with the reason — an audio stream ffmpeg
 // cannot decode, a bitmap subtitle, any further video stream, and data or
 // attachment streams (timecode, Apple per-frame metadata, fonts). Pure, so
@@ -20,7 +20,10 @@ func EncodeFates(streams []mediainfo.Stream) []mediainfo.StreamFate {
 		f := mediainfo.StreamFate{Stream: st, Fate: mediainfo.FateDropped}
 		switch st.Type {
 		case "video":
-			if !videoTaken && !st.Cover {
+			switch {
+			case st.Cover && !st.ChapterPictures:
+				f.Fate = mediainfo.FateCopy
+			case !st.Cover && !videoTaken:
 				f.Fate, videoTaken = mediainfo.FateEncode, true
 			}
 		case "audio":

@@ -13,7 +13,7 @@ import { BatchOutcome, JobQueueHint } from "./components";
 
 // Human-readable labels for the machine status codes the plan reports for
 // a file that would not be re-encoded. The per-file refusals that need a
-// real probe (unsupported container, no video stream, embedded cover art —
+// real probe (unsupported container, no video stream, chapter pictures —
 // internal/scan.ApplyProfileFile's own doc comment) only surface once the
 // pass actually reaches that file, in the result's skipped/failed lists,
 // which already carry a free-text reason and need no lookup here.

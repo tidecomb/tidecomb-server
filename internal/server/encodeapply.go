@@ -367,7 +367,7 @@ func (s *Server) handleEncodeApplyCancel(w http.ResponseWriter, r *http.Request)
 // decision 6/stage 4's own posture: applying a profile touches bytes on
 // the same terms deleting or converting one does). It performs no
 // mutation, and deliberately does not probe any file: the real per-file
-// checks that need a probe (no video stream, embedded cover art) are
+// checks that need a probe (no video stream, chapter pictures) are
 // ApplyProfileFile's own job when the pass actually reaches that file —
 // the same division of labor ConvertMovFile's plan/apply split already
 // uses, so a plan of a few thousand files costs no ffprobe at all.
@@ -489,8 +489,8 @@ func (s *Server) acquireEncodeSlot(ctx context.Context) bool {
 // runEncodeApply performs the pass, recording progress as it goes.
 // Strictly serial (encodeapplyjob.go's own doc comment explains why), and
 // it never aborts on a single bad file: a real selection will contain
-// something the profile cannot be applied to (no video stream, embedded
-// cover art, a codec ffmpeg cannot decode) and losing the rest of the selection to
+// something the profile cannot be applied to (no video stream, chapter
+// pictures, a codec ffmpeg cannot decode) and losing the rest of the selection to
 // one such file would be absurd — the same posture runConvert and
 // runTranscribeBatch already take.
 // saveAsNew, filename and qualityCheck are single-file only

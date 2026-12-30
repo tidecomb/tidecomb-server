@@ -31,6 +31,9 @@ type Stream struct {
 	Title    string // the stream's own "title" tag
 	Handler  string // the mov 'hdlr' name, shown only when not a generic default
 	Cover    bool   // disposition.attached_pic
+	// ChapterPictures marks a Cover that is really a track of pictures shown
+	// with the chapters (disposition.timed_thumbnails), not a cover.
+	ChapterPictures bool
 }
 
 // Label is the stream's short name as a person counts: "Audio 2".

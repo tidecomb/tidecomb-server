@@ -19,11 +19,8 @@ import (
 // uses: every decodable audio track and every text subtitle is kept, and
 // only what no MP4 can hold (an audio track ffmpeg cannot decode, such as
 // an iPhone's "apac" spatial audio, or a bitmap subtitle) is dropped and
-// named — with two differences a cut needs:
+// named, and a cover is copied — with one difference a cut needs:
 //
-//   - Embedded cover art is copied, not dropped. A cut keeps the file's
-//     identity (Encode refuses a file with cover art instead; the plain
-//     cutter carries it with "-map 0").
 //   - Subtitles are re-timed here, in Go, rather than by ffmpeg. Every
 //     seek form tried (input "-ss", output "-ss", both) either lost the cue
 //     straddling the cut's start or shifted later cues by the wrong

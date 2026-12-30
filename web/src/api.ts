@@ -1577,7 +1577,7 @@ export type EncodingProfile = {
 // EncodeApplyItem is the plan for one file in an applied-profile pass:
 // whether it would be re-encoded, and why not if not. status is one of:
 // planned, not_video, no_access, offline, not_writable — the per-file
-// refusals (unsupported container, no video stream, embedded cover art)
+// refusals (unsupported container, no video stream, chapter pictures)
 // only surface once the pass actually reaches that file (skipped/failed
 // in the result), the same plan/apply split "Convert to MP4…" uses.
 export interface EncodeApplyItem {
