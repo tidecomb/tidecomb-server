@@ -1410,6 +1410,16 @@ table.files th .resizer:hover { background: var(--accent); opacity: 0.5; }
   color: var(--accent);
 }
 .chapter-edit-list .ch-title-input { flex: 1; min-width: 0; }
+.chapter-edit-list .ch-fields { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; }
+/* Beside a picture the time goes above the title: the row is tall enough for
+   both, and side by side the title would be left too little of the pane. */
+.chapter-edit-list.with-thumbs .ch-fields { flex-direction: column; align-items: flex-start; gap: 6px; }
+.chapter-edit-list.with-thumbs .ch-title-input { flex: none; width: 100%; }
+/* The pane is the viewer's to resize, so its width decides, not the window's. */
+.editor-split-right:has(> .chapter-edit-list) { container-type: inline-size; }
+@container (max-width: 400px) {
+  .chapter-edit-list .ch-thumb { width: 112px; height: 63px; }
+}
 /* In the two-pane layout the list is its pane's scroll container, like
    .subtitle-rows, so a long list scrolls beside the video, not the page. */
 .editor-split-right .chapter-edit-list { flex: 1; min-height: 0; overflow-y: auto; }

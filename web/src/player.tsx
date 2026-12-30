@@ -1392,9 +1392,10 @@ export function ChapterList({
 
 // ChapterThumb is one row's picture, in a box of a fixed size so rows do not
 // move as pictures arrive. Once it has failed for good the box goes too, and
-// the row reads as it would without thumbnails. Memoized because the list
+// the row reads as it would without thumbnails. The chapter editor's rows use
+// it too. Memoized because the list
 // re-renders with the playhead, several times a second.
-const ChapterThumb = memo(function ChapterThumb({
+export const ChapterThumb = memo(function ChapterThumb({
   id,
   version,
   t,

@@ -7,7 +7,6 @@ import {
   Library,
   MediaFile,
   mediaVersion,
-  noVideoStream,
   PhotoFormat,
   prettyLabel,
   SessionInfo,
@@ -28,7 +27,7 @@ import {
   fileKind,
   InfoIcon,
 } from "./components";
-import { chapterThumbOffset } from "./chapterthumbs";
+import { chapterThumbSource } from "./chapterthumbs";
 import { ShortcutsHelp } from "./shortcutshelp";
 import { shortcutsFor } from "./shortcuts";
 import { AddToCollectionModal } from "./collections";
@@ -636,13 +635,8 @@ export function FileDetail({
       (isVideo && /\.(mp4|m4v|mov)$/i.test(file.path)));
 
   const chapters = file.chapters ?? [];
-  // Pictures beside the chapters, where a frame can be had. They wait for
-  // the library's record: asking with a guessed offset would render a second
-  // set once the real one arrived.
-  const chapterThumbs =
-    isVideo && mounted && !noVideoStream(file) && lib && lib.chapter_thumbnails !== false
-      ? { file, offset: chapterThumbOffset(lib) }
-      : undefined;
+  // Pictures beside the chapters, where a frame can be had.
+  const chapterThumbs = chapterThumbSource(file, isVideo, mounted, lib);
   const shuffled = play?.params.sort === "random";
   const atStart = !play || play.index === 0;
   const atEnd = !play || (queue.total > 0 && play.index >= queue.total - 1);

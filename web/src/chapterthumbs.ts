@@ -5,7 +5,8 @@
 // down for the native ones on `chapter_thumbnail_offset` in openapi.yaml).
 //
 // The defaults and bounds mirror internal/config/config.go.
-import type { Chapter, Library } from "./api";
+import { noVideoStream } from "./api";
+import type { Chapter, Library, MediaFile } from "./api";
 
 export const DEFAULT_CHAPTER_THUMB_OFFSET = 2;
 export const MAX_CHAPTER_THUMB_OFFSET = 60;
@@ -15,6 +16,22 @@ export const MAX_CHAPTER_THUMB_OFFSET = 60;
 // older than the setting, takes the default. Never `||` here.
 export function chapterThumbOffset(lib: Pick<Library, "chapter_thumbnail_offset">): number {
   return lib.chapter_thumbnail_offset ?? DEFAULT_CHAPTER_THUMB_OFFSET;
+}
+
+// chapterThumbSource says whether a file's chapters get pictures, and with
+// which offset: the one gate the Chapters tab and the chapter editor share.
+// undefined means rows of text alone. It waits for the library's record,
+// because asking with a guessed offset would render a second set once the
+// real one arrived.
+export function chapterThumbSource(
+  file: MediaFile,
+  isVideo: boolean,
+  mounted: boolean,
+  lib?: Library,
+): { file: MediaFile; offset: number } | undefined {
+  return isVideo && mounted && !noVideoStream(file) && lib && lib.chapter_thumbnails !== false
+    ? { file, offset: chapterThumbOffset(lib) }
+    : undefined;
 }
 
 // chapterThumbTime is the whole second chapter i's picture is taken from: the

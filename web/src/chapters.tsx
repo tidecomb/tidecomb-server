@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, MediaFile, preciseTime, SessionInfo, mediaVersion } from "./api";
+import { api, Library, MediaFile, preciseTime, SessionInfo, mediaVersion } from "./api";
 import { useVideoRecovery } from "./playback";
 import {
   activeChapterIndex,
+  ChapterThumb,
   EditorTransport,
   FINE_SECONDS,
   FRAME_SECONDS,
@@ -15,6 +16,7 @@ import { Timeline } from "./waveform";
 import { ShortcutsHelp } from "./shortcutshelp";
 import { CHAPTER_EDITOR_SHORTCUTS } from "./shortcuts";
 import { usePaneWidth } from "./panewidth";
+import { chapterThumbSource, chapterThumbTime } from "./chapterthumbs";
 
 // Seek steps are the editors' shared ones (player.tsx): ←/→ 20s,
 // shift+←/→ 1 min, `,`/`.` 1s, `[`/`]` 0.1s. Chapters are stored to the
@@ -63,6 +65,7 @@ function withZeroChapter(list: EditChapter[]): EditChapter[] {
 // cannot be removed while other chapters remain.
 export function ChapterEditor({
   id,
+  libs,
   libTypes,
   libWritable,
   libMounted,
@@ -72,6 +75,7 @@ export function ChapterEditor({
   onSaved,
 }: {
   id: string;
+  libs: Library[];
   libTypes: Record<string, string>;
   libWritable: Record<string, boolean>;
   libMounted: Record<string, boolean>;
@@ -88,6 +92,11 @@ export function ChapterEditor({
   onSaved?: (updated: MediaFile) => void;
 }) {
   const [file, setFile] = useState<MediaFile>();
+  // The version the rows' pictures are asked for with, fixed when the file is
+  // loaded and deliberately not the freshest record: a save rewrites the file
+  // but not its frames, and a new version would have every picture on screen
+  // rendered again after each save.
+  const [thumbVersion, setThumbVersion] = useState("");
   const [error, setError] = useState("");
   const [chapters, setChapters] = useState<EditChapter[]>([]);
   // savedChapters is the chapter list as last loaded or successfully
@@ -127,6 +136,7 @@ export function ChapterEditor({
       .file(id)
       .then((f) => {
         setFile(f);
+        setThumbVersion(mediaVersion(f));
         const loaded = toEditChapters(f);
         setChapters(loaded);
         setSavedChapters(loaded);
@@ -317,6 +327,12 @@ export function ChapterEditor({
     isVideo && (session.admin || session.roles?.[file.library] === "admin");
   const writable = libWritable[file.library];
   const mounted = libMounted[file.library] !== false;
+  const thumbs = chapterThumbSource(
+    file,
+    isVideo,
+    mounted,
+    libs.find((l) => l.id === file.library),
+  );
 
   return (
     <div className="chapter-editor editor-wide">
@@ -455,33 +471,51 @@ export function ChapterEditor({
           {chapters.length === 0 ? (
             <div className="empty">No chapters yet — press <kbd>c</kbd> or "+ Add chapter" to mark the playhead.</div>
           ) : (
-            <ol className="chapter-edit-list">
+            <ol className={thumbs ? "chapter-edit-list with-thumbs" : "chapter-edit-list"}>
               {chapters.map((c, i) => (
-                <li key={i} className={i === activeIndex ? "active" : ""}>
-                  {/* Precise here too: rounded to the second, two marks a
-                      few hundred ms apart would read as the same time. */}
-                  <button className="ch-goto" onClick={() => seekTo(c.start)} title="Jump to this time">
-                    {preciseTime(c.start)}
-                  </button>
-                  <input
-                    ref={(el) => {
-                      inputRefs.current[i] = el;
-                    }}
-                    className="ch-title-input"
-                    type="text"
-                    value={c.title}
-                    placeholder={i === 0 && c.start < 0.001 ? "(untitled, title optional)" : "(untitled)"}
-                    onChange={(e) => setTitle(i, e.target.value)}
-                    // Enter, Tab or Esc finishes the title and hands the
-                    // keyboard back to the page, so c adds the next
-                    // chapter straight away. Shift+Tab still moves focus.
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === "Escape" || (e.key === "Tab" && !e.shiftKey)) {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      }
-                    }}
-                  />
+                // Keyed by time, so adding or removing a mark leaves the
+                // other rows' loaded pictures in place. The index is only
+                // for a file that already has two chapters at one time.
+                <li
+                  key={c.start === chapters[i - 1]?.start ? `${c.start}#${i}` : c.start}
+                  className={i === activeIndex ? "active" : ""}
+                >
+                  {/* From the marks as they stand here, not as saved. A mark
+                      is placed once and never dragged, so there is no run of
+                      changes to wait out before asking. */}
+                  {thumbs && (
+                    <ChapterThumb
+                      id={file.id}
+                      version={thumbVersion}
+                      t={chapterThumbTime(chapters, i, thumbs.offset, file.duration)}
+                    />
+                  )}
+                  <div className="ch-fields">
+                    {/* Precise here too: rounded to the second, two marks a
+                        few hundred ms apart would read as the same time. */}
+                    <button className="ch-goto" onClick={() => seekTo(c.start)} title="Jump to this time">
+                      {preciseTime(c.start)}
+                    </button>
+                    <input
+                      ref={(el) => {
+                        inputRefs.current[i] = el;
+                      }}
+                      className="ch-title-input"
+                      type="text"
+                      value={c.title}
+                      placeholder={i === 0 && c.start < 0.001 ? "(untitled, title optional)" : "(untitled)"}
+                      onChange={(e) => setTitle(i, e.target.value)}
+                      // Enter, Tab or Esc finishes the title and hands the
+                      // keyboard back to the page, so c adds the next
+                      // chapter straight away. Shift+Tab still moves focus.
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === "Escape" || (e.key === "Tab" && !e.shiftKey)) {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                      }}
+                    />
+                  </div>
                   <button
                     onClick={() => removeChapter(i)}
                     className={i === 0 && chapters.length > 1 ? "ch-remove locked" : "ch-remove"}

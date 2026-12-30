@@ -456,7 +456,9 @@ fills in over a few seconds. The file itself is not changed. Two settings on the
 library's page, under **Video > Chapters**, control them: **Chapter thumbnails**
 turns them off, and **Offset** is how far into the chapter the picture is taken
 (2 seconds unless you change it, 0 to 60), to get past a black frame or a fade.
-It does not change where playback jumps to.
+It does not change where playback jumps to. The chapter editor (**Edit >
+Edit chapters**) shows the same pictures, and a chapter you add gets one right away,
+before you save.
 
 **Rotating a photo.** **Edit > Rotate right** and **Rotate left** turn a
 JPEG, HEIC or PNG photo (a screen capture, say) a quarter turn, for anyone who can edit its library. The change

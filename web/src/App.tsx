@@ -1095,6 +1095,7 @@ export default function App() {
           <div className="content">
             <ChapterEditor
               id={fileRoute.id}
+              libs={libs}
               libTypes={libTypes}
               libWritable={libWritable}
               libMounted={libMounted}
