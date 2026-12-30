@@ -20,8 +20,8 @@ package server
 //
 // The write never touches the original's bytes: the fix is made to a synced
 // copy beside it, checked, and renamed over the original — the same
-// discipline as tagwrite's copy route, so tagwrite stays the only in-place
-// writer. The record is then re-derived from the file (scan.RefreshFile),
+// discipline as tagwrite's copy route. A repair can change the file's length,
+// so it is never made in place (go doc ./internal/mp4tags). The record is then re-derived from the file (scan.RefreshFile),
 // and the recorder retracts the file's edit_list_replays finding.
 
 import (
@@ -299,11 +299,11 @@ func repairEditList(abs string) (int, error) {
 	return removed, err
 }
 
-// replaceViaCopy is every in-Go repair's write path: fill writes the new
+// replaceViaCopy is every in-Go repair's write path, and a video rotation's
+// when always_copy_tag_writes is on: fill writes the new
 // content into a synced ".tcrepair-" temp beside abs, check may modify and
 // must approve it, and only then is it renamed over the original, with
-// mode and ownership restored. The original is untouched on any failure,
-// and tagwrite stays the only writer that edits a file in place.
+// mode and ownership restored. The original is untouched on any failure.
 func replaceViaCopy(abs string, fill func(tmp *os.File, size int64) error, check func(tmp string) error) error {
 	restoreAttrs, _ := fsattr.PreserveTo(abs, abs)
 	st, err := os.Stat(abs)
@@ -312,7 +312,7 @@ func replaceViaCopy(abs string, fill func(tmp *os.File, size int64) error, check
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(abs), repairTempPrefix+"*"+filepath.Ext(abs))
 	if err != nil {
-		return fmt.Errorf("creating the repair copy: %w", err)
+		return fmt.Errorf("creating the work copy: %w", err)
 	}
 	tmpName := tmp.Name()
 	committed := false

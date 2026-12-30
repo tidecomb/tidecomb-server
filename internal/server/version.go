@@ -283,9 +283,9 @@ var capabilities = []string{
 	// explanation (and Settings › Setup its switch) only on a server that
 	// has it.
 	"artwork.lookup",
-	// POST /api/files/{id}/transform {"rotate": 90|-90|180} rotates a JPEG
-	// or HEIC photo by its orientation flag, without re-encoding it. Video
-	// answers 400 for now.
+	// POST /api/files/{id}/transform {"rotate": 90|-90|180} rotates a JPEG,
+	// HEIC or PNG photo or an MP4, M4V or MOV video by its orientation flag,
+	// without re-encoding it.
 	"files.transform",
 }
 

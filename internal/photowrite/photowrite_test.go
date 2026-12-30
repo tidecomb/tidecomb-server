@@ -398,31 +398,32 @@ func TestWriteBatchAdvancesMtime(t *testing.T) {
 }
 
 // TestGPSAssignments covers the argument shape rather than the round trip:
-// four tags per write, magnitudes unsigned, hemisphere carried by the refs.
+// four tags first in each write, magnitudes unsigned, hemisphere carried by the
+// refs. TestLocationLeavesNoOldPlace covers the rest.
 func TestGPSAssignments(t *testing.T) {
 	cases := []struct {
 		name, in string
 		want     []string
 	}{
 		{"north east", "41.40338, 2.17403", []string{
-			"-GPSLatitude=41.40338", "-GPSLatitudeRef=N",
-			"-GPSLongitude=2.17403", "-GPSLongitudeRef=E",
+			"-EXIF:GPSLatitude=41.40338", "-EXIF:GPSLatitudeRef=N",
+			"-EXIF:GPSLongitude=2.17403", "-EXIF:GPSLongitudeRef=E",
 		}},
 		// The southern/western case is the one that goes wrong silently: the
 		// magnitude must lose its sign and the ref must gain it.
 		{"south west", "-33.8688, -151.2093", []string{
-			"-GPSLatitude=33.8688", "-GPSLatitudeRef=S",
-			"-GPSLongitude=151.2093", "-GPSLongitudeRef=W",
+			"-EXIF:GPSLatitude=33.8688", "-EXIF:GPSLatitudeRef=S",
+			"-EXIF:GPSLongitude=151.2093", "-EXIF:GPSLongitudeRef=W",
 		}},
 		{"hemisphere letters", "33.8688 S, 151.2093 W", []string{
-			"-GPSLatitude=33.8688", "-GPSLatitudeRef=S",
-			"-GPSLongitude=151.2093", "-GPSLongitudeRef=W",
+			"-EXIF:GPSLatitude=33.8688", "-EXIF:GPSLatitudeRef=S",
+			"-EXIF:GPSLongitude=151.2093", "-EXIF:GPSLongitudeRef=W",
 		}},
 		// Near the prime meridian, a %g would render an exponent exiftool
 		// cannot parse.
 		{"tiny magnitude", "0.0000217403, 0.0000174031", []string{
-			"-GPSLatitude=0.0000217403", "-GPSLatitudeRef=N",
-			"-GPSLongitude=0.0000174031", "-GPSLongitudeRef=E",
+			"-EXIF:GPSLatitude=0.0000217403", "-EXIF:GPSLatitudeRef=N",
+			"-EXIF:GPSLongitude=0.0000174031", "-EXIF:GPSLongitudeRef=E",
 		}},
 		// Clearing removes the refs too, so no orphaned hemisphere is left
 		// to be applied to a coordinate written later.
@@ -437,7 +438,7 @@ func TestGPSAssignments(t *testing.T) {
 			if err != nil {
 				t.Fatalf("assignments: %v", err)
 			}
-			if !slices.Equal(got, c.want) {
+			if len(got) < len(c.want) || !slices.Equal(got[:len(c.want)], c.want) {
 				t.Errorf("assignments:\n got %q\nwant %q", got, c.want)
 			}
 		})

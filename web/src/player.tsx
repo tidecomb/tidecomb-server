@@ -690,6 +690,13 @@ export function ScrubBar({
 // Chapters tab seeks, and the media element it seeks lives in here.
 export interface PlayerHandle {
   seek: (t: number) => void;
+  // Where playback is, for an owner about to remount the player.
+  position: () => PlayerPosition | undefined;
+}
+
+export interface PlayerPosition {
+  time: number;
+  playing: boolean;
 }
 
 export const Player = forwardRef<
@@ -701,6 +708,9 @@ export const Player = forwardRef<
     // media view keeps the bindings it has always had.
     keysEnabled?: boolean;
     autoPlay?: boolean;
+    // Where to pick up, when this player replaces one of the same file whose
+    // bytes changed. Read once, at mount; its `playing` overrides autoPlay.
+    resume?: PlayerPosition;
     onEnded?: () => void;
     // Reports the playhead so an owner can track the active chapter.
     // Wire it only when something is actually watching: it fires several
@@ -716,7 +726,8 @@ export const Player = forwardRef<
   {
     file,
     keysEnabled = true,
-    autoPlay = false,
+    autoPlay: autoPlayProp = false,
+    resume,
     onEnded,
     onTime,
     isFullscreen = false,
@@ -725,6 +736,9 @@ export const Player = forwardRef<
   handleRef
 ) {
   const ref = useRef<HTMLVideoElement>(null);
+  const [resumed] = useState(resume);
+  const autoPlay = resumed ? resumed.playing : autoPlayProp;
+  const resumePending = useRef(!!resumed);
 
   // --- zoom --------------------------------------------------------------
   // The photo viewer's zoom/pan (zoom.tsx), applied to the <video> element
@@ -809,8 +823,8 @@ export const Player = forwardRef<
   const wasPlayingRef = useRef(false);
   const activeScrubRef = useRef(false);
 
-  // Fixed for this player, which is keyed by file id: the version moves on
-  // every write (a rating included), and a new src restarts playback.
+  // Fixed for this player, which is keyed by file id and rotation: the
+  // version moves on every write (a rating included), and a new src restarts playback.
   const [streamURL] = useState(() => api.streamURL(file.id, mediaVersion(file)));
 
   // The transcode fallback for a file this browser cannot play. It does
@@ -953,6 +967,10 @@ export const Player = forwardRef<
     seek: (t: number) => {
       seekTo(t);
       void ref.current?.play();
+    },
+    position: () => {
+      const v = ref.current;
+      return v ? { time: recovery.position(v), playing: !v.paused && !v.ended } : undefined;
     },
   }));
 
@@ -1117,6 +1135,10 @@ export const Player = forwardRef<
               // resuming playback the right thing to do.
               recovery.recoverOnLoadedMetadata(e.currentTarget);
               fallback.onLoadedMetadata(e.currentTarget);
+              if (resumePending.current && resumed) {
+                resumePending.current = false;
+                if (resumed.time > 0) seekTo(resumed.time);
+              }
               syncBuffered(e.currentTarget);
             }}
             onEnded={onEnded}

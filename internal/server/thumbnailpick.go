@@ -11,6 +11,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/config"
 	"github.com/tidecomb/tidecomb-server/internal/scan"
 	"github.com/tidecomb/tidecomb-server/internal/search"
+	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 	"github.com/tidecomb/tidecomb-server/internal/telemetry"
 	"github.com/tidecomb/tidecomb-server/internal/thumbembed"
 )
@@ -82,7 +83,7 @@ func validateCrop(c *cropInput) (*thumbembed.Rect, error) {
 // into a video file as its cover-art stream, replacing any existing one.
 // This is the write half of the manual "set this as the thumbnail" action
 // internal/thumbembed's package comment names; thumbembed.Apply does the
-// actual remux.
+// actual write.
 //
 // Modelled on handleChapterUpdate line for line: the same gates (library
 // write access, video-only, ffmpeg present, writable mount), the same
@@ -110,6 +111,10 @@ func (s *Server) handleThumbnailPick(w http.ResponseWriter, r *http.Request) {
 	}
 	if !thumbembed.Available() {
 		jsonError(w, http.StatusServiceUnavailable, "ffmpeg is not available on the server")
+		return
+	}
+	if !tagwrite.Available() {
+		jsonError(w, http.StatusServiceUnavailable, "kid3-cli is not available on the server")
 		return
 	}
 
@@ -144,15 +149,12 @@ func (s *Server) handleThumbnailPick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// f.CoverStream (db.VideoMeta.CoverStream) names any cover the file
-	// already carries, so a second pick replaces it rather than appending
-	// beside it (finding 2) — nil on a file's first pick, same as the scan
-	// backfill's only case.
+	// The write renames a copy into place, which would undo a tag edit made
+	// meanwhile.
+	defer s.lockFile(f.ID)()
 	if _, err := thumbembed.Apply(r.Context(), abs, thumbembed.Options{
-		OffsetSeconds:      patch.Time,
-		Crop:               crop,
-		ReplaceStreamIndex: f.CoverStream,
-		RestoreRating:      f.Rating,
+		OffsetSeconds: patch.Time,
+		Crop:          crop,
 	}); err != nil {
 		s.report(r.Context(), telemetry.Signal{
 			Event: writeEvent(err), Library: f.Library, FileID: f.ID,

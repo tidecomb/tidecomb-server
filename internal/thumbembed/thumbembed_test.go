@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -297,14 +298,7 @@ func TestApplyKeepsMoovBeforeMdat(t *testing.T) {
 	}
 }
 
-// TestApplyReplacesAnExistingCover is the bug a thumbnail picker would
-// hit on its second use, and the reason ReplaceStreamIndex exists.
-//
-// Without the negative map the old cover is still mapped, so
-// -c:v:1/-disposition:v:1 address *it* rather than the new frame: the old
-// cover keeps attached_pic, the new frame lands as a dead undispositioned
-// mjpeg stream, and the thumbnail does not change. Verified before the
-// fix as three video streams, the 640x360 original still flagged.
+// A second pick replaces the first; it does not land beside it.
 func TestApplyReplacesAnExistingCover(t *testing.T) {
 	requireFFmpeg(t)
 	src := filepath.Join(t.TempDir(), "clip.mp4")
@@ -312,8 +306,7 @@ func TestApplyReplacesAnExistingCover(t *testing.T) {
 	// and second picks are genuinely different images.
 	synthClip(t, src)
 
-	first, err := Apply(context.Background(), src, Options{OffsetSeconds: 0.2})
-	if err != nil {
+	if _, err := Apply(context.Background(), src, Options{OffsetSeconds: 0.2}); err != nil {
 		t.Fatalf("first Apply: %v", err)
 	}
 	if n := videoStreamCount(t, src); n != 2 {
@@ -321,8 +314,7 @@ func TestApplyReplacesAnExistingCover(t *testing.T) {
 	}
 
 	second, err := Apply(context.Background(), src, Options{
-		OffsetSeconds:      1.5,
-		ReplaceStreamIndex: &first,
+		OffsetSeconds: 1.5,
 	})
 	if err != nil {
 		t.Fatalf("second Apply: %v", err)
@@ -334,8 +326,7 @@ func TestApplyReplacesAnExistingCover(t *testing.T) {
 	if covers := coverStreams(t, src); len(covers) != 1 {
 		t.Errorf("want exactly one attached_pic stream after replacing, got %d: %v", len(covers), covers)
 	}
-	// The returned index must name the surviving cover, since the caller
-	// stores it and passes it back as ReplaceStreamIndex next time.
+	// The returned index must name the surviving cover: the scan stores it.
 	tech, err := mediainfo.Probe(src)
 	if err != nil {
 		t.Fatal(err)
@@ -347,11 +338,8 @@ func TestApplyReplacesAnExistingCover(t *testing.T) {
 		t.Errorf("Apply returned index %d, re-probe found %d", second, *tech.CoverStreamIndex)
 	}
 
-	// And a third write, driven by the index the second returned, must
-	// still leave exactly one — this is the loop a picker actually runs.
 	if _, err := Apply(context.Background(), src, Options{
-		OffsetSeconds:      1.9,
-		ReplaceStreamIndex: &second,
+		OffsetSeconds: 1.9,
 	}); err != nil {
 		t.Fatalf("third Apply: %v", err)
 	}
@@ -702,36 +690,109 @@ func videoTrackDetails(t *testing.T, path string) []videoTrack {
 	return tracks
 }
 
-// TestApplyPreservesRating covers the third thing internal/chapterwrite
-// knew and this path did not: ffmpeg's mov muxer drops the 'rate' atom,
-// so an embed silently unrated every video it touched while the index
-// went on claiming the stars were there.
-func TestApplyPreservesRating(t *testing.T) {
+// A cover write changes the cover and nothing else in the file. Compared as
+// everything exiftool and ffprobe can read, not as a list of tags to check: the
+// remux this replaced lost ones nobody had listed.
+func TestCoverWritesChangeNothingElse(t *testing.T) {
 	requireFFmpeg(t)
-	if !tagwrite.Available() {
-		t.Skip("kid3-cli not installed")
+	if _, err := exec.LookPath("exiftool"); err != nil || !tagwrite.Available() {
+		t.Skip("needs exiftool and kid3-cli")
 	}
-	src := filepath.Join(t.TempDir(), "clip.mp4")
-	synthClip(t, src)
+	dir := t.TempDir()
+	run := func(name string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command(name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", name, err, out)
+		}
+		return string(out)
+	}
+	clip, meta, src := filepath.Join(dir, "clip.mp4"), filepath.Join(dir, "meta.txt"), filepath.Join(dir, "a.mp4")
+	synthClip(t, clip)
+	if err := os.WriteFile(meta, []byte(";FFMETADATA1\ntitle=Clip\ncreation_time=2020-03-04T05:06:07Z\n"+
+		"[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n"+
+		"[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("ffmpeg", "-v", "error", "-i", clip, "-i", meta, "-map", "0", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", src)
+	run("kid3-cli", "-c", "set rating 80", "-c", "set CATALOGNUMBER 'CN1'", "-c", "set 'Made With' 'x'", src)
+	run("exiftool", "-q", "-overwrite_original", "-api", "QuickTimeHandler=1", "-ItemList:BeatsPerMinute=120",
+		"-ItemList:Description=D", "-ItemList:SortName=S", "-UserData:Make=Cam", "-UserData:Model=M", "-Keys:Make=Cam",
+		"-Keys:GPSCoordinates=41.403380, 2.174030", "-XMP-xmp:CreateDate=2020:03:04 05:06:07", src)
 
-	four := 4
-	if err := tagwrite.Write(src, tagwrite.Fields{Rating: &four}); err != nil {
-		t.Skipf("cannot set a rating with this toolchain: %v", err)
+	// Tags in any order, without the cover and what only describes the layout.
+	read := func() string {
+		t.Helper()
+		var keep []string
+		for _, line := range strings.Split(run("exiftool", "-G1", "-a", "-s", "-n", src), "\n") {
+			if !regexp.MustCompile(`^\[(ExifTool|System|Composite)\]|CoverArt|MediaDataOffset`).MatchString(line) {
+				keep = append(keep, line)
+			}
+		}
+		slices.Sort(keep)
+		return strings.Join(keep, "\n") +
+			run("ffprobe", "-v", "error", "-show_entries", "stream=codec_name:stream_disposition=attached_pic:stream_tags", "-show_chapters", "-of", "csv", src) +
+			run("ffmpeg", "-v", "error", "-i", src, "-map", "0:v:0", "-f", "framemd5", "-")
+	}
+	if _, err := Apply(context.Background(), src, Options{OffsetSeconds: 0.2}); err != nil {
+		t.Fatal(err)
+	}
+	want := read()
+	for _, tag := range []string{"CN1", "Made", "RatingPercent", "BeatsPerMinute", "SortName", "Model", "XMP", "GPSCoordinates", "2020:03:04"} {
+		if !strings.Contains(want, tag) {
+			t.Fatalf("no %s after the first cover:\n%s", tag, want)
+		}
+	}
+	covers := func() [][]byte {
+		t.Helper()
+		c, err := mp4tags.Covers(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	first := covers()
+	if _, err := Apply(context.Background(), src, Options{OffsetSeconds: 1.5}); err != nil {
+		t.Fatal(err)
+	}
+	if got := covers(); len(got) != 1 || bytes.Equal(got[0], first[0]) {
+		t.Errorf("%d covers after the second pick, or it is still the first", len(got))
+	}
+	if got := read(); got != want {
+		t.Errorf("a pick changed\n%s\nto\n%s", want, got)
+	}
+	if err := TurnCovers(context.Background(), src, 90, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != want {
+		t.Errorf("a turn changed\n%s\nto\n%s", want, got)
 	}
 
-	if _, err := Apply(context.Background(), src, Options{
-		OffsetSeconds: 1,
-		RestoreRating: &four,
-	}); err != nil {
-		t.Fatalf("Apply: %v", err)
+	// With several covers the pick takes the first one's place, which is the
+	// one shown, and a turn keeps their order.
+	pair := [][]byte{first[0], covers()[0]}
+	inputs := []string{"-v", "error", "-y", "-i", clip}
+	for i, c := range pair {
+		p := filepath.Join(dir, strconv.Itoa(i)+".jpg")
+		if err := os.WriteFile(p, c, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		inputs = append(inputs, "-i", p)
 	}
-
-	tags, err := mp4tags.ParseFile(src)
-	if err != nil {
-		t.Fatalf("re-reading tags after the embed: %v", err)
+	run("ffmpeg", append(inputs, "-map", "0", "-map", "1", "-map", "2", "-c", "copy",
+		"-disposition:v:1", "attached_pic", "-disposition:v:2", "attached_pic", src)...)
+	pair = covers()
+	if len(pair) != 2 {
+		t.Fatalf("the test file has %d covers, want 2", len(pair))
 	}
-	if tags.Rating == "" {
-		t.Error("the rating was dropped by the remux and not restored")
+	if _, err := Apply(context.Background(), src, Options{OffsetSeconds: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := covers(); len(got) != 2 || bytes.Equal(got[0], pair[0]) || !bytes.Equal(got[1], pair[1]) {
+		t.Errorf("a pick did not replace the first of %d covers alone", len(got))
+	}
+	if err := TurnCovers(context.Background(), src, 180, nil); err != nil {
+		t.Error(err)
 	}
 }
 

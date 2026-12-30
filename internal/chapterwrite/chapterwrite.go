@@ -10,8 +10,9 @@
 // file, so it is heavier than an in-place tag edit.
 //
 // Three subtleties the remux must handle (verified empirically):
-//   - ffmpeg's mov muxer drops the 'rate' star-rating atom, so a rating
-//     that lived in a tag is re-applied afterwards via internal/tagwrite.
+//   - ffmpeg's mov muxer drops every tag it has no name for, the star
+//     rating among them, so the original's metadata is carried over whole
+//     afterwards (mp4tags.CarryMetadata).
 //   - `-map 0` preserves every stream — cover art included — on every
 //     container this package accepts except .mov: its "mov" muxer flavor
 //     silently drops any attached_pic stream no matter how it is mapped
@@ -35,8 +36,8 @@ import (
 	"strings"
 
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
+	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
-	"github.com/tidecomb/tidecomb-server/internal/tagwrite"
 )
 
 // Chapter is one chapter mark: a start offset in seconds and an optional
@@ -157,11 +158,10 @@ func escapeMeta(s string) string {
 
 // Write replaces the chapters in the file at path with the given list
 // (an empty list clears them). It remuxes with ffmpeg (stream copy) to a
-// temp file in the same directory, re-applies restoreRating (when > 0)
-// so a tag rating survives ffmpeg dropping the 'rate' atom, then renames
-// the temp file over the original. The original is left untouched unless
+// temp file in the same directory, carries the original's metadata over,
+// then renames the temp file over the original. The original is left untouched unless
 // the whole operation succeeds.
-func Write(path string, chapters []Chapter, duration float64, restoreRating *int) error {
+func Write(path string, chapters []Chapter, duration float64) error {
 	if !Supported(path) {
 		return fmt.Errorf("%w: %s — convert it to .mp4 first (tidecomb convert)",
 			ErrUnsupportedContainer, filepath.Ext(path))
@@ -201,25 +201,13 @@ func Write(path string, chapters []Chapter, duration float64, restoreRating *int
 		// container reaching this point, since a .mov that has one was
 		// already refused above; -map -0:d drops the old chapter/data
 		// track; -map_chapters 1 takes chapters from the meta file; -c
-		// copy avoids re-encoding. -movflags +faststart relocates the moov
-		// atom to the front so the browser can seek/play over HTTP range
-		// requests — without it ffmpeg leaves moov after mdat and playback
-		// errors on seek.
+		// copy avoids re-encoding. No -movflags +faststart: CarryMetadata
+		// puts moov first, which a browser needs to seek.
 		Args: []string{
 			"-map", "0", "-map", "-0:d",
 			"-map_metadata", "0", "-map_chapters", "1",
 			"-c", "copy",
-			"-movflags", "+faststart",
 		},
-		// ffmpeg's mov muxer omits the 'rate' atom, so re-apply a tag rating.
-		Fixup: func(tmp string) error {
-			if restoreRating == nil || *restoreRating <= 0 {
-				return nil
-			}
-			if err := tagwrite.Write(tmp, tagwrite.Fields{Rating: restoreRating}); err != nil {
-				return fmt.Errorf("restoring rating after remux: %w", err)
-			}
-			return nil
-		},
+		Fixup: func(tmp string) error { return mp4tags.CarryMetadata(path, tmp) },
 	})
 }

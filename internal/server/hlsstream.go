@@ -386,6 +386,24 @@ func (f *fallbacks) expire() {
 	}
 }
 
+// drop closes every viewer's session for one file, whose bytes have changed
+// under it: a session keeps the segments it made and the plan it started with.
+// The next request opens a fresh one.
+func (f *fallbacks) drop(fileID string) {
+	f.mu.Lock()
+	var stale []*hls.Session
+	for k, l := range f.m {
+		if strings.HasSuffix(k, "\x00"+fileID) {
+			stale = append(stale, l.s)
+			delete(f.m, k)
+		}
+	}
+	f.mu.Unlock()
+	for _, s := range stale {
+		s.Close()
+	}
+}
+
 // Close stops every session and removes what they wrote. Safe to call more
 // than once, and called from both Server.Close and the sweep's own
 // shutdown path.

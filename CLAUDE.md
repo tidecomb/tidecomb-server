@@ -93,8 +93,8 @@ Design rationale is in `TC-0192` (Architecture and design decisions). The essent
   backfilled from mtime unless a library override says `always`; a failed backfill write is the
   `backfill_failed` event. Read `go doc ./internal/dateset` before touching it.
 - **`internal/mp4tags` exists because ffprobe cannot see the MP4 `rate` (star rating) atom**: do not
-  "simplify" extraction to ffprobe-only. `tagwrite` is the only writer allowed to touch a file's
-  original bytes, and a kid3 write is not always in place. See `go doc ./internal/mp4tags`.
+  "simplify" extraction to ffprobe-only. Only `tagwrite`, and a rotation's same-size overwrite, may touch
+  a file's original bytes, and a kid3 write is not always in place. See `go doc ./internal/mp4tags`.
 - **Offline libraries**: a missing base path makes a library *offline*: a scan is skipped, records are
   always kept, and its config stays editable.
 - **Server** (`internal/server`): stdlib mux (Go 1.22 patterns), API reuses `search.Run()`. File ids are

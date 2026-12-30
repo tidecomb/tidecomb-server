@@ -31,10 +31,33 @@
 // to copying the writes that cannot move media, for storage that is actively
 // losing writes.
 //
-// `tagwrite` is the only writer that touches the original file's bytes —
-// `chapterwrite`/`tagnormalize` go through `internal/remux` (temp + rename),
-// `photowrite` through exiftool's `-overwrite_original`, `photoconvert` writes
-// a new file and trashes the original — so keep it that way rather than adding
-// a second in-place writer. See
-// `TC-0029`.
+// A write that can move media must never be made to the original file: cut
+// short, it truncates the video. `tagwrite` decides that for tag edits (above);
+// `chapterwrite` goes through `internal/remux` (temp + rename), as does
+// `tagnormalize` where it needs a new container; its usual rewrite and a cover
+// (`thumbembed`) go through `tagwrite`'s copy, Repair file through a copy, `photowrite` through exiftool's
+// `-overwrite_original`, and `photoconvert` writes a new file and trashes the
+// original. See `TC-0029`.
+//
+// An ffmpeg remux writes the container again from the parts ffmpeg knows and
+// silently loses the rest: the rating, freeform tags, camera, description, XMP,
+// the exact location. A writer that remuxes the user's own file calls
+// `CarryMetadata` in `remux.Spec.Fixup`, which puts the original's metadata
+// boxes into the copy whole; don't put tags back one at a time (TC-0255). A
+// writer that only changes tags or the cover should not remux at all:
+// `StandardizeTags` turns QuickTime keys into named atoms by rewriting `moov`.
+//
+// Overwriting a few bytes with as many others is different: nothing moves and
+// the file keeps its length. Two writers do that in place, to turn a picture:
+// `Turn.WriteTo` here (a video's display matrix, and the count of turns in
+// ftyp) and `photowrite`'s irot.go (a HEIC's `irot`). `Turn.WriteTo` syncs,
+// reads back and restores the original bytes on failure; `MissingBytes` cannot
+// judge it, because the length never changes. Don't add a third writer that
+// changes a length.
+//
+// `ftyp`'s minor version is informational. Its top two bits count quarter
+// turns, so that `scan.ContentSignature`, which samples only the ends of a
+// file, changes when a matrix in between does. The native clients decide what
+// to re-download by that signature and compute it themselves, so the signature
+// cannot change instead.
 package mp4tags

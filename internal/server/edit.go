@@ -338,6 +338,10 @@ func (s *Server) writeTagPatch(ctx context.Context, t *writeTarget, patch tagPat
 		return e
 	}
 
+	// A cover rotation copies the file and renames the copy into place, which
+	// would undo a rating written in between.
+	defer s.lockFile(f.ID)()
+
 	if err := s.timeTagWrite(f.Library, func() (tagwrite.Route, error) {
 		return writeTagsFor(kind, t.abs, patch, protect)
 	}); err != nil {
@@ -392,8 +396,7 @@ type chapterPatch struct {
 // ffmpeg (a new file, atomic-renamed over the original) and refreshes the
 // database record. Like tag editing it requires library write access and
 // a writable mount, but is restricted to video libraries — that is where
-// chapters are surfaced. A tag rating is re-applied after the remux
-// because ffmpeg's mov muxer drops the 'rate' atom.
+// chapters are surfaced.
 func (s *Server) handleChapterUpdate(w http.ResponseWriter, r *http.Request) {
 	f := s.fileByID(w, r)
 	if f == nil {
@@ -444,11 +447,7 @@ func (s *Server) handleChapterUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Preserve the rating across the remux (ffmpeg drops the 'rate'
-	// atom); it is re-applied as a tag afterward.
-	restoreRating := f.Rating
-
-	if err := chapterwrite.Write(abs, chapters, duration, restoreRating); err != nil {
+	if err := chapterwrite.Write(abs, chapters, duration); err != nil {
 		s.report(r.Context(), telemetry.Signal{
 			Event: writeEvent(err), Library: f.Library, FileID: f.ID,
 			Path: f.Path, Detail: "writing chapters", Err: err,

@@ -61,7 +61,20 @@ type setupView struct {
 // discoverable on the same endpoint as the row it belongs to — otherwise a
 // client has two documents to reconcile and one of them can silently be the
 // only place an error appears.
+//
+// The jobs are read before the disk, and the order matters: an install puts
+// its file in place and only then stops running. The other way round, one
+// that finished between the two reads came out as neither installing nor
+// found, and the page, which polls only while something is installing, kept
+// showing that. This way round, the worst case is "installing" for one poll
+// too many.
 func (s *Server) setupState(r *http.Request) setupView {
+	jobs := make(map[string]installJob, len(setup.Components))
+	for _, c := range setup.Components {
+		if job, ok := s.installs.status(c.Name); ok {
+			jobs[c.Name] = job
+		}
+	}
 	probed := setup.Probe(s.dataDir)
 	view := setupView{
 		Components:       make([]componentStatus, 0, len(probed)),
@@ -70,7 +83,7 @@ func (s *Server) setupState(r *http.Request) setupView {
 	}
 	for _, st := range probed {
 		c := componentStatus{Status: st}
-		if job, ok := s.installs.status(st.Name); ok {
+		if job, ok := jobs[st.Name]; ok {
 			c.Installing = job.State == installStateRunning
 			c.DownloadedBytes = job.Done
 			c.Error = job.Error
