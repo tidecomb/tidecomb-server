@@ -175,6 +175,80 @@ func TestLibraryUpdateEmbedDefaultThumbnail(t *testing.T) {
 	}
 }
 
+// TestLibraryChapterThumbnails covers the two chapter thumbnail settings
+// through the API: defaults when create omits them, 0 as a real offset,
+// partial updates, refusal out of range, and off for a type without video
+// while the stored choice survives.
+func TestLibraryChapterThumbnails(t *testing.T) {
+	h, _, _ := testServer(t)
+
+	type settings struct {
+		ID     string `json:"id"`
+		On     *bool  `json:"chapter_thumbnails"`
+		Offset *int   `json:"chapter_thumbnail_offset"`
+	}
+	expect := func(when string, got settings, on bool, offset int) {
+		t.Helper()
+		if got.On == nil || got.Offset == nil {
+			t.Errorf("%s: a setting is missing from the response: %+v", when, got)
+			return
+		}
+		if *got.On != on || *got.Offset != offset {
+			t.Errorf("%s: got on=%v offset=%d, want on=%v offset=%d", when, *got.On, *got.Offset, on, offset)
+		}
+	}
+	// send mutates, then checks both the response and the listing.
+	send := func(method, path, id, body string, on bool, offset int) {
+		t.Helper()
+		w := adminReq(t, h, method, path, body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, body, w.Code, w.Body)
+		}
+		var one settings
+		if err := json.Unmarshal(w.Body.Bytes(), &one); err != nil {
+			t.Fatal(err)
+		}
+		expect("response to "+body, one, on, offset)
+		var libs []settings
+		if err := json.Unmarshal(adminReq(t, h, "GET", "/api/libraries", "").Body.Bytes(), &libs); err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range libs {
+			if l.ID == id {
+				expect("listing after "+body, l, on, offset)
+				return
+			}
+		}
+		t.Fatalf("library %s not listed", id)
+	}
+	const videos = "/api/libraries/videos"
+
+	send("POST", "/api/libraries", "videos", libCreateBody(t, "videos"), true, 2)
+	send("PATCH", videos, "videos", `{"chapter_thumbnail_offset":0}`, true, 0)
+	send("PATCH", videos, "videos", `{"chapter_thumbnail_offset":60}`, true, 60)
+	send("PATCH", videos, "videos", `{"chapter_thumbnails":false}`, false, 60)
+	send("PATCH", videos, "videos", `{"chapter_thumbnails":true}`, true, 60)
+
+	for _, bad := range []string{"-1", "61", "2.5"} {
+		if w := adminReq(t, h, "PATCH", videos, `{"chapter_thumbnail_offset":`+bad+`}`); w.Code != http.StatusBadRequest {
+			t.Errorf("update with offset %s: got %d, want 400", bad, w.Code)
+		}
+		create := `{"id":"refused","path":"` + t.TempDir() + `","type":"video","chapter_thumbnail_offset":` + bad + `}`
+		if w := adminReq(t, h, "POST", "/api/libraries", create); w.Code != http.StatusBadRequest {
+			t.Errorf("create with offset %s: got %d, want 400", bad, w.Code)
+		}
+	}
+	send("PATCH", videos, "videos", `{"name":"Videos"}`, true, 60) // refusals changed nothing
+
+	send("PATCH", videos, "videos", `{"type":"audio"}`, false, 60)
+	send("PATCH", videos, "videos", `{"type":"mixed"}`, true, 60)
+
+	send("POST", "/api/libraries", "photos",
+		`{"id":"photos","path":"`+t.TempDir()+`","type":"photo","chapter_thumbnails":true}`, false, 2)
+	send("POST", "/api/libraries", "movies",
+		`{"id":"movies","path":"`+t.TempDir()+`","type":"video","chapter_thumbnails":false,"chapter_thumbnail_offset":0}`, false, 0)
+}
+
 func TestLibraryMutationsAdminOnly(t *testing.T) {
 	h, _, _ := testServer(t)
 	createUser(t, h, `{"username":"viewer1","password":"passphrase1","roles":{"clips":"viewer"}}`)

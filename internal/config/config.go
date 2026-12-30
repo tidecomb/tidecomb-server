@@ -208,6 +208,18 @@ type Library struct {
 	// 200..5000. Presentational only, but library-level so the feature
 	// looks the same on every client. See HoverPreviewInterval.
 	HoverPreviewIntervalMS int `json:"hover_preview_interval_ms,omitempty"`
+	// ChapterThumbnails shows a picture beside each chapter in a client's
+	// Chapters tab. On by default, so like HoverPreview it holds the value
+	// itself. Clients build the pictures from the ordinary /thumb route, so
+	// no route enforces this: API responses must report
+	// ChapterThumbnailsEnabled, not this stored flag.
+	ChapterThumbnails bool `json:"chapter_thumbnails"`
+	// ChapterThumbnailOffset is how many whole seconds after a chapter's
+	// start its picture is taken, to get past black frames and fades. Unlike
+	// the settings above, 0 is a real value (the chapter's first frame) and
+	// not "use the default", so there is no omitempty and a new library must
+	// be given DefaultChapterThumbnailOffset explicitly.
+	ChapterThumbnailOffset int `json:"chapter_thumbnail_offset"`
 }
 
 // KindsFor returns the media kinds a library of this type may hold.
@@ -642,6 +654,11 @@ const (
 	// library may configure.
 	MinHoverPreviewIntervalMS = 200
 	MaxHoverPreviewIntervalMS = 5000
+	// DefaultChapterThumbnailOffset is the offset, in seconds, a new library
+	// starts with. The column default in internal/db must match it.
+	DefaultChapterThumbnailOffset = 2
+	// MaxChapterThumbnailOffset bounds what a library may configure.
+	MaxChapterThumbnailOffset = 60
 )
 
 // HoverPreviewWidths returns the pixel widths a library's hover-preview
@@ -766,6 +783,14 @@ func (l Library) HoverPreviewInterval() time.Duration {
 		ms = DefaultHoverPreviewIntervalMS
 	}
 	return time.Duration(ms) * time.Millisecond
+}
+
+// ChapterThumbnailsEnabled resolves whether clients show chapter
+// thumbnails for this library: the stored flag, forced off for a library
+// that cannot hold video. The stored flag is kept, so a library whose type
+// changes away from video and back has the setting its owner chose.
+func (l Library) ChapterThumbnailsEnabled() bool {
+	return l.ChapterThumbnails && TypeHasVideo(l.Type)
 }
 
 // ValidViews returns the layouts a media type supports (default first).
@@ -957,6 +982,9 @@ func ValidateLibrary(lib *Library) error {
 	}
 	if lib.HoverPreviewIntervalMS != 0 && (lib.HoverPreviewIntervalMS < MinHoverPreviewIntervalMS || lib.HoverPreviewIntervalMS > MaxHoverPreviewIntervalMS) {
 		return fmt.Errorf("hover_preview_interval_ms must be 0 (default) or between %d and %d, got %d", MinHoverPreviewIntervalMS, MaxHoverPreviewIntervalMS, lib.HoverPreviewIntervalMS)
+	}
+	if lib.ChapterThumbnailOffset < 0 || lib.ChapterThumbnailOffset > MaxChapterThumbnailOffset {
+		return fmt.Errorf("chapter_thumbnail_offset must be between 0 and %d seconds, got %d", MaxChapterThumbnailOffset, lib.ChapterThumbnailOffset)
 	}
 	if lib.Name == "" {
 		lib.Name = lib.ID

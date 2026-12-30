@@ -755,7 +755,8 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/files/{id}/full", s.auth(s.handleFull))
 	mux.Handle("GET /api/files/{id}/jpeg", s.auth(s.handleDownloadJPEG))
 	// The video hover-preview slideshow: one frame of the sampled set,
-	// bounded and niced independently of the (unbounded) /thumb path above.
+	// bounded and niced independently of the /thumb path above, which has its
+	// own render queue (rendergate.go).
 	// See hoverpreview.go.
 	mux.Handle("GET /api/files/{id}/preview/{n}", s.auth(s.handleFilePreview))
 	// Stage 3's per-library "Clear hover preview cache" action
@@ -924,7 +925,7 @@ func (s *Server) handleLibraries(w http.ResponseWriter, r *http.Request) {
 		if !id.canRead(lib.ID) {
 			continue
 		}
-		info := libraryInfo{Library: lib}
+		info := libraryInfo{Library: libraryForClient(lib)}
 		info.EffectiveSort, info.EffectiveSortDir = lib.EffectiveSort()
 		if mounted(lib.Path) {
 			info.Mounted = true

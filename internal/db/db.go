@@ -762,6 +762,11 @@ var lateLibraryColumns = []struct{ name, def string }{
 	{"hover_preview_frames", "INTEGER NOT NULL DEFAULT 0"},
 	{"hover_preview_width", "INTEGER NOT NULL DEFAULT 0"},
 	{"hover_preview_interval_ms", "INTEGER NOT NULL DEFAULT 0"},
+	// Chapter thumbnails: on, 2 seconds into the chapter. The offset's
+	// default is the real value and not 0 = built-in, because 0 means the
+	// chapter's first frame. Matches config.DefaultChapterThumbnailOffset.
+	{"chapter_thumbnails", "INTEGER NOT NULL DEFAULT 1"},
+	{"chapter_thumbnail_offset", "INTEGER NOT NULL DEFAULT 2"},
 }
 
 // lateDailyColumns are library_daily columns added after the table shipped.

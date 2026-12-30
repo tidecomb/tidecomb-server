@@ -7347,6 +7347,15 @@ components:
         hover_preview_interval_ms:
           type: integer
           description: "Milliseconds each hover-preview frame is shown before advancing; 0 means the built-in default (600). Otherwise 200-5000. Presentational only, but library-level so the feature looks the same on every client."
+        chapter_thumbnails:
+          type: boolean
+          description: "Whether clients show a picture beside each chapter of a video, taken from `GET /files/{id}/thumb`. Defaults true. Always false in a response for a library that cannot hold video (photo, audio), whatever was sent; the stored choice is kept and applies again if the type changes. Absent from a server older than this setting. Display only: `/thumb` answers the same either way."
+        chapter_thumbnail_offset:
+          type: integer
+          minimum: 0
+          maximum: 60
+          default: 2
+          description: "Whole seconds after a chapter's start that its picture is taken, to get past black frames and fades. 0 is a real value, the chapter's first frame, not \"use the default\". A client requests `t` = the chapter start rounded up to a whole second, plus this offset, kept before the next chapter's start (or the end of the file for the last chapter) and never earlier than the chapter's own start."
 
     LibraryPatch:
       type: object
@@ -7375,6 +7384,8 @@ components:
         hover_preview_frames: { type: integer, description: "Frames in a hover-preview set; 0 means the built-in default (5), otherwise 2-10." }
         hover_preview_width: { type: integer, enum: [0, 160, 320, 480, 640], description: "Pixel width hover-preview frames render at; 0 means the built-in default (320). Changing it orphans the previous cached set." }
         hover_preview_interval_ms: { type: integer, description: "Milliseconds each hover-preview frame is shown; 0 means the built-in default (600), otherwise 200-5000." }
+        chapter_thumbnails: { type: boolean, description: "Show a picture beside each chapter of a video. Defaults true; reported as false for a library that cannot hold video (photo, audio)." }
+        chapter_thumbnail_offset: { type: integer, minimum: 0, maximum: 60, description: "Whole seconds after a chapter's start that its picture is taken. 0 is the chapter's first frame, not \"use the default\" (2). Outside 0-60 is refused with 400." }
 
     LibraryInfo:
       allOf:

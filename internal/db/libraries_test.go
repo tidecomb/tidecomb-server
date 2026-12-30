@@ -17,7 +17,8 @@ func TestLibraryCRUD(t *testing.T) {
 	lib := config.Library{ID: "clips", Name: "Clips", Path: "/media/clips", Type: config.MediaTypeVideo,
 		Columns: []string{"rating", "title", "path"}, DefaultView: "grid",
 		DefaultSort: "rating", DefaultSortDir: "desc", ConvertQuality: "high",
-		HoverPreview: true, HoverPreviewFrames: 8, HoverPreviewWidth: 480, HoverPreviewIntervalMS: 2000}
+		HoverPreview: true, HoverPreviewFrames: 8, HoverPreviewWidth: 480, HoverPreviewIntervalMS: 2000,
+		ChapterThumbnails: true, ChapterThumbnailOffset: 7}
 	if err := s.CreateLibrary(ctx, &lib); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +35,8 @@ func TestLibraryCRUD(t *testing.T) {
 	if got.Name != "Clips" || got.Path != "/media/clips" || got.Type != config.MediaTypeVideo ||
 		len(got.Columns) != 3 || got.Columns[0] != "rating" || got.DefaultView != "grid" ||
 		got.DefaultSort != "rating" || got.DefaultSortDir != "desc" || got.ConvertQuality != "high" ||
-		!got.HoverPreview || got.HoverPreviewFrames != 8 || got.HoverPreviewWidth != 480 || got.HoverPreviewIntervalMS != 2000 {
+		!got.HoverPreview || got.HoverPreviewFrames != 8 || got.HoverPreviewWidth != 480 || got.HoverPreviewIntervalMS != 2000 ||
+		!got.ChapterThumbnails || got.ChapterThumbnailOffset != 7 {
 		t.Fatalf("GetLibrary: %+v", got)
 	}
 
@@ -48,6 +50,7 @@ func TestLibraryCRUD(t *testing.T) {
 	got.ConvertQuality = "" // clearing the preset falls back to medium
 	got.HoverPreview = false
 	got.HoverPreviewFrames, got.HoverPreviewWidth, got.HoverPreviewIntervalMS = 0, 0, 0 // back to the built-ins
+	got.ChapterThumbnails, got.ChapterThumbnailOffset = false, 0
 	if err := s.SaveLibrary(ctx, got); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +61,8 @@ func TestLibraryCRUD(t *testing.T) {
 	got, _ = s.GetLibrary(ctx, "clips")
 	if got.Name != "Movie Clips" || got.Structure != "{genre}/{title}" || len(got.Columns) != 0 ||
 		got.DefaultView != "" || got.DefaultSort != "" || got.DefaultSortDir != "" || got.ConvertQuality != "" ||
-		got.HoverPreview || got.HoverPreviewFrames != 0 || got.HoverPreviewWidth != 0 || got.HoverPreviewIntervalMS != 0 {
+		got.HoverPreview || got.HoverPreviewFrames != 0 || got.HoverPreviewWidth != 0 || got.HoverPreviewIntervalMS != 0 ||
+		got.ChapterThumbnails || got.ChapterThumbnailOffset != 0 {
 		t.Fatalf("after save: %+v", got)
 	}
 	stats, err := s.LibraryStats(ctx)
@@ -246,6 +250,61 @@ func TestHoverPreviewColumnsAdded(t *testing.T) {
 	}
 	if !got.HoverPreviewEnabled() {
 		t.Errorf("resolver should report enabled for a video library after migration: %+v", got)
+	}
+}
+
+// TestChapterThumbnailColumnDefaults: a row that never named the chapter
+// thumbnail columns reads as on with the default offset, both in a freshly
+// created table and in one upgraded in place, and an offset of 0 saved
+// afterwards survives a reopen rather than turning back into the default.
+func TestChapterThumbnailColumnDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prechapter.db")
+	ctx := context.Background()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(s *Store, when string) *config.Library {
+		t.Helper()
+		got, err := s.GetLibrary(ctx, "clips")
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if !got.ChapterThumbnails || got.ChapterThumbnailOffset != config.DefaultChapterThumbnailOffset {
+			t.Errorf("%s: got on=%v offset=%d, want on with offset %d", when,
+				got.ChapterThumbnails, got.ChapterThumbnailOffset, config.DefaultChapterThumbnailOffset)
+		}
+		return got
+	}
+	if _, err := s.DB().ExecContext(ctx,
+		"INSERT INTO libraries(id, name, path, type) VALUES('clips','Clips','/m','video')"); err != nil {
+		t.Fatal(err)
+	}
+	check(s, "new database")
+
+	// Back to the shape before the columns existed, then reopen.
+	if _, err := s.DB().ExecContext(ctx, `
+		ALTER TABLE libraries DROP COLUMN chapter_thumbnails;
+		ALTER TABLE libraries DROP COLUMN chapter_thumbnail_offset;`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	got := check(s, "upgraded database")
+
+	got.ChapterThumbnailOffset = 0
+	if err := s.SaveLibrary(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, err = s.GetLibrary(ctx, "clips"); err != nil || got.ChapterThumbnailOffset != 0 {
+		t.Errorf("offset 0 after reopen: got %+v, %v", got, err)
 	}
 }
 

@@ -28,7 +28,12 @@ func (s *Server) handleLibraryCreate(w http.ResponseWriter, r *http.Request) {
 	// decision calls for; a video/mixed library's create form sends it
 	// explicitly either way, and the resolver forces it off for photo/audio
 	// regardless of what lands here.
-	lib := config.Library{HoverPreview: true}
+	// The chapter thumbnail settings default the same way.
+	lib := config.Library{
+		HoverPreview:           true,
+		ChapterThumbnails:      true,
+		ChapterThumbnailOffset: config.DefaultChapterThumbnailOffset,
+	}
 	if err := json.NewDecoder(r.Body).Decode(&lib); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid request body")
 		return
@@ -49,7 +54,15 @@ func (s *Server) handleLibraryCreate(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	writeJSON(w, lib)
+	writeJSON(w, libraryForClient(lib))
+}
+
+// libraryForClient is lib as an API response reports it. chapter_thumbnails
+// is the resolved value: no route enforces that setting, so a client has to
+// be able to act on it as sent. The stored flag is left alone.
+func libraryForClient(lib config.Library) config.Library {
+	lib.ChapterThumbnails = lib.ChapterThumbnailsEnabled()
+	return lib
 }
 
 // handleLibraryUpdate edits an existing library. Only the fields present
@@ -103,6 +116,10 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		HoverPreviewFrames     *int  `json:"hover_preview_frames"`
 		HoverPreviewWidth      *int  `json:"hover_preview_width"`
 		HoverPreviewIntervalMS *int  `json:"hover_preview_interval_ms"`
+		// ChapterThumbnailOffset is in whole seconds, and 0 is a real value
+		// (the chapter's first frame): sending it clears nothing.
+		ChapterThumbnails      *bool `json:"chapter_thumbnails"`
+		ChapterThumbnailOffset *int  `json:"chapter_thumbnail_offset"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid request body")
@@ -183,6 +200,12 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	if body.HoverPreviewIntervalMS != nil {
 		lib.HoverPreviewIntervalMS = *body.HoverPreviewIntervalMS
 	}
+	if body.ChapterThumbnails != nil {
+		lib.ChapterThumbnails = *body.ChapterThumbnails
+	}
+	if body.ChapterThumbnailOffset != nil {
+		lib.ChapterThumbnailOffset = *body.ChapterThumbnailOffset
+	}
 	if err := config.ValidateLibrary(lib); err != nil {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
@@ -205,7 +228,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 			slog.Error("clearing usage history", "library", lib.ID, "err", err)
 		}
 	}
-	writeJSON(w, lib)
+	writeJSON(w, libraryForClient(*lib))
 }
 
 // scanResult is the dashboard summary of a library scan (file sync +
