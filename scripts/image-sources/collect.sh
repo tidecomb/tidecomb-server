@@ -84,7 +84,7 @@ checked() { # sha256 file url [fallback url]
     local url
     for url in "$@"; do
         if fetch "$url" "$file"; then
-            echo "$sum  $file" | sha256sum -c --quiet - || die "$url: SHA-256 does not match the Dockerfile"
+            echo "$sum  $file" | sha256sum -c --quiet - || die "$url: SHA-256 does not match the pin"
             return 0
         fi
     done
@@ -92,8 +92,8 @@ checked() { # sha256 file url [fallback url]
 }
 mkdir -p "$out/upstream"
 cd "$out/upstream"
-v=$(arg FFMPEG_VERSION)
-checked "$(arg FFMPEG_SHA256)" "ffmpeg-$v.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$v.tar.xz"
+. "$repo/packaging/ffmpeg/ffmpeg.conf"
+checked "$FFMPEG_SHA256" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_URL"
 v=$(arg VMAF_VERSION)
 checked "$(arg VMAF_SHA256)" "vmaf-$v.tar.gz" "https://github.com/Netflix/vmaf/archive/refs/tags/v$v.tar.gz"
 v=$(arg KID3_VERSION)
@@ -115,14 +115,15 @@ python3 -I "$repo/scripts/image-sources/czkawka_crates.py" fetch /tmp/czkawka/Ca
 # --- The server itself, and how the image is built.
 mkdir -p "$out/tidecomb"
 cp /input/tidecomb-source.tar.gz "$out/tidecomb/"
-cp "$repo/Dockerfile" "$out/Dockerfile"
+cp "$repo/Dockerfile" "$repo/packaging/ffmpeg/ffmpeg.conf" "$out/"
 cp /tmp/packages.txt "$out/ubuntu-packages.txt"
 cat > "$out/README.txt" <<'README'
 Source for the Tidecomb server image whose tag is this one's without "-source".
 
   tidecomb/           the server's own source at the commit the image was built from
   Dockerfile          how the image is built (also inside the archive above)
-  upstream/           FFmpeg, libvmaf, kid3, ExifTool and czkawka, as the Dockerfile pins them
+  ffmpeg.conf         FFmpeg's version and build settings, which the Dockerfile reads
+  upstream/           FFmpeg, libvmaf, kid3, ExifTool and czkawka, as those two files pin them
   czkawka-crates/     the Rust crates of czkawka_cli, LibRaw among them (a superset
                       of what is compiled in; see the image's czkawka notices)
   ubuntu/             one folder per Ubuntu source package and version, for every

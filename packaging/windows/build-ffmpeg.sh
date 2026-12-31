@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds ffmpeg.exe and ffprobe.exe for the Windows zip in a container (needs
-# Docker) from the sources pinned in sources.json, and caches the result. The
-# cache name covers the Dockerfile, build.sh and every pin, so a change to any of
-# them builds again. fetch-tools.sh runs this.
+# Docker) from the sources pinned in sources.json and the shared definition in
+# packaging/ffmpeg/ffmpeg.conf, and caches the result. The cache name covers the
+# Dockerfile, build.sh, that definition and every pin, so a change to any of them
+# builds again. fetch-tools.sh runs this.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +22,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/context/src" "$work/out" "$CACHE"
 python3 -I "$HERE/sources.py" ffmpeg-inputs "$work/context/src"
-cp "$HERE/ffmpeg/Dockerfile" "$HERE/ffmpeg/build.sh" "$work/context/"
+cp "$HERE/ffmpeg/Dockerfile" "$HERE/ffmpeg/build.sh" "$ROOT/packaging/ffmpeg/ffmpeg.conf" "$work/context/"
 echo "==> ffmpeg: building (once per change of source or recipe)"
 docker build --progress=plain --output "type=local,dest=$work/out" "$work/context"
 (cd "$work/out" && zip -qr "$work/$name" ffmpeg.exe ffprobe.exe BUILDINFO.txt licenses)

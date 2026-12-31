@@ -148,6 +148,7 @@ topic's file from this table first.
 | Scan pipeline, change and move detection, ratings, offline libraries | `TC-0192` (Architecture and design decisions) |
 | Schema, FTS5, access layer, versioning | `TC-0193` (Database design) |
 | Keywords | `TC-0195` (Keywords and keyword search) |
+| The ffmpeg we ship: version, source, features | `packaging/ffmpeg/ffmpeg.conf`, read by the image and Windows builds |
 | Metrics, daily rollup | `docs/user/metrics.md` |
 | HTTP API | `docs/developer/openapi.yaml` |
 | Building | `CONTRIBUTING.md` |

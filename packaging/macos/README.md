@@ -56,7 +56,8 @@ renamed or split into version streams (`whisper.cpp`, and `openssl@4` by its own
 before every release and whenever a security advisory names a bundled component; `task macos:test:pins` shows the report
 itself judging correctly.
 
-**Changing a version** is a deliberate edit, and the pin report does not make it:
+**Changing a version** is a deliberate edit, and the pin report does not make it. ffmpeg's version and source must be
+`packaging/ffmpeg/ffmpeg.conf`'s, which the container image and the Windows build use: `task test` fails when they differ.
 
 1. Pick the version and its `arm64_tahoe` (or `all`) bottle digest from
    `https://ghcr.io/v2/homebrew/core/<name>/manifests/<version>`; kid3 and czkawka are their projects' downloads.

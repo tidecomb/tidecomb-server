@@ -42,6 +42,14 @@ task run         # serve them on http://127.0.0.1:8081
 task test        # go vet and the test suite
 ```
 
+The server is built, tested and shipped with our own FFmpeg build, and another version
+can behave differently. Your system's is fine to start with: `task test` prints a warning
+when the one it finds is not ours, and Ubuntu's fails `TestToolchain`, because it has no
+libvmaf for the encode quality check. On Linux, `task ffmpeg:install` builds ours (it needs
+Docker) and installs it in `/opt/ffmpeg`, linked from `/usr/local/bin`. It is built on
+Ubuntu 26.04 and uses that release's libraries. Its version and features are in
+`packaging/ffmpeg/ffmpeg.conf`.
+
 A test that needs a missing tool skips itself, so install the tools before trusting
 a passing run.
 

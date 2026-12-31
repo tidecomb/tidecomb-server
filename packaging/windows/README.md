@@ -55,7 +55,8 @@ guessing.
 
 ## What tidecomb actually shells out to (from `Dockerfile`)
 
-The versions and hashes are pinned at the top of `fetch-tools.sh`; the staged
+The versions and hashes are pinned at the top of `fetch-tools.sh` (FFmpeg's in
+`packaging/ffmpeg/ffmpeg.conf`); the staged
 set is recorded in `bin\VERSIONS.txt` inside the zip.
 
 | Tool | Role | Staged into | What `fetch-tools.sh` takes |
@@ -120,9 +121,11 @@ the pin together.
 
 ### FFmpeg
 
-Its sources are pinned in `sources.json` (the entries with a `build` key), so
-what is compiled and what is offered as source are the same files. To upgrade a
-library, change its `version`, URL and SHA-256 there; the next `task
+Its version, source and features are shared with the container image, in
+`packaging/ffmpeg/ffmpeg.conf`; a new version also goes in `NOTICE.txt`, which a
+test compares. The libraries' sources are pinned in `sources.json` (the entries
+with a `build` key). So what is compiled and what is offered as source are the
+same files. To upgrade a library, change its `version`, URL and SHA-256 there; the next `task
 windows:deps` builds again. The compiler and MinGW-w64 are Ubuntu's: when apt
 moves them, the check fails until their source entries are moved too.
 

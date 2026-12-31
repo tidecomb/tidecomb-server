@@ -79,6 +79,10 @@ def go_versions():
     return state, "\n".join(lines)
 
 
+def ffmpeg_version():
+    return found(r"^FFMPEG_VERSION=(\S+)", "packaging/ffmpeg/ffmpeg.conf")
+
+
 def shared_pins():
     """Tools that more than one build pins, each in its own file."""
     dmg = {c["name"]: c["version"] for c in json.loads(read("packaging/macos/pins.json"))["components"]}
@@ -93,7 +97,7 @@ def shared_pins():
     for tool, versions in (
             ("ExifTool", {"DMG": dmg["exiftool"], "image": image("EXIFTOOL"), "Windows": windows("EXIFTOOL")}),
             ("kid3", {"DMG": dmg["kid3"], "image": image("KID3"), "Windows": windows("KID3")}),
-            ("FFmpeg", {"DMG": dmg["ffmpeg"], "image": image("FFMPEG"), "Windows": windows("FFMPEG")}),
+            ("FFmpeg", {"DMG": dmg["ffmpeg"], "image and Windows": ffmpeg_version()}),
             ("libvmaf", {"DMG": dmg["libvmaf"], "image": image("VMAF")}),
             ("czkawka", {"DMG": dmg["czkawka"], "image": image("CZKAWKA")})):
         if len(set(versions.values())) != 1:
@@ -157,8 +161,8 @@ def fetched(url):
 
 
 def image_ffmpeg():
-    """Built from source in the image, so no package update reaches it."""
-    pinned = found(r"^ARG FFMPEG_VERSION=(\S+)", "Dockerfile")
+    """Built from source, in the image and for Windows, so no package update reaches it."""
+    pinned = ffmpeg_version()
     released = re.findall(r"ffmpeg-(\d+(?:\.\d+)+)\.tar\.xz", fetched("https://ffmpeg.org/releases/"))
     newest = max(released, key=numbers)
     if numbers(newest) <= numbers(pinned):

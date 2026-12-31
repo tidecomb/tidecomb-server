@@ -90,6 +90,10 @@ tasks:
     desc: Run go vet and the Go test suite
     cmds:
       - go vet ./...
+      # go test hides what a passing test logs, so the warning about an ffmpeg that is not the one
+      # we ship is asked for by itself. A failure is left for the run below to report.
+      - cmd: go test ./internal/ffmpegcompat -count=1 -run '^TestToolchain$' -v | grep -o 'WARNING:.*' || true
+        silent: true
       - go test ./...
 
   smoke:web:
@@ -97,6 +101,12 @@ tasks:
     deps: [build]
     cmds:
       - node scripts/smoke-web.mjs {{.BROWSERS | default ""}}
+
+  ffmpeg:install:
+    desc: 'Install the ffmpeg the image ships in /opt/ffmpeg, so tests here use the same one (needs Docker and sudo; -- --force to rebuild)'
+    platforms: [linux]
+    cmds:
+      - ./packaging/ffmpeg/install.sh {{.CLI_ARGS}}
 
   compat:
     desc: 'Run the ffmpeg compatibility suite against this machine''s ffmpeg (report: COMPAT_REPORT=file)'
