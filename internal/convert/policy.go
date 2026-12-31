@@ -80,12 +80,14 @@ type AudioTrack struct {
 }
 
 // Undecodable reports whether ffprobe named no codec ffmpeg can decode —
-// a real iPhone .mov's spatial-audio companion track reports as "none".
+// a real iPhone .mov's spatial-audio companion track reports as "none" up
+// to ffmpeg 8, and as "apple_apac" from 9, which names it but still has no
+// decoder. An index can hold either, whichever ffprobe scanned the file.
 // Nothing can re-encode such a track and no MP4 can carry it, so every
 // writer drops it and says so.
 func Undecodable(codec string) bool {
 	c := strings.ToLower(strings.TrimSpace(codec))
-	return c == "" || c == "none"
+	return c == "" || c == "none" || c == "apple_apac"
 }
 
 // WithSubtitles attaches the source's subtitle streams to an existing

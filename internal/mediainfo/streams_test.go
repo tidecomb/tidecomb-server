@@ -55,6 +55,7 @@ func TestDescribe(t *testing.T) {
 		{Stream{Type: "video", Codec: "mjpeg", Width: 300, Height: 300, Cover: true}, "Motion JPEG, 300×300, cover art"},
 		{Stream{Type: "subtitle", Codec: "hdmv_pgs_subtitle", Language: "fra"}, "PGS (bitmap), fra"},
 		{Stream{Type: "audio", Codec: "none", Tag: "[0][0][0][0]"}, "unknown codec"},
+		{Stream{Type: "audio", Codec: "apple_apac", Tag: "apac", Channels: 4}, "Apple spatial audio (APAC), 4 ch"}, // ffmpeg 9
 	}
 	for _, c := range cases {
 		if got := c.s.Describe(); got != c.want {

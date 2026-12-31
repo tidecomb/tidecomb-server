@@ -55,7 +55,8 @@ var codecNames = map[string]string{
 	"aac": "AAC", "mp3": "MP3", "mp2": "MP2", "ac3": "AC-3", "eac3": "E-AC-3", "dts": "DTS",
 	"truehd": "TrueHD", "flac": "FLAC", "alac": "ALAC", "opus": "Opus", "vorbis": "Vorbis",
 	"wmav2": "WMA", "pcm_s16le": "PCM", "pcm_s24le": "PCM", "pcm_s16be": "PCM", "pcm_u8": "PCM (8-bit)",
-	"mov_text": "text", "subrip": "SRT", "ass": "ASS", "ssa": "SSA", "webvtt": "WebVTT",
+	"apple_apac": "Apple spatial audio (APAC)",
+	"mov_text":   "text", "subrip": "SRT", "ass": "ASS", "ssa": "SSA", "webvtt": "WebVTT",
 	"hdmv_pgs_subtitle": "PGS (bitmap)", "dvd_subtitle": "VobSub (bitmap)",
 	"dvb_subtitle": "DVB (bitmap)", "xsub": "XSub (bitmap)",
 }
