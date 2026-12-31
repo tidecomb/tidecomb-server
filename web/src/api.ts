@@ -835,6 +835,9 @@ export interface Collection {
   // "collections.columns" capability; absent on older servers, where the
   // field never reaches storage on write.
   columns: string[];
+  // Raise this collection's quiet songs as they play (leveling.ts). On by
+  // default for an audio collection, always false for any other type.
+  volume_leveling: boolean;
   created_at: number;
   updated_at: number;
   item_count: number;
@@ -3022,6 +3025,7 @@ export const api = {
     sync_transcode_video?: string;
     default_view?: string;
     columns?: string[];
+    volume_leveling?: boolean;
   }) => post<Collection>("/api/collections", body),
   // query is editable where type and membership are not — changing the
   // criteria is the point of a saved search.
@@ -3036,6 +3040,7 @@ export const api = {
       sync_transcode_video?: string;
       default_view?: string;
       columns?: string[];
+      volume_leveling?: boolean;
     }
   ) => post<Collection>(`/api/collections/${id}`, patch, "PATCH"),
   deleteCollection: (id: string) =>

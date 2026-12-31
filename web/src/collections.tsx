@@ -1198,6 +1198,7 @@ interface CollDraft {
   columns: string[];
   sync_max_bitrate: string; // "" = no cap
   sync_transcode_video: string;
+  volume_leveling: boolean;
 }
 
 function collDraftOf(c: Collection): CollDraft {
@@ -1213,6 +1214,7 @@ function collDraftOf(c: Collection): CollDraft {
     columns: resolveColumns(c.type, c.columns),
     sync_max_bitrate: c.sync_max_bitrate || "",
     sync_transcode_video: c.sync_transcode_video || "transcode",
+    volume_leveling: c.volume_leveling,
   };
 }
 
@@ -1244,6 +1246,9 @@ function collPatchOf(c: Collection, d: CollDraft, changed: (keyof CollDraft)[]) 
         break;
       case "sync_transcode_video":
         p.sync_transcode_video = d.sync_transcode_video;
+        break;
+      case "volume_leveling":
+        p.volume_leveling = d.volume_leveling;
         break;
     }
   }
@@ -1375,6 +1380,27 @@ function CollectionSettings({
           <ColumnsEditor type={t} value={d.columns} onChange={(c) => set("columns", c)} />
         </FormRow>
       </div>
+
+      {t === "audio" && (
+        <>
+          <h3>Playback</h3>
+          <div className="form-rows">
+            <FormRow
+              label="Volume Leveling"
+              htmlFor={`${id}-leveling`}
+              changed={isChanged("volume_leveling")}
+              info="Raises songs that are much quieter than the rest. The other songs and the files themselves are not changed. Turn it off for music that is meant to be quiet, such as classical."
+            >
+              <input
+                id={`${id}-leveling`}
+                type="checkbox"
+                checked={d.volume_leveling}
+                onChange={(e) => set("volume_leveling", e.target.checked)}
+              />
+            </FormRow>
+          </div>
+        </>
+      )}
 
       {(syncAudio || syncVideo) && (
         <>

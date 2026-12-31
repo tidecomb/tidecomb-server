@@ -3,7 +3,7 @@
 //
 //   scripts/smoke-web.mjs [chromium] [firefox]      default: each one that is installed, side by side
 //
-// Covers sign-in, playback, the Chapters tab's pictures and seeking, rotation while playing, and chapter and subtitle
+// Covers sign-in, playback, Volume Leveling, the Chapters tab's pictures and seeking, rotation while playing, and chapter and subtitle
 // edits on a real phone recording, which must keep every track the phone wrote. On a Mac, AVFoundation (what QuickTime
 // and the iPhone play with) is then asked about the edited files. Prints one line per failure and a count.
 //
@@ -162,8 +162,17 @@ async function walk(kind) {
     await chaptered(film);
     if (recording) await copyFile(recording, phone);
 
+    // Two songs: one loud enough to be left alone, one to be raised.
+    const music = join(work, 'music');
+    await mkdir(music);
+    for (const [name, level] of [['loud', 0.8], ['quiet', 0.2]]) {
+      await run('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc=${level}*sin(2*PI*1000*t)|${level}*sin(2*PI*1000*t):d=60`,
+        join(music, `${name}.flac`)]);
+    }
+
     const db = join(work, 'tc.db'), port = await freePort(), base = `http://127.0.0.1:${port}`;
     await run(binary, ['library', 'add', '--db-path', db, '--id', 'videos', '--name', 'Videos', '--type', 'video', '--path', media], {env});
+    await run(binary, ['library', 'add', '--db-path', db, '--id', 'music', '--name', 'Music', '--type', 'audio', '--path', music], {env});
     await run(binary, ['scan', '--db-path', db], {env});
     children.push(spawn(binary, ['serve', '--db-path', db, '--data-dir', join(work, 'data'), '--addr', `127.0.0.1:${port}`,
       '--announce=false', '--no-maintenance', '--log-file', join(out, `${kind}-server.log`)],
@@ -222,6 +231,54 @@ async function walk(kind) {
     });
 
     await step('a video plays', async () => { await show(film); await plays(); passed++; });
+
+    await step('volume leveling', async () => {
+      const [loud, quiet] = [id('loud.flac'), id('quiet.flac')];
+      const coll = await api('POST', 'collections', {name: 'Songs', type: 'audio', ordered: true});
+      await check('leveling is on for a new audio collection', coll.volume_leveling === true);
+      await api('POST', `collections/${coll.id}/items`, {file_ids: [loud, quiet]});
+      const l = files.find(f => f.id === quiet).loudness;
+      const boost = Math.min(-11 - l.integrated_lufs, -1 - l.true_peak_dbtp, 12);
+      /** Plays a song from the collection; returns its level in dB, or null when it does not go through Web Audio. */
+      const song = async (file, i) => {
+        await page.go('about:blank');
+        await sleep(300);
+        await page.go(`${base}/#/collections/${coll.id}/file/${file}?i=${i}`);
+        await until('the song', () => page.eval(() => document.querySelector('audio')?.readyState >= 1));
+        await page.eval(() => {  // listen in on whatever reaches the speakers
+          const connect = AudioNode.prototype.connect;
+          AudioNode.prototype.connect = function (to, ...rest) {
+            if (to === this.context.destination) {
+              window.tap = this.context.createAnalyser();
+              connect.call(this, window.tap);
+            }
+            return connect.call(this, to, ...rest);
+          };
+          return document.querySelector('audio').play();
+        });
+        await until('playback', () => page.eval(() => document.querySelector('audio').currentTime > 1));
+      };
+      const level = () => page.eval(() => {
+        if (!window.tap) return null;
+        const d = new Float32Array(window.tap.fftSize);
+        window.tap.getFloatTimeDomainData(d);
+        return 20 * Math.log10(Math.sqrt(2 * d.reduce((n, v) => n + v * v, 0) / d.length));  // a sine's peak
+      });
+      const near = (a, b) => a !== null && Math.abs(a - b) < 0.5;
+      const plain = 20 * Math.log10(0.2);
+      await song(loud, 0);
+      await check('a loud song does not go through Web Audio', await level() === null);
+      await song(quiet, 1);
+      let now = await level();
+      await check('a quiet song is raised', boost > 3 && near(now, plain + boost), `${now} dB, wanted ${plain + boost}`);
+      await page.eval(id => { location.hash = `#/settings/collections/${id}`; }, coll.id);
+      await until('the switch', () => page.eval(() => { document.querySelector('input[id$="-leveling"]').click(); return true; }));
+      await until('Save', () => click('.save-bar button', 'Save').then(() => true));
+      await until('the change', async () => near(await level(), plain), 10).catch(() => {});
+      now = await level();
+      await check('turned off mid-song: back to its own level, still playing', near(now, plain) &&
+        await page.eval(() => !document.querySelector('audio').paused), `${now} dB, wanted ${plain}`);
+    });
 
     /** The first rows' pictures as [r,g,b], or null where one has not arrived. */
     const pictures = () => page.eval(() => [...document.querySelectorAll('ol.chapters li')].slice(0, 5).map(li => {

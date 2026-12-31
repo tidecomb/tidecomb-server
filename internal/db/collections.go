@@ -48,9 +48,20 @@ type Collection struct {
 	// column, empty selection stores as "") and meaning (empty or
 	// fully-invalid falls back to the type default). Validated at the
 	// server layer (see columns in internal/server), not here.
-	Columns   []string
-	CreatedAt int64 // unix seconds
-	UpdatedAt int64 // unix seconds
+	Columns []string
+	// VolumeLevelingOff is stored as the exception, so that the zero value is
+	// the default: leveling is on for an audio collection until someone turns
+	// it off (TC-0266). Only an audio collection has the setting; read it
+	// through VolumeLeveling.
+	VolumeLevelingOff bool
+	CreatedAt         int64 // unix seconds
+	UpdatedAt         int64 // unix seconds
+}
+
+// VolumeLeveling reports whether a client should raise this collection's quiet
+// songs. Always false for a collection that is not audio-only.
+func (c *Collection) VolumeLeveling() bool {
+	return c.Type == "audio" && !c.VolumeLevelingOff
 }
 
 // Membership values for Collection.Membership.
@@ -83,20 +94,21 @@ type CollectionItem struct {
 // user's collection names.
 var ErrDuplicateName = errors.New("a collection with that name already exists")
 
-const collectionCols = "id, owner_id, name, type, membership, query, ordered, description, sync_max_bitrate, sync_transcode_video, default_view, columns, created_at, updated_at"
+const collectionCols = "id, owner_id, name, type, membership, query, ordered, description, sync_max_bitrate, sync_transcode_video, default_view, columns, volume_leveling_off, created_at, updated_at"
 
 func scanCollection(row interface{ Scan(...any) error }) (*Collection, error) {
 	var c Collection
-	var ordered int
+	var ordered, levelingOff int
 	var columns string
 	if err := row.Scan(&c.ID, &c.OwnerID, &c.Name, &c.Type, &c.Membership, &c.Query,
-		&ordered, &c.Description, &c.SyncMaxBitrate, &c.SyncTranscodeVideo, &c.DefaultView, &columns, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		&ordered, &c.Description, &c.SyncMaxBitrate, &c.SyncTranscodeVideo, &c.DefaultView, &columns, &levelingOff, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		return nil, err
 	}
 	if c.Membership == "" {
 		c.Membership = MembershipStatic
 	}
 	c.Ordered = ordered != 0
+	c.VolumeLevelingOff = levelingOff != 0
 	if columns != "" {
 		if err := json.Unmarshal([]byte(columns), &c.Columns); err != nil {
 			return nil, err
@@ -160,9 +172,9 @@ func (s *Store) CreateCollection(ctx context.Context, c *Collection) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx,
-		"INSERT INTO collections("+collectionCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		"INSERT INTO collections("+collectionCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		c.ID, c.OwnerID, c.Name, c.Type, c.Membership, c.Query,
-		b2i(c.Ordered), c.Description, c.SyncMaxBitrate, c.SyncTranscodeVideo, c.DefaultView, cols, c.CreatedAt, c.UpdatedAt)
+		b2i(c.Ordered), c.Description, c.SyncMaxBitrate, c.SyncTranscodeVideo, c.DefaultView, cols, b2i(c.VolumeLevelingOff), c.CreatedAt, c.UpdatedAt)
 	if IsUniqueViolation(err) {
 		return ErrDuplicateName
 	}
@@ -171,7 +183,7 @@ func (s *Store) CreateCollection(ctx context.Context, c *Collection) error {
 
 // SaveCollection updates a collection's mutable fields (name, query,
 // ordered, description, sync_max_bitrate, sync_transcode_video,
-// default_view, columns) and updated_at; owner_id, type and membership are
+// default_view, columns, volume_leveling_off) and updated_at; owner_id, type and membership are
 // immutable. A rename colliding with the owner's existing collection
 // returns ErrDuplicateName.
 //
@@ -188,8 +200,8 @@ func (s *Store) SaveCollection(ctx context.Context, c *Collection) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx,
-		"UPDATE collections SET name = ?, query = ?, ordered = ?, description = ?, sync_max_bitrate = ?, sync_transcode_video = ?, default_view = ?, columns = ?, updated_at = ? WHERE id = ?",
-		c.Name, c.Query, b2i(c.Ordered), c.Description, c.SyncMaxBitrate, c.SyncTranscodeVideo, c.DefaultView, cols, c.UpdatedAt, c.ID)
+		"UPDATE collections SET name = ?, query = ?, ordered = ?, description = ?, sync_max_bitrate = ?, sync_transcode_video = ?, default_view = ?, columns = ?, volume_leveling_off = ?, updated_at = ? WHERE id = ?",
+		c.Name, c.Query, b2i(c.Ordered), c.Description, c.SyncMaxBitrate, c.SyncTranscodeVideo, c.DefaultView, cols, b2i(c.VolumeLevelingOff), c.UpdatedAt, c.ID)
 	if IsUniqueViolation(err) {
 		return ErrDuplicateName
 	}

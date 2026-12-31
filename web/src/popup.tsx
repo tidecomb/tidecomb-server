@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, mediaVersion } from "./api";
 import type { MediaFile, SearchParams } from "./api";
+import { boostDB, useBoost } from "./leveling";
 import { useQueue } from "./queue";
 import type { PlaySession } from "./routes";
 
@@ -86,7 +87,9 @@ export interface Source {
 
 export function useAudioSession(
   isPlayable: (f: MediaFile) => boolean,
-  autoAdvance: boolean
+  autoAdvance: boolean,
+  // Whether a collection has Volume Leveling on.
+  levels: (collection: string) => boolean
 ): AudioControl {
   const [session, setSession] = useState<AudioSession | undefined>();
   // Whether a detail page is currently displaying the playing file. The bar
@@ -167,6 +170,16 @@ export function useAudioSession(
     [session?.file.id]
   );
 
+  // Only for a song playing from a collection. The numbers are the ones the
+  // song started with: new ones wait for its next start, so its level never
+  // jumps by itself, while the setting takes effect at once.
+  const from = session?.source?.collection;
+  const applyBoost = useBoost(
+    elRef,
+    session && from && levels(from) ? boostDB(session.file.loudness) : 0,
+    session?.file.id
+  );
+
   const portal =
     host && session
       ? createPortal(
@@ -177,9 +190,10 @@ export function useAudioSession(
             controls
             autoPlay={session.started}
             preload="metadata"
-            onPlay={() =>
-              setSession((prev) => (prev && !prev.started ? { ...prev, started: true } : prev))
-            }
+            onPlay={() => {
+              applyBoost();
+              setSession((prev) => (prev && !prev.started ? { ...prev, started: true } : prev));
+            }}
             onEnded={onEnded}
             style={{ width: "100%" }}
           />,

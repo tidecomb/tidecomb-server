@@ -435,6 +435,10 @@ CREATE TABLE IF NOT EXISTS collections (
   -- (config.DefaultColumns) -- validated against config.ValidColumnKeys
   -- for the collection's type (collections.go's columns).
   columns TEXT NOT NULL DEFAULT '',
+  -- 1 = clients do not raise this collection's quiet songs. Stored as the
+  -- exception because leveling is on by default, existing collections
+  -- included. Audio collections only; see Collection.VolumeLeveling.
+  volume_leveling_off INTEGER NOT NULL DEFAULT 0,
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL,
   UNIQUE(owner_id, name)                  -- names unique PER OWNER, never global

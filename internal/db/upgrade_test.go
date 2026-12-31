@@ -583,6 +583,49 @@ func TestOpenUpgradesCollectionColumnsColumn(t *testing.T) {
 	}
 }
 
+// TestOpenUpgradesCollectionVolumeLeveling: a collection from before the
+// setting has it on if it is audio, and turning it off is kept.
+func TestOpenUpgradesCollectionVolumeLeveling(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	ctx := context.Background()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"DROP TABLE IF EXISTS collections", preColumnsCollectionsSchemaSQL,
+		`INSERT INTO collections(id, owner_id, name, type, created_at, updated_at)
+		 VALUES('c1','u1','Party Mix','audio',5,6), ('c2','u1','Clips','mixed',5,6)`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("building the old schema (%s): %v", stmt, err)
+		}
+	}
+	s.Close()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopening an old database: %v", err)
+	}
+	defer s2.Close()
+	for id, want := range map[string]bool{"c1": true, "c2": false} {
+		c, err := s2.GetCollection(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.VolumeLeveling() != want {
+			t.Errorf("%s: leveling %v after the upgrade, want %v", id, !want, want)
+		}
+	}
+	c, _ := s2.GetCollection(ctx, "c1")
+	c.VolumeLevelingOff = true
+	if err := s2.SaveCollection(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = s2.GetCollection(ctx, "c1"); c.VolumeLeveling() {
+		t.Error("turning it off was not kept")
+	}
+}
+
 // TestCollectionQueryRoundTrip: the criteria are mutable where the type is
 // not, so a saved search can be edited without being recreated.
 func TestCollectionQueryRoundTrip(t *testing.T) {

@@ -802,6 +802,9 @@ var lateCollectionColumns = []struct{ name, def string }{
 	// '' = fall back to the per-type default column set, which is what
 	// every collection written before this existed already behaves as.
 	{"columns", "TEXT NOT NULL DEFAULT ''"},
+	// 0 = volume leveling on, for the audio collections that already existed
+	// too: the maintainer chose on by default (TC-0266).
+	{"volume_leveling_off", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 // lateUserColumns are users columns that reached the schema after the

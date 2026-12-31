@@ -266,8 +266,16 @@ export default function App() {
   const patchCollection = (c: Collection) =>
     setCollections((prev) =>
       prev.map((x) =>
-        x.id === c.id && (x.item_count !== c.item_count || x.total_size !== c.total_size)
-          ? { ...x, item_count: c.item_count, total_size: c.total_size }
+        x.id === c.id && (x.item_count !== c.item_count ||
+          x.total_size !== c.total_size ||
+          x.volume_leveling !== c.volume_leveling)
+          ? {
+              ...x,
+              item_count: c.item_count,
+              total_size: c.total_size,
+              // Read during playback, so a change made elsewhere is picked up.
+              volume_leveling: c.volume_leveling,
+            }
           : x
       )
     );
@@ -322,7 +330,8 @@ export default function App() {
   // error #310 the moment you sign in — which is exactly what happened.
   const audio = useAudioSession(
     (f) => libMounted[f.library] !== false,
-    loadAutoAdvance()
+    loadAutoAdvance(),
+    (id) => !!collections.find((c) => c.id === id)?.volume_leveling
   );
   const libColumns = Object.fromEntries(
     libs.map((l) => [l.id, resolveColumns(l.type, l.columns)])

@@ -292,6 +292,11 @@ var capabilities = []string{
 	// (TC-0266). Advertised so a client offers the setting only on a server that
 	// will ever send the numbers.
 	"audio.loudness",
+	// `volume_leveling` on Collection/CollectionCreate/CollectionPatch, audio
+	// collections only and on by default. Advertised because an older server
+	// ignores the field on write and never reports it: there, a missing value
+	// is not "off" and a client uses its own setting.
+	"collections.volume_leveling",
 }
 
 // versionInfo is the GET /api/version handshake payload.

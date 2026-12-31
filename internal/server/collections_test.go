@@ -19,6 +19,7 @@ type collResp struct {
 	SyncTranscodeVideo string   `json:"sync_transcode_video"`
 	DefaultView        string   `json:"default_view"`
 	Columns            []string `json:"columns"`
+	VolumeLeveling     bool     `json:"volume_leveling"`
 }
 
 func decodeColl(t *testing.T, w interface{ Bytes() []byte }, into any) {
@@ -248,6 +249,52 @@ func TestCollectionSyncTranscodeVideo(t *testing.T) {
 		if got.SyncTranscodeVideo != "" {
 			t.Fatalf("PATCH did not clear the mode: %+v", got)
 		}
+	}
+}
+
+// TestCollectionVolumeLeveling: on by default for an audio collection, off
+// when asked at creation or later, and never on for another type.
+func TestCollectionVolumeLeveling(t *testing.T) {
+	h, _, _ := testServer(t)
+	createUser(t, h, `{"username":"u1","password":"passphrase1"}`)
+	u1 := login(t, h, "u1", "passphrase1")
+	send := func(method, path, body string, code int) collResp {
+		t.Helper()
+		w := jsonReq(t, h, method, path, body, u1)
+		if w.Code != code {
+			t.Fatalf("%s %s: got %d, want %d (%s)", method, body, w.Code, code, w.Body)
+		}
+		var c collResp
+		if code == http.StatusOK {
+			decodeColl(t, w.Body, &c)
+		}
+		return c
+	}
+	const colls = "/api/collections"
+	c := send("POST", colls, `{"name":"Tunes","type":"audio"}`, 200)
+	if !c.VolumeLeveling {
+		t.Error("a new audio collection must have it on")
+	}
+	if c := send("POST", colls, `{"name":"Quiet","type":"audio","volume_leveling":false}`, 200); c.VolumeLeveling {
+		t.Error("creation ignored false")
+	}
+	if c := send("PATCH", colls+"/"+c.ID, `{"volume_leveling":false}`, 200); c.VolumeLeveling {
+		t.Error("PATCH ignored false")
+	}
+	if c := send("PATCH", colls+"/"+c.ID, `{"description":"x"}`, 200); c.VolumeLeveling {
+		t.Error("an unrelated PATCH turned it back on")
+	}
+	if c := send("PATCH", colls+"/"+c.ID, `{"volume_leveling":true}`, 200); !c.VolumeLeveling {
+		t.Error("PATCH ignored true")
+	}
+	for _, typ := range []string{"video", "photo", "mixed"} {
+		send("POST", colls, `{"name":"Bad","type":"`+typ+`","volume_leveling":true}`, 400)
+		c := send("POST", colls, `{"name":"`+typ+`","type":"`+typ+`"}`, 200)
+		if c.VolumeLeveling {
+			t.Errorf("%s collection has it on", typ)
+		}
+		send("PATCH", colls+"/"+c.ID, `{"volume_leveling":true}`, 400)
+		send("PATCH", colls+"/"+c.ID, `{"volume_leveling":false}`, 200)
 	}
 }
 

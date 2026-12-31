@@ -79,13 +79,17 @@ type collectionInfo struct {
 	// Columns is the ordered list-view column selection, or nil/empty to
 	// fall back to the per-type default — mirroring a library's Columns
 	// exactly, down to the validator (see columns).
-	Columns   []string `json:"columns"`
-	CreatedAt int64    `json:"created_at"`
-	UpdatedAt int64    `json:"updated_at"`
-	ItemCount int      `json:"item_count"`
-	TotalSize int64    `json:"total_size"`
-	IsOwner   bool     `json:"is_owner"`
-	Role      string   `json:"role"` // caller's effective role: owner|admin|viewer
+	Columns []string `json:"columns"`
+	// VolumeLeveling is whether a client raises this collection's quiet songs
+	// as it plays them (TC-0266). On unless turned off for an audio
+	// collection; always false for any other type.
+	VolumeLeveling bool   `json:"volume_leveling"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
+	ItemCount      int    `json:"item_count"`
+	TotalSize      int64  `json:"total_size"`
+	IsOwner        bool   `json:"is_owner"`
+	Role           string `json:"role"` // caller's effective role: owner|admin|viewer
 	// Kinds breaks ItemCount down by the members' own media kind (video/photo/
 	// audio), for the management page's kind-breakdown column. Present only
 	// when asked for (collInfo's withKinds) — like TotalSize, it costs an
@@ -251,6 +255,7 @@ func (s *Server) collInfo(ctx context.Context, id identity, c *db.Collection, ro
 		SyncTranscodeVideo: c.SyncTranscodeVideo,
 		DefaultView:        c.DefaultView,
 		Columns:            c.Columns,
+		VolumeLeveling:     c.VolumeLeveling(),
 		CreatedAt:          c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		ItemCount: int(count), TotalSize: size, Kinds: kinds,
 		IsOwner: callerUserID != "" && callerUserID == c.OwnerID,
@@ -398,6 +403,20 @@ func syncMaxBitrate(collType, s string) (string, error) {
 		return "", fmt.Errorf("sync_max_bitrate is only valid on an audio or mixed collection, not %s", collType)
 	}
 	return s, nil
+}
+
+// volumeLevelingOff turns a requested volume_leveling into what is stored.
+// Unset is the default, on. Turning it on is refused for a collection that is
+// not audio-only, which never levels; turning it off there changes nothing and
+// is accepted, so a client can send back what it read.
+func volumeLevelingOff(collType string, on *bool) (bool, error) {
+	if on == nil || collType != string(config.MediaTypeAudio) {
+		if on != nil && *on {
+			return false, fmt.Errorf("volume_leveling is only valid on an audio collection, not %s", collType)
+		}
+		return false, nil
+	}
+	return !*on, nil
 }
 
 // syncTranscodeVideoValues are the sync_transcode_video modes a collection
@@ -552,6 +571,7 @@ func (s *Server) handleCollectionCreate(w http.ResponseWriter, r *http.Request) 
 		SyncTranscodeVideo string   `json:"sync_transcode_video"`
 		DefaultView        string   `json:"default_view"`
 		Columns            []string `json:"columns"`
+		VolumeLeveling     *bool    `json:"volume_leveling"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid request body")
@@ -609,12 +629,17 @@ func (s *Server) handleCollectionCreate(w http.ResponseWriter, r *http.Request) 
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	levelingOff, err := volumeLevelingOff(typ, body.VolumeLeveling)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	now := time.Now().Unix()
 	c := db.Collection{
 		OwnerID: id.userID, Name: name, Type: typ,
 		Membership: membership, Query: query, Ordered: ordered,
 		Description: strings.TrimSpace(body.Description), SyncMaxBitrate: bitrateCap,
-		SyncTranscodeVideo: transcodeMode, DefaultView: view, Columns: cols,
+		SyncTranscodeVideo: transcodeMode, DefaultView: view, Columns: cols, VolumeLevelingOff: levelingOff,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.CreateCollection(r.Context(), &c); err != nil {
@@ -660,6 +685,7 @@ func (s *Server) handleCollectionUpdate(w http.ResponseWriter, r *http.Request) 
 		SyncTranscodeVideo *string   `json:"sync_transcode_video"`
 		DefaultView        *string   `json:"default_view"`
 		Columns            *[]string `json:"columns"`
+		VolumeLeveling     *bool     `json:"volume_leveling"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid request body")
@@ -729,6 +755,14 @@ func (s *Server) handleCollectionUpdate(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		c.Columns = cols
+	}
+	if body.VolumeLeveling != nil {
+		levelingOff, err := volumeLevelingOff(c.Type, body.VolumeLeveling)
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		c.VolumeLevelingOff = levelingOff
 	}
 	c.UpdatedAt = time.Now().Unix()
 	if err := s.store.SaveCollection(r.Context(), c); err != nil {
