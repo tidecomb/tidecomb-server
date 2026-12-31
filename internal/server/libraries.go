@@ -593,6 +593,9 @@ func (s *Server) handleLibraryDelete(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusConflict, "a scan is queued or running for this library")
 		return
 	}
+	// Measuring loudness writes only to rows that exist, so it is stopped
+	// rather than being a reason to refuse.
+	s.loudness.forget(id)
 	if err := s.store.DeleteLibrary(r.Context(), id); err != nil {
 		s.internalError(w, err)
 		return

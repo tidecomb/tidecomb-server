@@ -144,6 +144,7 @@ topic's file from this table first.
 | Lossless rotation | `rotation.md` |
 | Refresh, validate, restore metadata | `file-refresh.md` |
 | Ingest, uploads, device tokens | `ingest.md` |
+| Audio loudness: measuring it, when it is kept or dropped | `scan-jobs.md` (Loudness), `go doc ./internal/loudness` |
 | Go packages `mp4tags`, `telemetry`, `metrics`, `dateset`, `schedule`, `discovery`, `db` | the package's `doc.go` (`go doc ./internal/<pkg>`); `go-package-docs.md` |
 | Scan pipeline, change and move detection, ratings, offline libraries | `TC-0192` (Architecture and design decisions) |
 | Schema, FTS5, access layer, versioning | `TC-0193` (Database design) |

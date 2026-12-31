@@ -24,6 +24,7 @@
 // Smart cut (smartcut_test.go): every source in a matrix of encoder settings,
 // cut three ways. Encode (encode_test.go): both profiles over eight inputs.
 // HLS (hls_test.go): stream copy, audio-only and full re-encode, plus a seek.
+// Loudness (loudness_test.go): loud, quiet and silent files of a known level.
 // Pictures are compared by PSNR computed in Go from raw frames
 // (media_test.go), because ffmpeg's psnr filter misreads B-frame streams.
 //

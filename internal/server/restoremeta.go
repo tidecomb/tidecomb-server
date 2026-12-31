@@ -152,7 +152,7 @@ func (s *Server) handleRestoreMetadata(w http.ResponseWriter, r *http.Request) {
 	// Re-derive the record from the file as written, exactly as every edit
 	// does (see handleFileUpdate for why the context outlives the request).
 	refreshCtx := context.WithoutCancel(r.Context())
-	checked, missing, err := scan.RefreshFile(refreshCtx, s.store, *lib, f.ID)
+	checked, missing, err := scan.RefreshReplacedFile(refreshCtx, s.store, *lib, f.ID)
 	if err != nil {
 		slog.ErrorContext(refreshCtx, "reindexing after a metadata restore",
 			"library", f.Library, "path", f.Path, "err", err)

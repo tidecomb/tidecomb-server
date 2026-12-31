@@ -192,7 +192,7 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, fid := range ids {
-			checked, missing, rerr := scan.RefreshFile(ctx, s.store, *lib, fid)
+			checked, missing, rerr := scan.RefreshReplacedFile(ctx, s.store, *lib, fid)
 			if rec := recFor(library); rec != nil && checked {
 				rec.integrity(scan.Incomplete{ID: fid, Path: pathByID[fid], Missing: missing})
 			}

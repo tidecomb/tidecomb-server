@@ -19,6 +19,7 @@ type FileRow struct {
 	Mtime   int64
 	Size    int64
 	Type    string // the file's own media kind; set by ResolveFiles
+	Csig    string // stored content signature; set by PendingFiles and SignedFiles
 }
 
 // SearchFiles returns the documents matching the pure WHERE clause
@@ -300,6 +301,14 @@ func (s *Store) FileIdentity(ctx context.Context, id string) (rel string, mtime,
 	return
 }
 
+// StoredCsig returns one file's stored content signature, "" when it has none.
+func (s *Store) StoredCsig(ctx context.Context, id string) (string, error) {
+	var sig string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(doc->>'csig','') FROM files WHERE id = ?`, id).Scan(&sig)
+	return sig, err
+}
+
 // FileIDByPath returns the record id at a library-relative path, and
 // whether one exists. It is the inverse of FileIdentity.
 //
@@ -469,20 +478,12 @@ type StaleFile struct {
 	Size int64
 }
 
-// SignedFile is one indexed file paired with the content signature stored
-// for it: what `tidecomb scan --verify` needs to re-check it, namely the stat to
-// extract against and the signature to compare against fresh bytes.
-type SignedFile struct {
-	FileRow
-	Csig string
-}
-
 // SignedFiles returns every file in a library with its stored content
 // signature, for the --verify content check. Rows that have never had a
 // signature computed come back with Csig == ""; the caller treats those as
 // needing extraction, since they need a signature for move detection
 // regardless.
-func (s *Store) SignedFiles(ctx context.Context, library string) ([]SignedFile, error) {
+func (s *Store) SignedFiles(ctx context.Context, library string) ([]FileRow, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, doc->>'path', doc->>'mtime', doc->>'size', COALESCE(doc->>'csig','')
 		 FROM files WHERE library = ?`, library)
@@ -490,9 +491,9 @@ func (s *Store) SignedFiles(ctx context.Context, library string) ([]SignedFile, 
 		return nil, err
 	}
 	defer rows.Close()
-	var out []SignedFile
+	var out []FileRow
 	for rows.Next() {
-		var f SignedFile
+		var f FileRow
 		f.Library = library
 		if err := rows.Scan(&f.ID, &f.Path, &f.Mtime, &f.Size, &f.Csig); err != nil {
 			return nil, err
@@ -726,7 +727,7 @@ func (s *Store) DeleteFile(ctx context.Context, library, id string) (bool, error
 // even when mtime does not. An edit that preserves *both* is only
 // detectable by content, which is what `tidecomb scan --verify` is for.
 func (s *Store) PendingFiles(ctx context.Context, library string, force bool) ([]FileRow, error) {
-	q := `SELECT id, doc->>'path', doc->>'mtime', doc->>'size' FROM files WHERE library = ?`
+	q := `SELECT id, doc->>'path', doc->>'mtime', doc->>'size', COALESCE(doc->>'csig','') FROM files WHERE library = ?`
 	if !force {
 		// Both IS NULL arms are load-bearing, not defensive: in SQL a
 		// comparison against NULL yields NULL, which is falsy, so a row
@@ -745,7 +746,7 @@ func (s *Store) PendingFiles(ctx context.Context, library string, force bool) ([
 	for rows.Next() {
 		var r FileRow
 		r.Library = library
-		if err := rows.Scan(&r.ID, &r.Path, &r.Mtime, &r.Size); err != nil {
+		if err := rows.Scan(&r.ID, &r.Path, &r.Mtime, &r.Size, &r.Csig); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

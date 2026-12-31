@@ -168,8 +168,9 @@ type Server struct {
 	// trustedProxies and secureCookies: see Options and clientip.go.
 	trustedProxies trustedProxies
 	secureCookies  bool
-	scans          *scanner   // in-flight background library scans
-	scanGate       scanGate   // one library scan at a time, FIFO (scanjob.go)
+	scans          *scanner // in-flight background library scans
+	scanGate       scanGate // one library scan at a time, FIFO (scanjob.go)
+	loudness       *loudnessRuns
 	converts       *converter // the one in-flight photo conversion pass
 	// installs are in-flight optional-component downloads, one per
 	// component at a time. See setupjob.go.
@@ -542,6 +543,7 @@ func newServer(o Options) (*Server, http.Handler) {
 		qc:               newQualityChecker(),
 		cuts:             newCutter(),
 		artworkRuns:      newArtworkRuns(),
+		loudness:         newLoudnessRuns(),
 
 		fallbackFlagMode:   o.Transcode.Mode,
 		transcodeMaxWidth:  o.Transcode.MaxWidth,
@@ -582,6 +584,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	s.similarRuns.onDone = s.recordJob
 	s.scanAll.onDone = s.recordJob
 	s.artworkRuns.onDone = s.recordJob
+	s.loudness.onDone = s.recordJob
 	if host, err := os.Hostname(); err == nil {
 		s.hostName = discovery.InstanceName(host)
 	} else {

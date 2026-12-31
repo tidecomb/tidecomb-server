@@ -211,7 +211,7 @@ func commitCutResult(ctx context.Context, s *db.Store, lib config.Library, id, r
 		return out, fmt.Errorf(
 			"original retired to trash but could not place the cut result (left at %s): %w", tmp, err)
 	}
-	_, _, err := RefreshFile(ctx, s, lib, id)
+	_, _, err := RefreshReplacedFile(ctx, s, lib, id)
 	if err != nil {
 		slog.Error(label, "path", rel, "verb", "save_cut",
 			"remux_elapsed", remuxElapsed, "reindex_elapsed", time.Since(reindexStart),

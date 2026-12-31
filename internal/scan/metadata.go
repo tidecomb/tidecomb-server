@@ -157,6 +157,7 @@ type pendingFile struct {
 	mtime int64
 	size  int64
 	kind  config.MediaType
+	csig  string // the signature stored for the file, "" when it has none
 	// nameRel is the library-relative path that *path-derived* metadata is
 	// taken from, when that differs from where the bytes currently are.
 	// Empty means "same as rel", which is every case but one.
@@ -182,20 +183,24 @@ func (j pendingFile) nameOf() string {
 
 // fileUpdate is a computed metadata update for one file.
 type fileUpdate struct {
-	id         string
-	rel        string // library-relative path, for --verbose reporting
-	set        map[string]any
-	unset      map[string]any
-	csig       string            // content signature (persisted even when extraction fails)
-	checked    bool              // the completeness check ran on this file
-	missing    int64             // bytes the container declares past the end of the file
-	replays    bool              // the edit list replays media (only meaningful when checked)
-	integrity  mp4tags.Integrity // the full completeness verdict (only meaningful when checked)
-	failed     bool
-	reason     string // why extraction failed; only meaningful when failed
-	normalized bool   // tags were rewritten from QuickTime keys to iTunes form
-	backfilled bool   // a date tag was written, derived from mtime, because none existed
-	embedded   bool   // a default thumbnail was embedded, because the video had no cover at all
+	id        string
+	rel       string // library-relative path, for --verbose reporting
+	set       map[string]any
+	unset     map[string]any
+	csig      string            // content signature (persisted even when extraction fails)
+	checked   bool              // the completeness check ran on this file
+	missing   int64             // bytes the container declares past the end of the file
+	replays   bool              // the edit list replays media (only meaningful when checked)
+	integrity mp4tags.Integrity // the full completeness verdict (only meaningful when checked)
+	failed    bool
+	reason    string // why extraction failed; only meaningful when failed
+	// audioChanged: an audio file's bytes, as this pass found them and before
+	// it wrote anything itself, are not the ones its record describes. Its
+	// measured loudness no longer applies.
+	audioChanged bool
+	normalized   bool // tags were rewritten from QuickTime keys to iTunes form
+	backfilled   bool // a date tag was written, derived from mtime, because none existed
+	embedded     bool // a default thumbnail was embedded, because the video had no cover at all
 
 	// backfillAttempted and backfillFailReason report a date-backfill
 	// verdict up to writeUpdates so it can call noteBackfillOutcome — set
@@ -495,6 +500,19 @@ func RefreshFile(ctx context.Context, s *db.Store, lib config.Library, id string
 	return refreshFile(ctx, s, lib, id, extractOptionsFor(ctx, s, lib))
 }
 
+// RefreshReplacedFile is RefreshFile for a file whose audio may not be what its
+// record describes: a cut, a repair, a conversion, tags restored into a replaced
+// file, or a re-read the user asked for. It drops the measured loudness when the
+// file's signature has moved, and the job after the next scan measures it again.
+//
+// RefreshFile itself keeps the loudness, because it follows the server's own tag
+// writes: those move the signature too, and leave the audio alone.
+func RefreshReplacedFile(ctx context.Context, s *db.Store, lib config.Library, id string) (checked bool, missing int64, err error) {
+	opts := extractOptionsFor(ctx, s, lib)
+	opts.replaced = true
+	return refreshFile(ctx, s, lib, id, opts)
+}
+
 // RefreshFileKeepDate is RefreshFile without the date backfill, for the
 // re-read after a write that must not date the file: the write has moved
 // mtime, so a backfill now would record the time of the edit as the time of
@@ -521,6 +539,11 @@ func refreshFile(ctx context.Context, s *db.Store, lib config.Library, id string
 
 	kind, _ := KindForExt(rel)
 	j := pendingFile{id: id, rel: rel, mtime: mtime, size: size, kind: kind}
+	if opts.replaced {
+		if j.csig, err = s.StoredCsig(ctx, id); err != nil {
+			return false, 0, fmt.Errorf("loading file %s: %w", id, err)
+		}
+	}
 	var u fileUpdate
 	if kind == config.MediaTypePhoto {
 		b := extractPhotoBatch(lib, []pendingFile{j})
@@ -560,6 +583,9 @@ func refreshFile(ctx context.Context, s *db.Store, lib config.Library, id string
 	}
 	u.set["mtime"] = mtime
 	u.set["size"] = size
+	if opts.replaced && u.audioChanged {
+		u.unset["loudness"] = ""
+	}
 
 	if err := s.ApplyPatches(ctx, []db.Patch{patchFor(u)}); err != nil {
 		return u.checked, u.missing, fmt.Errorf("updating file %s: %w", id, err)
@@ -723,7 +749,7 @@ func verifiedPendingFiles(ctx context.Context, s *db.Store, lib config.Library, 
 		replays bool  // the edit-list verdict; only meaningful when checked
 		verdict mp4tags.Integrity
 	}
-	in := make(chan db.SignedFile)
+	in := make(chan db.FileRow)
 	out := make(chan result)
 	var wg sync.WaitGroup
 	for i := 0; i < opts.workers(); i++ {
@@ -737,7 +763,7 @@ func verifiedPendingFiles(ctx context.Context, s *db.Store, lib config.Library, 
 				// it too, and treating it as changed would re-queue it on
 				// every verify pass forever.
 				changed := err == nil && sig != r.Csig
-				v := result{job: jobFor(r.FileRow), changed: changed}
+				v := result{job: jobFor(r), changed: changed}
 				if !changed && err == nil && integrityCheckable(r.Path) {
 					v.checked, v.verdict, v.replays = true, inspect(abs), replaysMedia(abs)
 					v.missing = v.verdict.Missing
@@ -797,7 +823,7 @@ func verifiedPendingFiles(ctx context.Context, s *db.Store, lib config.Library, 
 // extractor from the file's own extension.
 func jobFor(r db.FileRow) pendingFile {
 	kind, _ := KindForExt(r.Path)
-	return pendingFile{id: r.ID, rel: r.Path, mtime: r.Mtime, size: r.Size, kind: kind}
+	return pendingFile{id: r.ID, rel: r.Path, mtime: r.Mtime, size: r.Size, kind: kind, csig: r.Csig}
 }
 
 // writeUpdates drains computed updates into batched patch transactions.
@@ -818,6 +844,11 @@ func writeUpdates(ctx context.Context, s *db.Store, jobs []pendingFile,
 
 	done := 0
 	for u := range updates {
+		// The measured loudness goes when the file changed outside the server.
+		// A moved or touched file has the same signature and keeps it. A full
+		// rebuild drops every one, which is all it takes to have them measured
+		// again, and a cancelled job then leaves the rest for the next scan.
+		dropLoudness := u.audioChanged || opts.Mode == SelectAll
 		done++
 		opts.report(PhaseMetadata, done, len(jobs))
 		if opts.Verbose {
@@ -849,9 +880,16 @@ func writeUpdates(ctx context.Context, s *db.Store, jobs []pendingFile,
 			// Persist the content signature even for files whose metadata
 			// could not be extracted, so they are still move-detectable.
 			if u.csig != "" {
-				patches = append(patches, db.Patch{ID: u.id, Set: map[string]any{"csig": u.csig}})
+				p := db.Patch{ID: u.id, Set: map[string]any{"csig": u.csig}}
+				if dropLoudness {
+					p.Unset = []string{"loudness"}
+				}
+				patches = append(patches, p)
 			}
 		} else {
+			if dropLoudness {
+				u.unset["loudness"] = ""
+			}
 			patches = append(patches, patchFor(u))
 			res.Updated++
 			if u.normalized {
@@ -929,11 +967,19 @@ func extractAV(lib config.Library, j pendingFile, probe, audio bool, opts Extrac
 	// fast otherwise, leaving the file to be read via the ffprobe fallback
 	// below). See TC-0001.
 	normalized := false
+	// The signature of the file as found, for the same reason: whether its
+	// audio changed is a question about what somebody else did to it.
+	csig, rewritten := "", false
+	if audio {
+		csig, _ = ContentSignature(abs)
+	}
+	audioChanged := csig != "" && csig != j.csig
 	// Nor a file whose edit list replays media: the normalize remux reads
 	// it through ffmpeg, which would write the repeat into the file for
 	// good. Repair file fixes the edit list first.
 	if opts.Normalize && missing == 0 && !replays && mp4Exts[strings.ToLower(filepath.Ext(j.rel))] {
 		if changed, err := tagnormalize.Normalize(abs); err == nil && changed {
+			rewritten = true
 			if st, err := os.Stat(abs); err == nil {
 				normalized = true
 				// The remux preserves mode (internal/fsattr) but not mtime,
@@ -946,7 +992,9 @@ func extractAV(lib config.Library, j pendingFile, probe, audio bool, opts Extrac
 		}
 	}
 
-	csig, _ := ContentSignature(abs)
+	if !audio || rewritten {
+		csig, _ = ContentSignature(abs)
+	}
 	tags := &mp4tags.Tags{}
 	var tech *mediainfo.Tech
 
@@ -973,7 +1021,7 @@ func extractAV(lib config.Library, j pendingFile, probe, audio bool, opts Extrac
 	}
 	if !tagsOK && !techOK {
 		return fileUpdate{id: j.id, rel: j.rel, csig: csig, checked: checked, missing: missing, replays: replays, integrity: verdict,
-			failed: true, reason: extractFailReason(ext, mp4Container, probe, tagErr, techErr)}
+			audioChanged: audioChanged, failed: true, reason: extractFailReason(ext, mp4Container, probe, tagErr, techErr)}
 	}
 	if audio {
 		fillAudioTags(tags, tech, j.nameOf())
@@ -1084,7 +1132,7 @@ func extractAV(lib config.Library, j pendingFile, probe, audio bool, opts Extrac
 		fs.putLocation(lat, lon, alt, nil, acc)
 	}
 	u := fs.result(j.id, j.rel)
-	u.csig = csig
+	u.csig, u.audioChanged = csig, audioChanged
 	u.checked, u.missing, u.replays, u.integrity = checked, missing, replays, verdict
 	if normalized || backfilled || embedAttempted {
 		// The remux/backfill/embed write changed the file; keep the

@@ -53,6 +53,10 @@ func TestToolchain(t *testing.T) {
 	if !strings.Contains(filters, " libvmaf ") {
 		t.Errorf("ffmpeg has no libvmaf filter: the encode quality check cannot run")
 	}
+	info["filter_ebur128"] = strings.Contains(filters, " ebur128 ")
+	if !strings.Contains(filters, " ebur128 ") {
+		t.Errorf("ffmpeg has no ebur128 filter: loudness cannot be measured")
+	}
 	decoders, _ := ffmpeg("-decoders")
 	info["decoder_libdav1d"] = strings.Contains(decoders, " libdav1d ")
 	info["bsf_trace_headers"] = func() bool { o, _ := ffmpeg("-bsfs"); return strings.Contains(o, "trace_headers") }()

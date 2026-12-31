@@ -1247,6 +1247,12 @@ paths:
         a delete, and the conversions, transcriptions, encodes and cuts a
         running scan refuses. A server shutdown ends a queued scan with an
         `error` and no `result`.
+
+        A scan that succeeds then starts a job of its own (`loudness:<id>` in
+        the Job Queue, cancellable) when the library has audio files whose
+        loudness has not been measured. The scan is over by then: the library
+        is not busy, and other scans do not wait. Mode `all` drops every stored
+        measurement, so each file is measured again.
       parameters:
         - $ref: "#/components/parameters/LibraryId"
       requestBody:
@@ -6020,16 +6026,16 @@ components:
       required: [id, kind, title, state, started_at, cancellable]
       properties:
         id: { type: string, description: "\"<kind>:<scope>\" — e.g. \"encode:global\", \"scan:<library id>\", \"cut:<file id>\". Stable for the job's lifetime; mint no id yourself, read it from here." }
-        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork] }
+        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork, loudness] }
         title: { type: string, description: "Short, kind-level (\"Library scan\", \"Photo conversion\"), except encode which folds in the profile name (\"Batch encode: Archive\")." }
         state: { type: string, enum: [running, cancelled], description: "GET /jobs only ever lists running jobs, so \"running\" is the only state seen there; \"cancelled\" appears only in DELETE's response, for the two kinds whose registry forgets a cancelled job immediately." }
-        library: { type: string, description: "Set for a job scoped to exactly one library (scan, and cut/transcribe once resolved to their file's library)." }
+        library: { type: string, description: "Set for a job scoped to exactly one library (scan, loudness, and cut/transcribe once resolved to their file's library)." }
         libraries: { type: array, items: { type: string }, description: "Set instead of library for the batch-style kinds (convert, transcribebatch, encode, scanall), which can span several. install and similar set neither: similar only reads files, across every library holding its kind, so any signed-in caller sees it running." }
         done: { type: integer, description: "Files completed so far, for the kinds that report a file count." }
         total: { type: integer, description: "Files planned, for the kinds that report a file count. 0 means unknown/not applicable, not zero work." }
         percent: { type: integer, description: "0-100. For transcribe, whisper's own coarse percentage. For encode/cut, the batch's file-count percentage with a live in-file fraction folded on top where that job actually re-encodes. 0 (and absent from the response) means no percentage is available yet for this job, not 0% progress — the web client's progress bar falls back to an indeterminate/elapsed-time display in that case, never to a stalled-looking empty bar." }
         current_file: { type: string, description: "The file currently being worked on, resolved to a library-relative path. Present only when the caller holds write access on that file's library; a path is never returned to a read-only viewer." }
-        phase: { type: string, enum: [encoding, quality_check, scanning, waiting, scanning_library, queued], description: "Set by encode, similar, scanall and scan. Scan: queued while it waits for another library's scan to finish (absent once it starts). Scanall: waiting while another library scan finishes first, scanning_library while it scans one; its done/total count libraries, not files. Encode: quality_check while the vidqc check runs after the file committed: done is held back and percent is 0 until it ends, so show indeterminate progress (\"Checking quality…\") — vidqc reports none. Similar: always scanning, with no done/total/percent — the scan reports no progress, so show it as indeterminate for its whole run. Absent on other kinds and on older servers." }
+        phase: { type: string, enum: [encoding, quality_check, scanning, waiting, scanning_library, queued], description: "Set by encode, similar, scanall, scan and loudness. Scan: queued while it waits for another library's scan to finish (absent once it starts). Loudness: queued while another library is being measured (absent once it starts). Scanall: waiting while another library scan finishes first, scanning_library while it scans one; its done/total count libraries, not files. Encode: quality_check while the vidqc check runs after the file committed: done is held back and percent is 0 until it ends, so show indeterminate progress (\"Checking quality…\") — vidqc reports none. Similar: always scanning, with no done/total/percent — the scan reports no progress, so show it as indeterminate for its whole run. Absent on other kinds and on older servers." }
         started_at: { type: integer, description: "Unix seconds." }
         finished_at: { type: integer, description: "Unix seconds. Absent while running." }
         cancellable: { type: boolean, description: "A static fact per kind, not derived per job. False for scan (no cancel machinery exists yet); true for every other kind." }
@@ -6048,7 +6054,7 @@ components:
       properties:
         id: { type: integer, format: int64, description: "History row id. Not a live job id." }
         job_id: { type: string, description: "The \"<kind>:<scope>\" id it ran under. Not unique across history — the same library is scanned many times." }
-        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork] }
+        kind: { type: string, enum: [scan, convert, install, transcribe, transcribebatch, encode, cut, similar, scanall, artwork, loudness] }
         title: { type: string }
         state:
           type: string
@@ -6077,7 +6083,8 @@ components:
             row. Shapes (all fields optional; a client must tolerate absent
             ones and unknown kinds): scan {mode, found, added, updated,
             moved, unchanged, purged, total_size, meta_pending,
-            meta_updated, meta_failed, meta_incomplete, ...}; convert
+            meta_updated, meta_failed, meta_incomplete, ...}; loudness
+            {measured, silent, unreadable, skipped}; convert
             {format, quality, backend, result: {requested, converted,
             skipped[], failed[]}}; transcribe {file, cues, language,
             written}; transcribebatch {requested, transcribed, skipped[],
@@ -6842,7 +6849,7 @@ components:
           # Keep in step with the `capabilities` list in internal/server/version.go,
           # which is the source of truth. This example previously fell six
           # entries behind it -- do not let that recur.
-          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "collections.layout", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "library.effective_sort", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform"]
+          example: ["search", "stream", "thumbnails", "tree", "tags.edit", "chapters.edit", "batch.edit", "users", "collections", "collections.mixed", "search.random", "files.delete", "trash.manage", "files.dedupe", "files.upload", "auth.device_tokens", "tags.gps", "collections.sync_max_bitrate", "collections.sync_transcode_video", "collections.default_view", "collections.columns", "collections.layout", "video.keyframes", "video.cut", "video.encoding_profiles", "video.encoding_apply", "video.smart_cut", "subtitles.edit", "subtitles.delete", "subtitles.add", "waveform", "audio.cut", "library.effective_sort", "jobs.history", "scan.all", "video.encode_quality_check", "tools.similar", "files.validate", "files.restore_metadata", "files.repair", "artwork.lookup", "files.transform", "audio.loudness"]
         server_id:
           type: string
           pattern: "^[0-9a-f]{24}$"
@@ -7003,6 +7010,7 @@ components:
             artwork, which is the only cover art an audio file has; absent
             otherwise. A client can skip asking /files/{id}/thumb for an
             audio file without it, which would answer 404.
+        loudness: { $ref: "#/components/schemas/Loudness" }
         chapters:
           type: array
           items: { $ref: "#/components/schemas/Chapter" }
@@ -7146,6 +7154,42 @@ components:
                 name in each). Same rules as `musicbrainz_releasegroup_id`. A string of digits,
                 not a number.
               example: "1440650428"
+
+    Loudness:
+      type: object
+      description: |
+        How loud an audio file is (capability `audio.loudness`), for a client
+        that evens out the volume of a collection. The server sends
+        measurements only, never a boost: how much to raise a song, and to what
+        level, is the client's rule.
+
+        **Absent** until a job after a scan has measured the file, and absent
+        again after anything that may have altered the audio (a cut, a repair,
+        a file replaced outside the server, a rebuild of all metadata) until it
+        is next measured. A tag edit or a move keeps it. Play a file without
+        numbers at its own level.
+
+        A new measurement does **not** change the file, its `csig`, `size` or
+        `mtime`. A client that keeps files offline has to copy this from the
+        listing, and must not download the file again for it.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [measured, silent, unreadable]
+          description: >
+            measured: both numbers are present. silent: nothing in the file is
+            loud enough, or it is too short (under 0.4 s), to measure.
+            unreadable: it has no audio that can be decoded. The numbers are
+            absent for the last two; treat an unknown status the same way.
+        integrated_lufs:
+          type: number
+          description: Integrated loudness of the whole file (EBU R 128), in LUFS, to one decimal. Higher is louder.
+          example: -17.2
+        true_peak_dbtp:
+          type: number
+          description: Highest true peak of any channel, in dB relative to full scale, to one decimal. Can be 0 or above for a file mastered that loud.
+          example: -4.3
 
     SearchResponse:
       type: object

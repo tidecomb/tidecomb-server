@@ -527,6 +527,9 @@ export interface MediaFile {
   // artwork, the only cover art an audio file has. Absent means none, so
   // a client need not ask /thumb for it and get a 404.
   has_cover?: boolean;
+  // loudness is an audio file's measured loudness, absent until a job after a
+  // scan has measured it. The numbers are there only when status is "measured".
+  loudness?: { status: string; integrated_lufs?: number; true_peak_dbtp?: number };
   // cover_stream is set on a video file with an embedded cover picture
   // (the stream index the server renders its poster from).
   cover_stream?: number;
@@ -1981,7 +1984,8 @@ export type Job = {
   // Set only by encode: "quality_check" while its vidqc check runs, when
   // done is held back and percent is 0 — show indeterminate progress.
   // "scanning" for a similar-media run, which reports no progress at all.
-  // "queued" for a library scan waiting for another to finish (TC-0184).
+  // "queued" for a library scan waiting for another to finish (TC-0184), or a
+  // loudness job waiting for another library's.
   phase?: "encoding" | "quality_check" | "scanning" | "queued";
 };
 

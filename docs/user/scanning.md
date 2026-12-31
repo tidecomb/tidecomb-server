@@ -36,6 +36,29 @@ for the reason. Scan again once that is fixed. Each library can scan on a
 **schedule** (its page, *Schedule*), which runs the default Scan, never the
 slower two.
 
+### Measuring loudness
+
+After a scan, the server measures how loud each new audio file is, so that
+the apps can even out the volume of a collection where a few songs are much
+quieter than the rest. The files themselves are not changed.
+
+This reads each file from start to end, so the first time takes a while:
+about 45 minutes for 10,000 songs on a network drive, less on a local one.
+After that, only new and changed files are measured. It runs in the
+background at low priority, as its own job in *Settings → Job Queue*, one
+library at a time. Meanwhile other scans can run and you can use the library
+as usual.
+
+You can cancel the job there. What it has measured is kept, and the next scan
+carries on with the rest. `tidecomb scan` measures too, once every library is
+scanned; interrupting it is just as safe.
+
+A file keeps its measurement when you edit its tags or move it. It is
+measured again, after the next scan, when its audio may have changed: you cut
+or repaired it, or replaced it with another file. **Rebuild all metadata…**
+measures every file again. A silent file, or one that can't be decoded, is
+noted as such and not tried again until it changes.
+
 ### Scanning all libraries
 
 **Scan all…**, above the library list in *Settings → Libraries*, scans
