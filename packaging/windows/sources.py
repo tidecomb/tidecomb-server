@@ -133,7 +133,7 @@ def check_ffmpeg_build(manifest, files):
     if missing:
         die(f"ffmpeg was configured without {' '.join(missing)}, which ffmpeg.conf asks for")
     for name in ("ffmpeg.exe", "ffprobe.exe"):
-        if f"%s version {shared['FFMPEG_VERSION']} ".encode() not in files.get(f"bin/ffmpeg/{name}", b""):
+        if f"FFmpeg version {shared['FFMPEG_VERSION']}\0".encode() not in files.get(f"bin/ffmpeg/{name}", b""):
             die(f"{name} is not version {shared['FFMPEG_VERSION']}, which ffmpeg.conf names")
 
 
