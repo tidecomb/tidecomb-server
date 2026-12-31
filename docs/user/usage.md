@@ -430,7 +430,12 @@ every collection you own or that was shared with you. There you can:
   still listed here and in **Add to collection**.
 - **Sort by name**: puts groups first, then collections, each by name.
 
-Everything a drag does is also in the row's **⋯** menu. Deleting a group keeps its collections.
+Click a collection's name to open it. The pencil at the end of its row opens its settings; on a
+collection you can only read, it is an info icon that opens the same page without the form.
+**Settings → Libraries** works the same way.
+
+Without dragging: tick a collection, then use **Move up**, **Move down** or **Move selected to…**
+above the list. A group's pencil renames, moves or deletes it. Deleting a group keeps its collections.
 The arrangement is yours alone: it does not change a shared collection for anyone else, and the
 phone and tablet apps do not use it.
 

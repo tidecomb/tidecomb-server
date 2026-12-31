@@ -84,6 +84,7 @@ import {
   Modal,
   defaultSortForType,
   resolveColumns,
+  SettingsLink,
   sortableColumns,
   ViewKind,
   viewsForType,
@@ -2410,7 +2411,7 @@ function LibrariesPage({
             {libs.map((l) => (
               <tr key={l.id}>
                 <td>
-                  <a href={`#/libraries/${l.id}`}>{l.name}</a>
+                  <a href={paramsToHash({ library: l.id })} title={`Browse ${l.name}`}>{l.name}</a>
                 </td>
                 <td>{l.type}</td>
                 <td className={l.mounted ? undefined : "lib-offline"}>
@@ -2422,14 +2423,6 @@ function LibrariesPage({
                   {l.last_scan
                     ? new Date(l.last_scan * 1000).toLocaleString()
                     : "—"}
-                </td>
-                {/* The name opens the library's settings; Open browses it, as
-                    on the Collections list. Its own column, centred, so it
-                    sits apart from Scan. */}
-                <td className="lib-open">
-                  <a href={paramsToHash({ library: l.id })} title={`Browse ${l.name}`}>
-                    Open
-                  </a>
                 </td>
                 {canManage && (
                   <td className="row-actions">
@@ -2460,6 +2453,11 @@ function LibrariesPage({
                     />
                   </td>
                 )}
+                {/* The name browses the library; this opens its settings, as on
+                    the Collections list. */}
+                <td className="row-settings">
+                  <SettingsLink href={`#/libraries/${l.id}`} name={l.name} canEdit={canManage} />
+                </td>
               </tr>
             ))}
           </tbody>

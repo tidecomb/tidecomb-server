@@ -48,6 +48,7 @@ import {
   PlayControls,
   resolveColumns,
   SelectionActions,
+  SettingsLink,
   TableSelection,
   ViewKind,
   ViewSwitcher,
@@ -347,128 +348,12 @@ export function CreateCollectionModal({
 }
 
 // freezeConfirmText is the confirmation shown before freezing a saved
-// search — shared by EditCollectionModal's own Freeze button and the
-// settings page's danger zone, so the two surfaces never
-// drift on what this one-way action says it will do.
+// search, in the settings page's danger zone.
 function freezeConfirmText(name: string, count: number): string {
   return (
     `Freeze "${name}" into a static collection of ${count} ` +
     `file${count === 1 ? "" : "s"}? It stops updating and can be curated ` +
     `by hand from then on. This cannot be undone.`
-  );
-}
-
-// EditCollectionModal edits name/ordered/description of an existing
-// collection. Exported because a saved search has no CollectionView to
-// reach it from — its surface is the browse view — so the browse bar opens
-// this directly.
-export function EditCollectionModal({
-  collection,
-  onClose,
-  onSaved,
-  onFrozen,
-}: {
-  collection: Collection;
-  onClose: () => void;
-  onSaved: (c: Collection) => void;
-  // onFrozen, if given, is called instead of onSaved after a successful
-  // freeze. A dynamic collection's natural surface is this browse view;
-  // a static one's is CollectionView — so the caller needs to know a
-  // freeze happened (rather than an ordinary edit) so it can navigate.
-  onFrozen?: (c: Collection) => void;
-}) {
-  const dynamic = collection.membership === "dynamic";
-  const [name, setName] = useState(collection.name);
-  const [ordered, setOrdered] = useState(collection.ordered);
-  const [description, setDescription] = useState(collection.description);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  // Freezing is one-way and destructive-ish, so it gets its own button and
-  // its own confirmation rather than hiding inside Save. item_count is
-  // already the saved search's live, resolved count (collInfo re-runs the
-  // query), so the count in the confirmation is accurate right now —
-  // "show the count before doing it" needs no extra round trip.
-  const freeze = () => {
-    if (!confirm(freezeConfirmText(collection.name, collection.item_count))) return;
-    setBusy(true);
-    api
-      .freezeCollection(collection.id)
-      .then((c) => (onFrozen ? onFrozen(c) : onSaved(c)))
-      .catch((e) => {
-        setError(String(e.message ?? e));
-        setBusy(false);
-      });
-  };
-
-  const submit = () => {
-    if (!name.trim()) {
-      setError("Name cannot be empty.");
-      return;
-    }
-    setBusy(true);
-    api
-      .updateCollection(collection.id, {
-        name: name.trim(),
-        // A dynamic collection has no positions to order by, and the
-        // server refuses the flag rather than storing something nothing
-        // reads. Its order is its saved sort.
-        ...(dynamic ? {} : { ordered }),
-        description: description.trim(),
-      })
-      .then(onSaved)
-      .catch((e) => {
-        setError(String(e.message ?? e));
-        setBusy(false);
-      });
-  };
-
-  return (
-    <Modal title={dynamic ? "Edit saved search" : "Edit collection"} onClose={onClose}>
-      <div className="modal-body">
-        <label className="field">
-          <span>Name</span>
-          <input value={name} autoFocus onChange={(e) => setName(e.target.value)} />
-        </label>
-        {!dynamic && (
-          <label className="field checkbox">
-            <input
-              type="checkbox"
-              checked={ordered}
-              onChange={(e) => setOrdered(e.target.checked)}
-            />
-            <span>Ordered</span>
-          </label>
-        )}
-        {dynamic && (
-          <div className="field">
-            <span>Criteria</span>
-            <div className="saved-criteria">
-              {describeParams(savedQueryToParams(collection.query)).join(" \u00b7 ") || "none"}
-            </div>
-          </div>
-        )}
-        <label className="field">
-          <span>Description</span>
-          <input value={description} onChange={(e) => setDescription(e.target.value)} />
-        </label>
-        {error && <div className="form-error">{error}</div>}
-        <div className="modal-footer">
-          {/* Owner-only, mirroring the server: the query resolves through
-              the caller's own readable libraries, so anyone narrower than
-              the owner would freeze their own reduced view. */}
-          {dynamic && collection.is_owner && (
-            <button className="danger" disabled={busy} onClick={freeze}>
-              Freeze to static
-            </button>
-          )}
-          <button onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={busy} onClick={submit}>
-            Save
-          </button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 
@@ -514,7 +399,7 @@ function CloneCollectionModal({
         query: dynamic ? collection.query : undefined,
         // A dynamic collection has no positions to order by, and the
         // server refuses the flag rather than storing something nothing
-        // reads — same reasoning as EditCollectionModal's submit above.
+        // reads.
         ordered: dynamic ? undefined : collection.ordered,
         description: collection.description,
       });
@@ -1120,6 +1005,12 @@ export function CollectionDetail({
             <dd>{dynamic ? "—" : collection.ordered ? "yes" : "no"}</dd>
             <dt>Description</dt>
             <dd className="path-dim">{collection.description || "—"}</dd>
+            {collection.type === "audio" && (
+              <>
+                <dt>Volume Leveling</dt>
+                <dd>{collection.volume_leveling ? "on" : "off"}</dd>
+              </>
+            )}
           </>
         )}
       </dl>
@@ -1715,22 +1606,8 @@ function CreateInline({
   );
 }
 
-// Edit/Share icons for CollectionView's header buttons — stroke-based like
-// the hamburger and view-switcher icons elsewhere, so an icon-only button
-// still needs its own aria-label/title (the glyph alone isn't accessible).
-const editIcon = (
-  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-    <path
-      d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
+// The Share button's icon, stroke-based like the others: an icon-only button
+// still needs its own aria-label/title.
 const shareIcon = (
   <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
     <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -1771,7 +1648,6 @@ export function CollectionView({
   const [items, setItems] = useState<MediaFile[]>([]);
   useArtworkRefresh(items, (fresh) => setItems((prev) => prev.map((f) => fresh.get(f.id) ?? f)));
   const [error, setError] = useState("");
-  const [showEdit, setShowEdit] = useState(false);
   const [showShare, setShowShare] = useState(false);
   // What Download… was asked for: the selected ids. Download needs only read
   // access, so every viewer gets it, in the selection bar.
@@ -2046,14 +1922,7 @@ export function CollectionView({
           />
         )}
         {canEdit && (
-          <button
-            className="raw-btn"
-            aria-label="Edit collection"
-            title="Edit collection"
-            onClick={() => setShowEdit(true)}
-          >
-            {editIcon}
-          </button>
+          <SettingsLink href={`#/settings/collections/${id}`} name={coll.name} canEdit />
         )}
         {isOwner && (
         <MenuButton
@@ -2146,17 +2015,6 @@ export function CollectionView({
           ordered={coll.ordered}
           onMove={canEdit && coll.ordered ? move : undefined}
           onRemove={canEdit ? remove : undefined}
-        />
-      )}
-      {showEdit && (
-        <EditCollectionModal
-          collection={coll}
-          onClose={() => setShowEdit(false)}
-          onSaved={(c) => {
-            setColl(c);
-            setShowEdit(false);
-            onChanged();
-          }}
         />
       )}
       {showShare && <ShareModal collection={coll} onClose={() => setShowShare(false)} />}

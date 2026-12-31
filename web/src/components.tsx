@@ -3085,3 +3085,25 @@ export function InfoIcon() {
     </svg>
   );
 }
+
+export function PencilIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+// SettingsLink opens a library's or collection's settings page: a pencil for
+// someone who can change them, an info icon for someone who can only read
+// them. The page itself shows no form to a reader, and the server refuses.
+export function SettingsLink({ href, name, canEdit }: { href: string; name: string; canEdit: boolean }) {
+  const label = `${canEdit ? "Edit settings" : "Details"}: ${name}`;
+  return (
+    <a className="icon-btn settings-link" href={href} title={label} aria-label={label} draggable={false}>
+      {canEdit ? <PencilIcon /> : <InfoIcon />}
+    </a>
+  );
+}

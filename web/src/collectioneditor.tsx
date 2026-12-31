@@ -1,7 +1,8 @@
 // The arranging half of Settings > Collections (TC-0230): the list as a
 // tree the user drags about, like a browser's bookmark manager. What it
 // edits is only this user's view (see collectionlayout.ts). Every drag has
-// a menu equivalent (Move to…, Move up, Move down): dragging needs a mouse
+// a button equivalent (Move up, Move down and Move selected to… above the
+// list, for the ticked rows; Edit group for a group): dragging needs a mouse
 // or a long press, and never works from a keyboard.
 import { useState } from "react";
 import { Collection, formatSize } from "./api";
@@ -21,7 +22,7 @@ import {
   sortByName,
   Spot,
 } from "./collectionlayout";
-import { MenuButton, MenuItem, Modal } from "./components";
+import { Modal, PencilIcon, SettingsLink } from "./components";
 
 // Where the dragged rows would land, and on which row to draw it.
 interface DropMark {
@@ -35,7 +36,7 @@ const END = "end"; // the strip under the list: last at the top level
 type Dialog =
   | { kind: "move"; ids: string[] }
   | { kind: "new" }
-  | { kind: "rename"; group: GroupNode };
+  | { kind: "group"; id: string };
 
 export function CollectionTree({
   tree,
@@ -56,6 +57,11 @@ export function CollectionTree({
   const rows = tree.flatMap((n) => (n.kind === "group" ? n.children : [n]));
   // Only what still exists: a picked collection may since have been deleted.
   const pickedIds = rows.filter((n) => picked.has(n.id)).map((n) => n.id);
+  // Looked up afresh, since moving a group replaces the tree under its dialog.
+  const editedGroup =
+    dialog?.kind === "group"
+      ? tree.find((n): n is GroupNode => n.kind === "group" && n.id === dialog.id)
+      : undefined;
   const draggingGroup = tree.some((n) => n.kind === "group" && dragging?.includes(n.id));
 
   const startDrag = (e: React.DragEvent, id: string) => {
@@ -143,19 +149,13 @@ export function CollectionTree({
       </button>
     );
 
-  const nudgeItems = (n: LayoutNode, close: () => void) =>
+  const nudgeButtons = (id: string | undefined) =>
     ([[-1, "Move up"], [1, "Move down"]] as const).map(([by, label]) => {
-      const edit = nudge(tree, n.id, by);
+      const edit = id ? nudge(tree, id, by) : null;
       return (
-        <MenuItem
-          key={label}
-          label={label}
-          disabled={!edit}
-          onClick={() => {
-            close();
-            if (edit) onEdit?.(edit);
-          }}
-        />
+        <button key={label} type="button" className="raw-btn" disabled={!edit} onClick={() => edit && onEdit?.(edit)}>
+          {label}
+        </button>
       );
     });
 
@@ -180,9 +180,9 @@ export function CollectionTree({
           </td>
         )}
         <td className={group ? "coll-in-group" : undefined}>
-          {/* The name opens the collection's settings, as a library's does on
-              Libraries; Open, at the row's end, browses it. */}
-          <a href={`#/settings/collections/${c.id}`} draggable={false}>{c.name}</a>
+          {/* The name browses the collection, as a library's does on
+              Libraries; the icon at the row's end opens its settings. */}
+          <a href={`#/collections/${c.id}`} title={`Browse ${c.name}`} draggable={false}>{c.name}</a>
         </td>
         <td>{c.type}</td>
         <td>{c.membership === "dynamic" ? "🔍 saved search" : c.ordered ? "static · ordered" : "static"}</td>
@@ -191,25 +191,11 @@ export function CollectionTree({
         <td className="muted">{kinds(c)}</td>
         <td className="row-actions">
           {eye(n, c.name)}{" "}
-          <a href={`#/collections/${c.id}`} title={`Browse ${c.name}`} draggable={false}>
-            Open
-          </a>{" "}
-          {onEdit && (
-            <MenuButton label={`Arrange ${c.name}`}>
-              {(close) => (
-                <>
-                  <MenuItem
-                    label="Move to…"
-                    onClick={() => {
-                      close();
-                      setDialog({ kind: "move", ids: [n.id] });
-                    }}
-                  />
-                  {nudgeItems(n, close)}
-                </>
-              )}
-            </MenuButton>
-          )}
+          <SettingsLink
+            href={`#/settings/collections/${c.id}`}
+            name={c.name}
+            canEdit={c.role === "owner" || c.role === "admin"}
+          />
         </td>
       </tr>
     );
@@ -231,29 +217,14 @@ export function CollectionTree({
       <td className="row-actions">
         {eye(g, g.name)}{" "}
         {onEdit && (
-          <MenuButton label={`Arrange ${g.name}`}>
-            {(close) => (
-              <>
-                <MenuItem
-                  label="Rename group…"
-                  onClick={() => {
-                    close();
-                    setDialog({ kind: "rename", group: g });
-                  }}
-                />
-                {nudgeItems(g, close)}
-                <MenuItem
-                  label="Delete group"
-                  description="Its collections are kept, outside the group"
-                  danger
-                  onClick={() => {
-                    close();
-                    onEdit(removeGroup(g.id));
-                  }}
-                />
-              </>
-            )}
-          </MenuButton>
+          <button
+            className="icon-btn"
+            aria-label={`Edit group: ${g.name}`}
+            title={`Edit group: ${g.name}`}
+            onClick={() => setDialog({ kind: "group", id: g.id })}
+          >
+            <PencilIcon />
+          </button>
         )}
       </td>
     </tr>
@@ -273,6 +244,8 @@ export function CollectionTree({
           >
             Move selected to…
           </button>
+          {/* One at a time; the row stays ticked, so it can be moved again. */}
+          {nudgeButtons(pickedIds.length === 1 ? pickedIds[0] : undefined)}
           <button
             className="raw-btn"
             onClick={() => {
@@ -326,20 +299,45 @@ export function CollectionTree({
           }}
         />
       )}
-      {(dialog?.kind === "new" || dialog?.kind === "rename") && (
+      {dialog?.kind === "new" && (
         <GroupName
-          title={dialog.kind === "new" ? "New group" : "Rename group"}
-          initial={dialog.kind === "rename" ? dialog.group.name : ""}
+          title="New group"
+          initial=""
           onClose={() => setDialog(null)}
           onSave={(name) => {
-            if (dialog.kind === "rename") onEdit?.(patchNode(dialog.group.id, { name }));
-            else {
-              onEdit?.(addGroup(newGroupId(), name, pickedIds));
-              setPicked(new Set());
-            }
+            onEdit?.(addGroup(newGroupId(), name, pickedIds));
+            setPicked(new Set());
             setDialog(null);
           }}
         />
+      )}
+      {editedGroup && (
+        <GroupName
+          key={editedGroup.id}
+          title="Edit group"
+          initial={editedGroup.name}
+          onClose={() => setDialog(null)}
+          onSave={(name) => {
+            onEdit?.(patchNode(editedGroup.id, { name }));
+            setDialog(null);
+          }}
+        >
+          <div className="coll-tools">
+            {nudgeButtons(editedGroup.id)}
+            <button
+              type="button"
+              className="raw-btn danger"
+              title="Its collections are kept, outside the group"
+              onClick={() => {
+                onEdit?.(removeGroup(editedGroup.id));
+                setDialog(null);
+              }}
+            >
+              Delete group
+            </button>
+          </div>
+          <p className="hint">Deleting a group keeps its collections.</p>
+        </GroupName>
       )}
     </>
   );
@@ -350,11 +348,13 @@ function GroupName({
   initial,
   onClose,
   onSave,
+  children,
 }: {
   title: string;
   initial: string;
   onClose: () => void;
   onSave: (name: string) => void;
+  children?: React.ReactNode;
 }) {
   const [name, setName] = useState(initial);
   return (
@@ -367,6 +367,7 @@ function GroupName({
         }}
       >
         <input autoFocus aria-label="Group name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        {children}
         <div className="modal-footer">
           <button type="button" onClick={onClose}>Cancel</button>
           <button type="submit" className="primary" disabled={!name.trim()}>Save</button>

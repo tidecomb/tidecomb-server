@@ -39,6 +39,7 @@ import {
   resolveColumns,
   librarySort,
   SelectionActions,
+  SettingsLink,
   Sidebar,
   TableSelection,
   useTreeState,
@@ -76,7 +77,6 @@ import {
   AddToCollectionModal,
   CollectionDetail,
   CollectionView,
-  EditCollectionModal,
   SaveSearchModal,
 } from "./collections";
 import { buildTree, LayoutEdit, toEntries } from "./collectionlayout";
@@ -208,7 +208,6 @@ export default function App() {
   // the values stop matching — and that is exactly the state in which we
   // still need to know which search is open, to offer to update it.
   const [openSearch, setOpenSearch] = useState<string | undefined>();
-  const [editSearch, setEditSearch] = useState<Collection | undefined>();
   const [showUpload, setShowUpload] = useState(false);
   const [addToColl, setAddToColl] = useState<{ fileIds: string[]; kinds: string[] } | null>(null);
   const [error, setError] = useState("");
@@ -1374,15 +1373,14 @@ export default function App() {
                       )}
                       {/* A saved search has no CollectionView to manage it
                           from — its surface is this browse view — so
-                          rename and delete live here. Without them a saved
-                          search could be created and never got rid of. */}
-                      <button
-                        className="link-btn saved-update"
-                        title="Rename this saved search"
-                        onClick={() => setEditSearch(openSearchColl)}
-                      >
-                        Edit
-                      </button>
+                          its settings and delete are reached from here. */}
+                      {(openSearchColl.role === "owner" || openSearchColl.role === "admin") && (
+                        <SettingsLink
+                          href={`#/settings/collections/${openSearchColl.id}`}
+                          name={openSearchColl.name}
+                          canEdit
+                        />
+                      )}
                       {openSearchColl.is_owner && (
                         <button
                           className="link-btn saved-update"
@@ -1850,25 +1848,6 @@ export default function App() {
             // The sidebar's file count and size come from the library list,
             // which the server now keeps current on every commit (TC-0238).
             loadLibs();
-          }}
-        />
-      )}
-      {editSearch && (
-        <EditCollectionModal
-          collection={editSearch}
-          onClose={() => setEditSearch(undefined)}
-          onSaved={() => {
-            setEditSearch(undefined);
-            loadCollections();
-          }}
-          onFrozen={(c) => {
-            // Now static: its natural surface is CollectionView, not this
-            // browse view — leaving openSearch set would try to keep
-            // rendering it as a saved search that no longer exists.
-            setEditSearch(undefined);
-            setOpenSearch(undefined);
-            loadCollections();
-            navigate(`#/collections/${c.id}`);
           }}
         />
       )}

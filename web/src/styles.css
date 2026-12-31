@@ -3341,8 +3341,11 @@ a.button-link:hover { border-color: var(--accent); }
 details.api-tokens { margin-top: 28px; }
 details.api-tokens > summary { cursor: pointer; padding: 6px 0; }
 details.api-tokens > summary .hint { margin-left: 6px; }
-/* Libraries list: Open has its own column, centred between Last scan and Scan. */
-table.files td.lib-open { text-align: center; padding-left: 16px; padding-right: 16px; }
+/* The pencil (or, for a reader, the info icon) that ends a Libraries row or
+   follows Shown on a Collections row. */
+a.settings-link { vertical-align: middle; }
+a.settings-link:hover { color: var(--accent); }
+table.files td.row-settings { width: 44px; text-align: right; }
 
 /* An icon set inline before a label's text (the language globe). */
 .inline-icon {

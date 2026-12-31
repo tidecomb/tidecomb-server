@@ -3,7 +3,7 @@
 //
 //   scripts/smoke-web.mjs [chromium] [firefox]      default: each one that is installed, side by side
 //
-// Covers sign-in, playback, Volume Leveling, the Chapters tab's pictures and seeking, rotation while playing, and chapter and subtitle
+// Covers sign-in, playback, Volume Leveling, the settings lists, the Chapters tab's pictures and seeking, rotation while playing, and chapter and subtitle
 // edits on a real phone recording, which must keep every track the phone wrote. On a Mac, AVFoundation (what QuickTime
 // and the iPhone play with) is then asked about the edited files. Prints one line per failure and a count.
 //
@@ -354,6 +354,54 @@ async function walk(kind) {
       await api('DELETE', `files/${file}/subtitles?track=0`);
       now = await tracks(phone);
       await check('clearing both gives the first track list', now.join() === before.join(), `${before} became ${now}`);
+    });
+
+    // Last of the browser steps: it leaves the page signed in as someone else.
+    await step('settings lists', async () => {
+      const row = (name, fn) => page.eval(`(name, fn) => {
+        const tr = [...document.querySelectorAll('table.libraries tbody tr')].find(r => r.querySelector('td > a')?.textContent === name);
+        return tr ? (${fn})(tr) : null;
+      }`, name);
+      const names = () => page.eval(() => [...document.querySelectorAll('table.coll-tree td > a:not(.icon-btn)')].map(a => a.textContent));
+      const list = async (hash, name) => {
+        await page.go('about:blank');
+        await sleep(300);
+        await page.go(`${base}/#/settings/${hash}`);
+        await until('the list', () => row(name, 'tr => true'));
+      };
+      const icon = "tr => { const a = tr.querySelector('.settings-link'); return [a.getAttribute('href'), a.getAttribute('aria-label')]; }";
+      const [one, two] = [await api('POST', 'collections', {name: 'Alpha', type: 'video'}), await api('POST', 'collections', {name: 'Beta', type: 'video'})];
+
+      await list('libraries', 'Videos');
+      await check("a library's pencil opens its settings", (await row('Videos', icon)).join() === '#/libraries/videos,Edit settings: Videos');
+      await row('Videos', "tr => { tr.querySelector('td > a').click(); return true; }");
+      await until("the library, from its name", () => page.eval(() => location.hash.includes('library=videos')));
+
+      await list('collections', 'Alpha');
+      await check("a collection's pencil opens its settings", (await row('Alpha', icon)).join() === `#/settings/collections/${one.id},Edit settings: Alpha`);
+      await row('Alpha', "tr => { tr.querySelector('input[type=checkbox]').click(); return true; }");
+      const before = (await names()).indexOf('Alpha');
+      await click('.coll-tools button', 'Move down');
+      await until('the ticked row to move down', async () => (await names()).indexOf('Alpha') === before + 1);
+      await click('.coll-tools button', 'Move up');
+      await until('it to move back up', async () => (await names()).indexOf('Alpha') === before);
+      await row('Alpha', "tr => { tr.querySelector('td > a').click(); return true; }");
+      await until('the collection, from its name', () => page.eval(id => location.hash === `#/collections/${id}`, one.id));
+      await until('its pencil', () => page.eval(() => { document.querySelector('.content .settings-link').click(); return true; }));
+      await until('its settings', () => page.eval(() => !!document.querySelector('.collection-detail .settings-form')));
+
+      const reader = await api('POST', 'users', {username: 'reader', password: PASSWORD});
+      await api('PUT', `collections/${two.id}/shares/${reader.id}`, {role: 'viewer'});
+      await page.eval(async password => {
+        const r = await fetch('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({username: 'reader', password})});
+        if (!r.ok) throw new Error(`reader sign-in: ${r.status}`);
+      }, PASSWORD);
+      await list('collections', 'Beta');
+      await check('a reader gets an info icon', (await row('Beta', icon))[1] === 'Details: Beta');
+      await row('Beta', "tr => { tr.querySelector('.settings-link').click(); return true; }");
+      await until('the details', () => page.eval(() => !!document.querySelector('.collection-detail')));
+      await check('a reader sees no form', await page.eval(() => !document.querySelector('.settings-form')));
     });
 
     // What QuickTime Player and the iPhone play with. Once is enough: the files are the same for both browsers.
