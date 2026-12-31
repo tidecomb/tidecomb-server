@@ -23,6 +23,9 @@ A source is pinned by one of:
                                         records, except "skip_submodules"
     {"cargo_lock": "path/Cargo.lock"}   every crate in that lock of the source
                                         listed before it, by the lock's SHA-256
+
+FFmpeg itself is "defined_in" packaging/ffmpeg/ffmpeg.conf, which every platform's
+build shares: its version and source are filled in from there.
 """
 
 import fnmatch
@@ -43,6 +46,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts" / "image-sources"))
+sys.path.insert(0, str(ROOT / "packaging" / "ffmpeg"))
+
+import definition  # noqa: E402  (packaging/ffmpeg)
 
 TOOL_CACHE = pathlib.Path(os.environ.get("TIDECOMB_WIN_CACHE") or ROOT / ".cache" / "windows-tools")
 CACHE = pathlib.Path(os.environ.get("TIDECOMB_WIN_SOURCES") or ROOT / ".cache" / "windows-sources")
@@ -69,6 +75,10 @@ def file_sha256(path):
 
 # --- our ffmpeg build ----------------------------------------------------------
 
+# The parts of the shared definition that go into this build's configure line.
+FFMPEG_FEATURES = ("FFMPEG_WINDOWS", "FFMPEG_BASE", "FFMPEG_LIBS")
+
+
 def ffmpeg_components(manifest):
     """The components build.sh compiles, by the name it knows each by."""
     return {c["build"]: c for c in manifest["components"] if "build" in c}
@@ -81,8 +91,9 @@ def ffmpeg_cache_name(manifest):
         digest.update((HERE / "ffmpeg" / name).read_bytes())
     for build, c in sorted(ffmpeg_components(manifest).items()):
         digest.update(json.dumps([build, c["sources"]], sort_keys=True).encode())
-    version = fetch_tools_pins()["FFMPEG_VER"]
-    return f"ffmpeg-{version}-win64-{digest.hexdigest()[:16]}.zip"
+    shared = definition.load()
+    digest.update(json.dumps([shared[k] for k in FFMPEG_FEATURES]).encode())
+    return f"ffmpeg-{shared['FFMPEG_VERSION']}-win64-{digest.hexdigest()[:16]}.zip"
 
 
 def ffmpeg_inputs(manifest, directory):
@@ -117,9 +128,13 @@ def check_ffmpeg_build(manifest, files):
     enabled = [w.removeprefix("--enable-") for w in words
                if re.fullmatch(r"--enable-(lib\w+|zlib|bzlib|lzma|iconv)", w)]
     compare(manifest, "configure", dict.fromkeys(enabled), "ffmpeg's configure line")
-    version = fetch_tools_pins()["FFMPEG_VER"]
-    if ffmpeg_components(manifest)["ffmpeg"]["version"] != version:
-        die(f"fetch-tools.sh says ffmpeg {version}, sources.json disagrees")
+    shared = definition.load()
+    missing = [w for k in FFMPEG_FEATURES for w in shared[k].split() if w not in words]
+    if missing:
+        die(f"ffmpeg was configured without {' '.join(missing)}, which ffmpeg.conf asks for")
+    for name in ("ffmpeg.exe", "ffprobe.exe"):
+        if f"FFmpeg version {shared['FFMPEG_VERSION']}\0".encode() not in files.get(f"bin/ffmpeg/{name}", b""):
+            die(f"{name} is not version {shared['FFMPEG_VERSION']}, which ffmpeg.conf names")
 
 
 # --- the manifest and the zip ------------------------------------------------
@@ -127,6 +142,10 @@ def check_ffmpeg_build(manifest, files):
 def load_manifest():
     manifest = json.loads((HERE / "sources.json").read_text())
     for c in manifest["components"]:
+        if "defined_in" in c:
+            shared = definition.load()
+            c["version"] = shared["FFMPEG_VERSION"]
+            c["sources"] = [{"url": shared["FFMPEG_URL"], "sha256": shared["FFMPEG_SHA256"]}]
         label = f"{c.get('group')}/{c.get('name')}"
         for key in ("group", "name", "version", "license"):
             if not c.get(key):
@@ -551,6 +570,8 @@ def pack(zip_path, version, out):
     for name in ("fetch-tools.sh", "build-zip.sh", "build-ffmpeg.sh", "ffmpeg/Dockerfile", "ffmpeg/build.sh",
                  "sources.py", "sources.json"):
         members[f"packaging/windows/{name}"] = HERE / name
+    for name in ("ffmpeg.conf", "definition.py"):
+        members[f"packaging/ffmpeg/{name}"] = ROOT / "packaging" / "ffmpeg" / name
     members["scripts/image-sources/czkawka_crates.py"] = ROOT / "scripts" / "image-sources" / "czkawka_crates.py"
     members["NOTICE.txt"] = HERE / "NOTICE.txt"
     index = describe(manifest, placed, version).encode()

@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tidecomb/tidecomb-server/internal/config"
+	"github.com/tidecomb/tidecomb-server/internal/db"
+	"github.com/tidecomb/tidecomb-server/internal/loudness"
 	"github.com/tidecomb/tidecomb-server/internal/scan"
 )
 
@@ -41,7 +43,9 @@ var scanCmd = &cobra.Command{
 		"purges records for files that no longer exist. Then extracts metadata " +
 		"(MP4 tags and ffprobe technical info) for new or changed files. With no " +
 		"arguments all configured libraries are scanned; libraries whose path is " +
-		"not mounted are skipped as offline (their records are kept).",
+		"not mounted are skipped as offline (their records are kept). Last, " +
+		"measures the loudness of audio files that have not been measured, which " +
+		"decodes each one; interrupt it at any time and the next scan carries on.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		store, err := openStore()
 		if err != nil {
@@ -68,6 +72,7 @@ var scanCmd = &cobra.Command{
 
 		out := cmd.OutOrStdout()
 		var failed bool
+		var scanned []config.Library // for the loudness pass, after every scan is done
 		for _, lib := range libs {
 			res, err := scan.Scan(ctx, store, lib)
 			switch {
@@ -96,6 +101,7 @@ var scanCmd = &cobra.Command{
 				failed = true
 				continue
 			}
+			scanned = append(scanned, lib)
 			normNote := ""
 			if meta.Normalized > 0 {
 				normNote = fmt.Sprintf(", %d normalized", meta.Normalized)
@@ -160,11 +166,43 @@ var scanCmd = &cobra.Command{
 				}
 			}
 		}
+		for _, lib := range scanned {
+			if err := measureLoudness(cmd, store, lib); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "%s: measuring loudness failed: %v\n", lib.ID, err)
+				failed = true
+			}
+		}
 		if failed {
 			return fmt.Errorf("one or more libraries failed to scan")
 		}
 		return nil
 	},
+}
+
+// measureLoudness measures the audio files of lib that have no loudness yet,
+// all of them after --refresh-all. Silent when there is nothing to measure.
+func measureLoudness(cmd *cobra.Command, store *db.Store, lib config.Library) error {
+	ctx := cmd.Context()
+	n, err := store.CountLoudnessPending(ctx, lib.ID)
+	if err != nil || n == 0 {
+		return err
+	}
+	if !loudness.Available(ctx) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s: %d audio files not measured for loudness: "+
+			"ffmpeg, with its ebur128 filter, was not found on PATH\n", lib.ID, n)
+		return nil
+	}
+	res, err := scan.MeasureLoudness(ctx, store, lib, func(done, total int) {
+		if done%100 == 0 && done > 0 {
+			fmt.Fprintf(cmd.ErrOrStderr(), "  loudness: %d/%d\n", done, total)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s: loudness — %d measured, %d silent, %d unreadable, %d left for the next scan\n",
+		lib.ID, res.Measured, res.Silent, res.Unreadable, res.Skipped)
+	return nil
 }
 
 func humanSize(n int64) string {

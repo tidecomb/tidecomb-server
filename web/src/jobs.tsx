@@ -78,7 +78,9 @@ function jobProgressLabel(j: Job, done: number, total: number, pct: number): str
   const elapsed = `started ${formatElapsed(j.started_at)}`;
   if (j.phase === "quality_check") return `Checking quality… · ${elapsed}`;
   if (j.phase === "scanning") return `Scanning… · ${elapsed}`;
-  if (j.phase === "queued") return `Queued — waiting for another scan · ${elapsed}`;
+  if (j.phase === "queued") {
+    return `Queued — waiting for another ${j.kind === "loudness" ? "library" : "scan"} · ${elapsed}`;
+  }
   if (!total) return elapsed;
   return `${pct}% — ${done} of ${total} · ${elapsed}`;
 }
@@ -191,6 +193,15 @@ function summaryLines(h: JobHistoryEntry): {
           `Library size: ${formatSize(num(sum, "total_size"))}`,
         );
       }
+      return { lines, failed: [], skipped: [] };
+    }
+    case "loudness": {
+      // Audio files measured after a scan (TC-0266). The next scan carries on
+      // with whatever this one left.
+      const lines = [`${num(sum, "measured")} measured`];
+      if (num(sum, "silent")) lines.push(`${num(sum, "silent")} silent, or too short to measure`);
+      if (num(sum, "unreadable")) lines.push(`${num(sum, "unreadable")} could not be decoded`);
+      if (num(sum, "skipped")) lines.push(`${num(sum, "skipped")} left for the next scan`);
       return { lines, failed: [], skipped: [] };
     }
     case "transcribe":

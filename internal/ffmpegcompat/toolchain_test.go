@@ -1,18 +1,24 @@
 package ffmpegcompat
 
 import (
-	"github.com/tidecomb/tidecomb-server/internal/photoconvert"
+	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/tidecomb/tidecomb-server/internal/photoconvert"
+	shipped "github.com/tidecomb/tidecomb-server/packaging/ffmpeg"
 )
 
 // TestToolchain records what this ffmpeg is, so a comparison can say "x265
 // went from 4.2 to 4.1 and lost its thread pool" before anyone reads a cut.
 //
 // It fails only on what the server cannot do without: the two encoders smart
-// cut and Encode use, and the filter the quality check runs.
+// cut and Encode use, and the filter the quality check runs. An ffmpeg that is
+// not the one we ship is only a warning, since a contributor may use their
+// system's, unless COMPAT_SHIPPED is set, as the image and DMG checks do.
 func TestToolchain(t *testing.T) {
 	requireFFmpeg(t)
 	info := map[string]any{"kind": "toolchain"}
@@ -20,6 +26,21 @@ func TestToolchain(t *testing.T) {
 	out, _ := ffmpeg("-version")
 	info["ffmpeg"] = strings.SplitN(out, "\n", 2)[0]
 	info["ffmpeg_is_gpl"] = strings.Contains(out, "--enable-gpl")
+
+	differences, err := shipped.Differences(out, runtime.GOOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info["ffmpeg_is_ours"] = len(differences) == 0
+	if len(differences) > 0 {
+		path, _ := exec.LookPath("ffmpeg")
+		say := t.Logf
+		if os.Getenv("COMPAT_SHIPPED") != "" {
+			say = t.Errorf
+		}
+		say("WARNING: %s is not the ffmpeg we ship: %s. Tests here do not show what the server does; on Linux, task ffmpeg:install installs ours.",
+			path, strings.Join(differences, "; "))
+	}
 
 	for _, name := range []string{"libx264", "libx265"} {
 		info["encoder_"+name] = hasEncoder(name)
@@ -31,6 +52,10 @@ func TestToolchain(t *testing.T) {
 	info["filter_libvmaf"] = strings.Contains(filters, " libvmaf ")
 	if !strings.Contains(filters, " libvmaf ") {
 		t.Errorf("ffmpeg has no libvmaf filter: the encode quality check cannot run")
+	}
+	info["filter_ebur128"] = strings.Contains(filters, " ebur128 ")
+	if !strings.Contains(filters, " ebur128 ") {
+		t.Errorf("ffmpeg has no ebur128 filter: loudness cannot be measured")
 	}
 	decoders, _ := ffmpeg("-decoders")
 	info["decoder_libdav1d"] = strings.Contains(decoders, " libdav1d ")

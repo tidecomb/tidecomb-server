@@ -63,6 +63,13 @@ type File struct {
 	Video *VideoMeta `json:"video,omitempty"`
 	Photo *PhotoMeta `json:"photo,omitempty"`
 	Audio *AudioMeta `json:"audio,omitempty"`
+
+	// Loudness is an audio file's measured loudness, absent until the job
+	// after a scan has measured it. It is beside Audio and not inside it
+	// because every re-extract replaces that record whole, and a tag edit
+	// must not cost a measurement that decodes the entire file. See
+	// loudness.go.
+	Loudness *Loudness `json:"loudness,omitempty"`
 }
 
 // VideoMeta is technical metadata for a video file.

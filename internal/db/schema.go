@@ -336,6 +336,10 @@ CREATE TABLE IF NOT EXISTS libraries (
   hover_preview_frames INTEGER NOT NULL DEFAULT 0,      -- 0 = built-in 5; else 2..10
   hover_preview_width INTEGER NOT NULL DEFAULT 0,       -- 0 = built-in 320; else 160/320/480/640
   hover_preview_interval_ms INTEGER NOT NULL DEFAULT 0, -- 0 = built-in 600; else 200..5000
+  -- Chapter thumbnails: on by default, forced off for photo/audio in API
+  -- responses. See config.Library.ChapterThumbnailsEnabled.
+  chapter_thumbnails INTEGER NOT NULL DEFAULT 1,
+  chapter_thumbnail_offset INTEGER NOT NULL DEFAULT 2,  -- seconds, 0..60; 0 is a real value, not "built-in"
   file_count INTEGER NOT NULL DEFAULT 0,
   total_size INTEGER NOT NULL DEFAULT 0,
   last_scan  INTEGER

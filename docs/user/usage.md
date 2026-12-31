@@ -448,6 +448,18 @@ A file's page shows a pencil (**Edit metadata**) and three menus next to its tit
 Which items appear depends on the kind of file and on your access to its
 library. On a narrow screen the three menus share one **⋯** button.
 
+**Chapters.** A file with chapters has a **Chapters** tab below the player.
+Click a row to play from there; the chapter being played is highlighted. For a
+video, each row has a small picture taken from the video, made the first time
+the row is on screen and then kept, so a file you have not opened before
+fills in over a few seconds. The file itself is not changed. Two settings on the
+library's page, under **Video > Chapters**, control them: **Chapter thumbnails**
+turns them off, and **Offset** is how far into the chapter the picture is taken
+(2 seconds unless you change it, 0 to 60), to get past a black frame or a fade.
+It does not change where playback jumps to. The chapter editor (**Edit >
+Edit chapters**) shows the same pictures, and a chapter you add gets one right away,
+before you save.
+
 **Rotating a photo.** **Edit > Rotate right** and **Rotate left** turn a
 JPEG, HEIC or PNG photo (a screen capture, say) a quarter turn, for anyone who can edit its library. The change
 is lossless: the server rewrites the setting in the file that says which way

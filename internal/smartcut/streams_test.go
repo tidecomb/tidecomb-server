@@ -12,6 +12,7 @@ import (
 
 	"github.com/tidecomb/tidecomb-server/internal/keyframes"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
+	"github.com/tidecomb/tidecomb-server/internal/mtest"
 	"github.com/tidecomb/tidecomb-server/internal/subwrite"
 	"github.com/tidecomb/tidecomb-server/internal/videocut"
 )
@@ -93,6 +94,57 @@ func assertEveryStreamKept(t *testing.T, dst string) {
 	}
 	if len(cues) < 2 || cues[0] != want[0] || cues[1] != want[1] {
 		t.Errorf("cues = %+v, want %+v first", cues, want)
+	}
+}
+
+// A .mov, which ffmpeg gives no cover, keeps everything too, on every path: with
+// both ends re-encoded, and with none.
+func TestWriteMovKeepsEveryStream(t *testing.T) {
+	requireTools(t)
+	dir := t.TempDir()
+	made := synthMultiStreamFixture(t, dir, "0,2.0,4.0,6.0,8.0,10.0")
+	src := filepath.Join(dir, "multi.mov")
+	if err := os.Rename(made, src); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "cut.mov")
+	if _, err := Write(context.Background(), src, dst, videocut.Range{Start: 3.3, End: 7.3}, testProfile, WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	assertEveryStreamKept(t, dst)
+
+	whole := filepath.Join(dir, "whole.mov")
+	if _, err := Write(context.Background(), src, whole, videocut.Range{Start: 2, End: 6}, testProfile, WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	tech, err := mediainfo.Probe(whole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countStreams(tech.Streams); got != (streamCounts{audio: 2, subtitles: 1, cover: true}) {
+		t.Errorf("cut on keyframes: %+v", got)
+	}
+}
+
+// A cut drops the chapters, so their pictures go too. They are not a cover, and
+// must not become one, or a second video.
+func TestWriteDropsChapterPictures(t *testing.T) {
+	requireTools(t)
+	src := filepath.Join(t.TempDir(), "a.mp4")
+	mtest.ChapterPicturesMP4(t, src)
+	for name, r := range map[string]videocut.Range{"smart": {Start: 1.5, End: 4.5}, "on keyframes": {Start: 1, End: 4}} {
+		dst := filepath.Join(filepath.Dir(src), name+".mp4")
+		if _, err := Write(context.Background(), src, dst, r, testProfile, WriteOptions{}); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		tech, err := mediainfo.Probe(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tech.VideoStreamCount != 1 || tech.VideoCodec != "h264" {
+			t.Errorf("%s: streams %+v", name, tech.Streams)
+		}
 	}
 }
 

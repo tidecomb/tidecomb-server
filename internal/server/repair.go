@@ -189,7 +189,7 @@ func (s *Server) handleRepair(w http.ResponseWriter, r *http.Request) {
 	// handleFileUpdate for why the context outlives the request), and let
 	// the integrity recorder retract the finding.
 	refreshCtx := context.WithoutCancel(r.Context())
-	checked, missing, err := scan.RefreshFile(refreshCtx, s.store, *lib, f.ID)
+	checked, missing, err := scan.RefreshReplacedFile(refreshCtx, s.store, *lib, f.ID)
 	if err != nil {
 		slog.ErrorContext(refreshCtx, "reindexing after a repair", "library", f.Library, "path", f.Path, "err", err)
 		jsonError(w, http.StatusInternalServerError, "file repaired but reindex failed: "+err.Error())

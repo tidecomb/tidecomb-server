@@ -10,7 +10,8 @@
 #
 # The suite runs with the app's Helpers first on PATH and only /usr/bin and /bin
 # after it, so nothing from Homebrew on the build Mac can stand in for a bundled tool. It then checks that the version the suite recorded is the
-# bundled one, and that it ran a real number of cases.
+# bundled one, and that it ran a real number of cases. COMPAT_SHIPPED makes the
+# suite itself fail on a version other than packaging/ffmpeg/ffmpeg.conf's.
 #
 # Usage: ./packaging/macos/compat-check.sh [path/to/Tidecomb Server.app]
 #   COMPAT_HANG_RUNS=n   runs per command in the hang test (default 15)
@@ -38,7 +39,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 rm -f "$REPORT"
 env -i PATH="$HELPERS:/usr/bin:/bin" HOME="$TMP" TMPDIR="$TMP" \
-    COMPAT_REPORT="$REPORT" COMPAT_HANG_RUNS="${COMPAT_HANG_RUNS:-15}" \
+    COMPAT_REPORT="$REPORT" COMPAT_SHIPPED=1 COMPAT_HANG_RUNS="${COMPAT_HANG_RUNS:-15}" \
     "$TMP/compat.test" -test.timeout 60m </dev/null
 status=$?
 if [ $status -ne 0 ]; then

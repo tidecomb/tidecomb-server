@@ -287,6 +287,11 @@ var capabilities = []string{
 	// HEIC or PNG photo or an MP4, M4V or MOV video by its orientation flag,
 	// without re-encoding it.
 	"files.transform",
+	// An audio file carries "loudness" once a job after a scan has measured it:
+	// {status, integrated_lufs, true_peak_dbtp}, for a client's volume leveling
+	// (TC-0266). Advertised so a client offers the setting only on a server that
+	// will ever send the numbers.
+	"audio.loudness",
 }
 
 // versionInfo is the GET /api/version handshake payload.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SyntheticEvent } from "react";
 
 // useBusyRetry keeps an <img> from treating a busy server as a broken image.
 //
@@ -20,6 +21,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // The reload adds `retry=<n>` to the URL. The server ignores it (like
 // `v=`); it only makes the browser issue a new request, since setting an
 // <img> back to the same src it failed on does nothing.
+//
+// An <img> with a srcset passes each candidate through the returned `retry`,
+// so a reload changes all of them, and the probe asks for the candidate the
+// browser had chosen: probing `src` instead would render a size nobody shows.
 
 const MAX_RETRIES = 4;
 const MAX_WAIT_MS = 10_000;
@@ -62,7 +67,11 @@ export function useBusyRetry(
   src: string,
   onGiveUp: () => void,
   enabled = true,
-): { src: string; onError: () => void } {
+): {
+  src: string;
+  retry: (url: string) => string;
+  onError: (e?: SyntheticEvent<HTMLImageElement>) => void;
+} {
   // Keyed by src so a new image starts from attempt 0 without an effect.
   const [state, setState] = useState({ for: src, attempt: 0 });
   const attempt = state.for === src ? state.attempt : 0;
@@ -74,13 +83,16 @@ export function useBusyRetry(
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), [src]);
 
-  const onError = useCallback(async () => {
+  const onError = useCallback(async (e?: SyntheticEvent<HTMLImageElement>) => {
     const forSrc = src;
+    // Read before the await: React clears currentTarget after the handler.
+    const img = e?.currentTarget;
+    const failed = (img?.srcset && img.currentSrc) || forSrc;
     if (!enabled || attempt >= MAX_RETRIES) {
       giveUp.current();
       return;
     }
-    const waitMs = await probeBusy(forSrc);
+    const waitMs = await probeBusy(failed);
     if (live.current !== forSrc) return; // moved on to another image
     if (waitMs === null) {
       giveUp.current();
@@ -92,5 +104,6 @@ export function useBusyRetry(
     );
   }, [src, attempt, enabled]);
 
-  return { src: attempt === 0 ? src : withRetry(src, attempt), onError };
+  const retry = (url: string) => (attempt === 0 ? url : withRetry(url, attempt));
+  return { src: retry(src), retry, onError };
 }

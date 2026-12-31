@@ -30,6 +30,10 @@ type ExtractOptions struct {
 	// wants.
 	NameRel string
 
+	// replaced is set by RefreshReplacedFile: the file's audio may not be
+	// what the record describes.
+	replaced bool
+
 	// Normalize runs the tagnormalize keys→ilst rewrite before reading an
 	// MP4-family file, so mp4tags can read what ffmpeg wrote and kid3 can
 	// later edit it in place.

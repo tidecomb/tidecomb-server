@@ -217,7 +217,23 @@ func (m *scanner) finish(library string, res *scanResult, err error) {
 	hook.record(h)
 }
 
-// run executes the full scan pipeline for lib, records the outcome for the
+// run is one whole library scan, scanLibrary, followed by the start of the job
+// that measures the loudness of its new audio files. The job is started here,
+// after scanLibrary has released scanGate, and runs on its own: it decodes every
+// file it measures, and must never hold up another library's scan.
+func (s *Server) run(ctx context.Context, lib config.Library, mode scan.SelectMode) error {
+	if err := s.scanLibrary(ctx, lib, mode); err != nil {
+		return err
+	}
+	var by jobActor
+	if j, ok := s.scans.status(lib.ID); ok {
+		by = j.by
+	}
+	s.startLoudness(lib, by)
+	return nil
+}
+
+// scanLibrary executes the full scan pipeline for lib, records the outcome for the
 // status endpoint, and returns the error it recorded.
 //
 // The returned error is the same one stored on the job, but still *typed* —
@@ -241,7 +257,7 @@ func (m *scanner) finish(library string, res *scanResult, err error) {
 // by side the scans only contend for the disk and the database's one writer.
 // The gate covers the whole scan, walk and metadata alike, because the
 // metadata phase is the heavy part.
-func (s *Server) run(ctx context.Context, lib config.Library, mode scan.SelectMode) error {
+func (s *Server) scanLibrary(ctx context.Context, lib config.Library, mode scan.SelectMode) error {
 	id := lib.ID
 	s.scans.setPhase(id, phaseQueued)
 	if err := s.scanGate.acquire(ctx); err != nil {

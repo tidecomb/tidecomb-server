@@ -707,7 +707,7 @@ export default function App() {
   // in the selection — an encoding profile is video-first (video cutter
   // item stage 4/5), so it has no meaning for audio or photos. Same "all
   // matching" limitation as transcribeCandidate: the server still decides
-  // per file (container, embedded cover art) either way.
+  // per file (container, streams) either way.
   const encodeApplyCandidate = (): boolean => selectionKinds().includes("video");
 
   // Whether "Artwork Lookup…" is worth offering: lookups on, and audio in
@@ -1095,6 +1095,7 @@ export default function App() {
           <div className="content">
             <ChapterEditor
               id={fileRoute.id}
+              libs={libs}
               libTypes={libTypes}
               libWritable={libWritable}
               libMounted={libMounted}

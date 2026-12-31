@@ -27,6 +27,7 @@ import {
   fileKind,
   InfoIcon,
 } from "./components";
+import { chapterThumbSource } from "./chapterthumbs";
 import { ShortcutsHelp } from "./shortcutshelp";
 import { shortcutsFor } from "./shortcuts";
 import { AddToCollectionModal } from "./collections";
@@ -569,7 +570,8 @@ export function FileDetail({
       (session.admin || session.roles?.[l.id] === "admin") &&
       (l.type === kind || l.type === "mixed"),
   );
-  const libHasStructure = !!libs.find((l) => l.id === file.library)?.structure;
+  const lib = libs.find((l) => l.id === file.library);
+  const libHasStructure = !!lib?.structure;
   canEditMetaRef.current = canEdit && !!writable;
 
   const tech: [string, string][] = [
@@ -633,6 +635,8 @@ export function FileDetail({
       (isVideo && /\.(mp4|m4v|mov)$/i.test(file.path)));
 
   const chapters = file.chapters ?? [];
+  // Pictures beside the chapters, where a frame can be had.
+  const chapterThumbs = chapterThumbSource(file, isVideo, mounted, lib);
   const shuffled = play?.params.sort === "random";
   const atStart = !play || play.index === 0;
   const atEnd = !play || (queue.total > 0 && play.index >= queue.total - 1);
@@ -1418,6 +1422,7 @@ export function FileDetail({
           <ChapterList
             chapters={chapters}
             activeIndex={activeChapterIndex(chapters, playhead)}
+            thumbs={chapterThumbs}
             onSeek={(t) => playerRef.current?.seek(t)}
           />
         ) : activeTab === "raw" ? (

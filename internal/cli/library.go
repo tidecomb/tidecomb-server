@@ -95,6 +95,9 @@ var libraryAddCmd = &cobra.Command{
 			// On by default, matching the dashboard's create form; the
 			// resolver forces it off for photo/audio regardless.
 			HoverPreview: true,
+			// Also on by default. 0 is a real offset, so it is set here.
+			ChapterThumbnails:      true,
+			ChapterThumbnailOffset: config.DefaultChapterThumbnailOffset,
 		}
 		if err := config.ValidateLibrary(&lib); err != nil {
 			return err

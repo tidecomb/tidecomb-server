@@ -95,6 +95,16 @@ export interface Library {
   // hover_preview_interval_ms is how long each hover-preview frame shows
   // before advancing (0 = the default, 600; otherwise 200-5000).
   hover_preview_interval_ms?: number;
+  // chapter_thumbnails shows a picture beside each row of the Chapters tab.
+  // Unlike hover_preview it arrives resolved: false for a library that
+  // cannot hold video, whatever is stored. So never send it back for such a
+  // type, or that false replaces the stored choice. Absent (an older server)
+  // means on.
+  chapter_thumbnails?: boolean;
+  // chapter_thumbnail_offset is how many whole seconds into the chapter the
+  // picture is taken, 0-60. 0 is a real value; absent means 2. Read it
+  // through chapterThumbOffset (chapterthumbs.ts).
+  chapter_thumbnail_offset?: number;
   mounted: boolean;
   writable: boolean;
   file_count: number;
@@ -216,6 +226,8 @@ export interface LibraryInput {
   hover_preview_frames?: number;
   hover_preview_width?: number;
   hover_preview_interval_ms?: number;
+  chapter_thumbnails?: boolean;
+  chapter_thumbnail_offset?: number;
 }
 
 // LibraryEvent is one recorded scan problem: usually a file whose metadata
@@ -515,6 +527,9 @@ export interface MediaFile {
   // artwork, the only cover art an audio file has. Absent means none, so
   // a client need not ask /thumb for it and get a 404.
   has_cover?: boolean;
+  // loudness is an audio file's measured loudness, absent until a job after a
+  // scan has measured it. The numbers are there only when status is "measured".
+  loudness?: { status: string; integrated_lufs?: number; true_peak_dbtp?: number };
   // cover_stream is set on a video file with an embedded cover picture
   // (the stream index the server renders its poster from).
   cover_stream?: number;
@@ -1577,7 +1592,7 @@ export type EncodingProfile = {
 // EncodeApplyItem is the plan for one file in an applied-profile pass:
 // whether it would be re-encoded, and why not if not. status is one of:
 // planned, not_video, no_access, offline, not_writable — the per-file
-// refusals (unsupported container, no video stream, embedded cover art)
+// refusals (unsupported container, no video stream, chapter pictures)
 // only surface once the pass actually reaches that file (skipped/failed
 // in the result), the same plan/apply split "Convert to MP4…" uses.
 export interface EncodeApplyItem {
@@ -1969,7 +1984,8 @@ export type Job = {
   // Set only by encode: "quality_check" while its vidqc check runs, when
   // done is held back and percent is 0 — show indeterminate progress.
   // "scanning" for a similar-media run, which reports no progress at all.
-  // "queued" for a library scan waiting for another to finish (TC-0184).
+  // "queued" for a library scan waiting for another to finish (TC-0184), or a
+  // loudness job waiting for another library's.
   phase?: "encoding" | "quality_check" | "scanning" | "queued";
 };
 

@@ -7,7 +7,8 @@
 // encodeApplyBatch (encodeapplyjob.go), cutter (cutjob.go, stage 7),
 // similarRuns (similarjob.go, the similar-media item's stage 2),
 // scanAll (scanalljob.go) and artworkRuns (artworkjob.go, TC-0228 stage 5:
-// a tenth, so "nine" below is now ten).
+// a tenth, so "nine" below is now ten) and loudness (loudnessjob.go, TC-0266:
+// an eleventh).
 //
 // This file only aggregates, sorts and applies the access rules. It does
 // not change what any registry stores or how it is written — each keeps
@@ -56,7 +57,8 @@ type jobView struct {
 	// Phase is set by encode — "encoding", or "quality_check" while the
 	// vidqc check runs after the commit (qualitycheck.go) — and by similar,
 	// always "scanning". Clients show both of the latter as indeterminate
-	// progress: neither vidqc nor czkawka reports any to a pipe.
+	// progress: neither vidqc nor czkawka reports any to a pipe. A scan and a
+	// loudness job set "queued" while they wait for another of their kind.
 	Phase       string `json:"phase,omitempty"`
 	StartedAt   int64  `json:"started_at"`
 	FinishedAt  int64  `json:"finished_at,omitempty"`
@@ -142,6 +144,7 @@ func (s *Server) snapshotJobs() []jobView {
 	raw = append(raw, s.similarRuns.snapshot()...)
 	raw = append(raw, s.scanAll.snapshot()...)
 	raw = append(raw, s.artworkRuns.snapshot()...)
+	raw = append(raw, s.loudness.snapshot()...)
 	return raw
 }
 
@@ -359,6 +362,8 @@ func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
 		cancelled = s.scanAll.cancel()
 	case "artwork":
 		cancelled = s.artworkRuns.cancel()
+	case "loudness":
+		cancelled = s.loudness.cancel(scope)
 	}
 	if !cancelled {
 		// found.Cancellable was true a moment ago, so this is the worker

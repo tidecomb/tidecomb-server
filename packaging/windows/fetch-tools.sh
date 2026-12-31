@@ -22,9 +22,9 @@ PRINT=0
 [ "${1:-}" = "--print" ] && PRINT=1
 
 # ---- pins (amd64 only) ------------------------------------------------------
-# Built by build-ffmpeg.sh from the sources pinned in sources.json, not
-# downloaded, so that we choose what is in it (TC-0207).
-FFMPEG_VER=9.1
+# ffmpeg is built by build-ffmpeg.sh, not downloaded, so that we choose what is in
+# it (TC-0207). Its version is every platform's: packaging/ffmpeg/ffmpeg.conf.
+. "$ROOT/packaging/ffmpeg/ffmpeg.conf"
 
 EXIFTOOL_VER=13.68
 EXIFTOOL_URL="https://sourceforge.net/projects/exiftool/files/exiftool-${EXIFTOOL_VER}_64.zip/download"
@@ -156,7 +156,7 @@ chmod -R u+rwX "$TOOLS"
 
 # Record what was staged, for the license notice and for debugging a build.
 cat > "$TOOLS/VERSIONS.txt" <<EOF
-ffmpeg $FFMPEG_VER (built from source, packaging/windows/ffmpeg)
+ffmpeg $FFMPEG_VERSION (built from source, packaging/windows/ffmpeg)
 exiftool $EXIFTOOL_VER
 kid3-cli $KID3_VER
 libvips $VIPS_VER (build-win64-mxe, "all")

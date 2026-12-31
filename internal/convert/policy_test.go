@@ -582,3 +582,28 @@ func TestStyledSubtitlesAreNamed(t *testing.T) {
 		t.Errorf("subrip note = %q, want none", note)
 	}
 }
+
+// TestSpatialAudioIsDroppedUnderEitherName: ffprobe calls an iPhone's
+// spatial-audio track "none" up to ffmpeg 8 and "apple_apac" from 9. Taken
+// for decodable, it fails the whole encode ("no decoder found").
+func TestSpatialAudioIsDroppedUnderEitherName(t *testing.T) {
+	for _, codec := range []string{"none", "apple_apac"} {
+		streams := []mediainfo.Stream{
+			{Type: "video", Codec: "hevc"},
+			{Type: "audio", Codec: "aac", Channels: 2},
+			{Type: "audio", Ordinal: 1, Codec: codec, Tag: "apac", Channels: 4},
+		}
+		want := "Audio 2: Apple spatial audio (APAC), 4 ch (dropped)"
+		fates := EncodeFates(streams)
+		if fates[1].Fate != mediainfo.FateEncode || fates[2].Fate != mediainfo.FateDropped {
+			t.Errorf("%s: EncodeFates = %v", codec, mediainfo.Lines(fates))
+		}
+		if note := mediainfo.DropNote(fates); !strings.HasPrefix(note, want) {
+			t.Errorf("%s: encode note = %q", codec, note)
+		}
+		plan := PlanLossless("hevc", "aac").WithAudioStreams([]string{"aac", codec})
+		if got := mediainfo.Lines(plan.Fates(streams)); got[2] != want {
+			t.Errorf("%s: a lossless convert gives %q", codec, got[2])
+		}
+	}
+}

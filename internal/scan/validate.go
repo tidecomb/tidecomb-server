@@ -92,7 +92,7 @@ func ValidateFiles(ctx context.Context, s *db.Store, lib config.Library, files [
 			photoIdx = append(photoIdx, i)
 			continue
 		}
-		checked, missing, err := RefreshFile(ctx, s, lib, f.ID)
+		checked, missing, err := RefreshReplacedFile(ctx, s, lib, f.ID)
 		v.Checked, v.Missing = checked, missing
 		if checked {
 			// RefreshFile reports truncation only; the edit list is read

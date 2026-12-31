@@ -163,24 +163,31 @@ func (e *runEnv) count() int {
 	return c["review"]
 }
 
+// history returns the artwork history row and its saved output. A run reads
+// as idle before its row is written, so this polls for the row.
 func (e *runEnv) history() (db.JobHistory, string) {
 	e.t.Helper()
 	ctx := context.Background()
-	rows, err := e.store.ListJobHistory(ctx, 0, 20)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	for _, h := range rows {
-		if h.Kind == "artwork" {
-			out, err := e.store.JobHistoryLog(ctx, h.ID)
-			if err != nil {
-				e.t.Fatal(err)
-			}
-			return h, out
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		rows, err := e.store.ListJobHistory(ctx, 0, 20)
+		if err != nil {
+			e.t.Fatal(err)
 		}
+		for _, h := range rows {
+			if h.Kind == "artwork" {
+				out, err := e.store.JobHistoryLog(ctx, h.ID)
+				if err != nil {
+					e.t.Fatal(err)
+				}
+				return h, out
+			}
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatal("no artwork history row")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	e.t.Fatal("no artwork history row")
-	return db.JobHistory{}, ""
 }
 
 func (e *runEnv) hasCover(id string) bool {

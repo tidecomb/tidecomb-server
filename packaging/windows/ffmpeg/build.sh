@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Runs inside the Dockerfile. The libraries are those of the container image's
-# ffmpeg stage (see the root Dockerfile for why each is here), built here because
-# none is packaged for Windows. --disable-autodetect keeps anything else out, so
+# Runs inside the Dockerfile. FFmpeg's features are those of the container image's
+# (packaging/ffmpeg/ffmpeg.conf, which says why each library is here); the
+# libraries are built here because none is packaged for Windows. --disable-autodetect keeps anything else out, so
 # there is no DVD or Blu-ray code: none is ever present to link (TC-0207).
 set -euo pipefail
+. /ffmpeg.conf
 
 HOST=x86_64-w64-mingw32
 PREFIX=/opt/ff
@@ -156,12 +157,7 @@ unpack ffmpeg
 configure="--prefix=$PREFIX --arch=x86_64 --target-os=mingw32 --cross-prefix=$HOST- \
   --enable-cross-compile --pkg-config=pkg-config --pkg-config-flags=--static \
   --extra-cflags=-I$PREFIX/include --extra-ldflags=-L$PREFIX/lib --extra-ldexeflags=-static --extra-libs=-liconv \
-  --enable-static --disable-shared --disable-debug --disable-doc --disable-ffplay \
-  --disable-autodetect --enable-w32threads \
-  --enable-zlib --enable-bzlib --enable-lzma --enable-iconv \
-  --enable-gpl --enable-version3 \
-  --enable-libvmaf --enable-libx264 --enable-libx265 --enable-libdav1d \
-  --enable-libvpx --enable-libmp3lame --enable-libvorbis --enable-libopus"
+  $FFMPEG_WINDOWS $FFMPEG_BASE $FFMPEG_LIBS"
 # shellcheck disable=SC2086
 ./configure $configure || { tail -60 ffbuild/config.log >&2; exit 1; }
 make -j"$JOBS"

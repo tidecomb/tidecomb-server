@@ -12,14 +12,15 @@ import (
 // separately by the scan).
 const libraryConfigCols = "id, name, path, type, structure, columns, default_view, default_sort, default_sort_dir, convert_quality, diagnostics, " +
 	"scan_schedule, log_schedule, log_max_age, log_max_entries, usage_stats, upload_placement, inbox_path, folder_browsing, backfill_date, thumb_time, embed_default_thumbnail, " +
-	"hover_preview, hover_preview_frames, hover_preview_width, hover_preview_interval_ms"
+	"hover_preview, hover_preview_frames, hover_preview_width, hover_preview_interval_ms, chapter_thumbnails, chapter_thumbnail_offset"
 
 func scanLibraryConfig(row interface{ Scan(...any) error }) (*config.Library, error) {
 	var l config.Library
 	var columns string
 	if err := row.Scan(&l.ID, &l.Name, &l.Path, &l.Type, &l.Structure, &columns, &l.DefaultView, &l.DefaultSort, &l.DefaultSortDir, &l.ConvertQuality, &l.Diagnostics,
 		&l.ScanSchedule, &l.LogSchedule, &l.LogMaxAge, &l.LogMaxEntries, &l.UsageStats, &l.UploadPlacement, &l.InboxPath, &l.FolderBrowsing, &l.BackfillDate, &l.ThumbTime,
-		&l.EmbedDefaultThumbnail, &l.HoverPreview, &l.HoverPreviewFrames, &l.HoverPreviewWidth, &l.HoverPreviewIntervalMS); err != nil {
+		&l.EmbedDefaultThumbnail, &l.HoverPreview, &l.HoverPreviewFrames, &l.HoverPreviewWidth, &l.HoverPreviewIntervalMS,
+		&l.ChapterThumbnails, &l.ChapterThumbnailOffset); err != nil {
 		return nil, err
 	}
 	if columns != "" {
@@ -76,10 +77,11 @@ func (s *Store) CreateLibrary(ctx context.Context, l *config.Library) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx,
-		"INSERT INTO libraries("+libraryConfigCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		"INSERT INTO libraries("+libraryConfigCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		l.ID, l.Name, l.Path, l.Type, l.Structure, cols, l.DefaultView, l.DefaultSort, l.DefaultSortDir, l.ConvertQuality, l.Diagnostics,
 		l.ScanSchedule, l.LogSchedule, l.LogMaxAge, l.LogMaxEntries, l.UsageStats, l.UploadPlacement, l.InboxPath, l.FolderBrowsing, l.BackfillDate, l.ThumbTime,
-		l.EmbedDefaultThumbnail, l.HoverPreview, l.HoverPreviewFrames, l.HoverPreviewWidth, l.HoverPreviewIntervalMS)
+		l.EmbedDefaultThumbnail, l.HoverPreview, l.HoverPreviewFrames, l.HoverPreviewWidth, l.HoverPreviewIntervalMS,
+		l.ChapterThumbnails, l.ChapterThumbnailOffset)
 	return err
 }
 
@@ -93,10 +95,12 @@ func (s *Store) SaveLibrary(ctx context.Context, l *config.Library) error {
 	_, err = s.db.ExecContext(ctx,
 		"UPDATE libraries SET name = ?, path = ?, type = ?, structure = ?, columns = ?, default_view = ?, default_sort = ?, default_sort_dir = ?, convert_quality = ?, diagnostics = ?, "+
 			"scan_schedule = ?, log_schedule = ?, log_max_age = ?, log_max_entries = ?, usage_stats = ?, upload_placement = ?, inbox_path = ?, folder_browsing = ?, backfill_date = ?, thumb_time = ?, embed_default_thumbnail = ?, "+
-			"hover_preview = ?, hover_preview_frames = ?, hover_preview_width = ?, hover_preview_interval_ms = ? WHERE id = ?",
+			"hover_preview = ?, hover_preview_frames = ?, hover_preview_width = ?, hover_preview_interval_ms = ?, "+
+			"chapter_thumbnails = ?, chapter_thumbnail_offset = ? WHERE id = ?",
 		l.Name, l.Path, l.Type, l.Structure, cols, l.DefaultView, l.DefaultSort, l.DefaultSortDir, l.ConvertQuality, l.Diagnostics,
 		l.ScanSchedule, l.LogSchedule, l.LogMaxAge, l.LogMaxEntries, l.UsageStats, l.UploadPlacement, l.InboxPath, l.FolderBrowsing, l.BackfillDate, l.ThumbTime,
-		l.EmbedDefaultThumbnail, l.HoverPreview, l.HoverPreviewFrames, l.HoverPreviewWidth, l.HoverPreviewIntervalMS, l.ID)
+		l.EmbedDefaultThumbnail, l.HoverPreview, l.HoverPreviewFrames, l.HoverPreviewWidth, l.HoverPreviewIntervalMS,
+		l.ChapterThumbnails, l.ChapterThumbnailOffset, l.ID)
 	return err
 }
 

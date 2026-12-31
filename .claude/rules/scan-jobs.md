@@ -3,7 +3,10 @@ paths:
   - "internal/scan/**"
   - "internal/editlist/**"
   - "internal/mp4tags/**"
+  - "internal/loudness/**"
+  - "internal/db/loudness.go"
   - "internal/server/scanjob.go"
+  - "internal/server/loudnessjob.go"
   - "internal/server/scanalljob.go"
   - "internal/server/diagnostics.go"
   - "internal/server/repair.go"
@@ -22,6 +25,12 @@ One scan per library (a second POST, or a `DELETE` of a scanning library, is `40
 Scheduled scans run through the same path (`internal/server/scheduler.go`, `go doc ./internal/schedule`).
 
 **Scan all** (`internal/server/scanalljob.go`, `POST`/`GET /api/libraries/scan`, capability `scan.all`) scans a list of libraries **one at a time** as one job: each library is an ordinary inline `(*Server).run` under the same lock and conflict guards (`scanBlocker`, shared with `handleLibraryScan` so the two cannot disagree), and before each one it waits while **any** library scan is running; `maintenance.runScan` in turn returns `errJobSkipped` while a scan-all runs, so the two sweeps never interleave. Offline, removed, busy or already-scanning libraries are **skipped with a reason**, not failed. Cancel is **stop after the current library** — it closes a channel, never cancels the scan's context, because a single scan has no cancel.
+
+**Loudness** (`internal/loudness`, `internal/scan/loudness.go`, `internal/server/loudnessjob.go`, capability `audio.loudness`, `TC-0266`): after every successful scan `(*Server).run` starts a job that measures the library's audio files with no `loudness` record. It decodes whole files, so it is **never a phase of the scan and never runs under `scanGate`**; it has a gate of its own, and conflicts with nothing. `tidecomb scan` does the same after its last library.
+
+The record is top-level in the document, beside `audio`, because every re-extract replaces that subdocument. **Any status counts as done** (`measured`, `silent`, `unreadable`), and clearing the record is the only way to have a file measured again, which is how `SelectAll` does it. Never record `unreadable` for something that may be the machine's fault (an unplugged drive, a killed ffmpeg): nothing would retry it.
+
+⚠️ **After writing a file, pick the re-read by what the write did.** `scan.RefreshFile` keeps the loudness and is for the server's own tag, artwork, chapter and subtitle writes. `scan.RefreshReplacedFile` drops it when `csig` moved, and is for a cut, a repair, a conversion, a metadata restore, and a re-read of a file somebody may have replaced. A scan drops it when the file's signature *as found*, before the scan's own writes (tag normalize, date backfill), is not the stored one. Known gap: a file replaced outside the server and then tag-edited here before any scan keeps the old numbers.
 
 **Scan diagnostics** (`internal/server/diagnostics.go`, `TC-0015`): a scan used to report only `N failed`, which named no file and gave no reason.
 

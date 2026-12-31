@@ -439,6 +439,9 @@ type Result struct {
 	// HasCover reports embedded artwork on an audio file. See
 	// db.AudioMeta.HasCover — never false, only ever present when true.
 	HasCover bool `json:"has_cover,omitempty" yaml:"has_cover,omitempty"`
+	// Loudness is an audio file's measured loudness, nil until it has been
+	// measured. See db.Loudness.
+	Loudness *db.Loudness `json:"loudness,omitempty" yaml:"loudness,omitempty"`
 
 	Chapters  []db.Chapter       `json:"chapters,omitempty" yaml:"chapters,omitempty"`
 	Subtitles []db.SubtitleTrack `json:"subtitles,omitempty" yaml:"subtitles,omitempty"`
@@ -876,6 +879,7 @@ func toResult(f *db.File) Result {
 	if f.Photo != nil {
 		r.Camera = strp(f.Photo.Camera)
 	}
+	r.Loudness = f.Loudness
 	return r
 }
 

@@ -168,8 +168,9 @@ type Server struct {
 	// trustedProxies and secureCookies: see Options and clientip.go.
 	trustedProxies trustedProxies
 	secureCookies  bool
-	scans          *scanner   // in-flight background library scans
-	scanGate       scanGate   // one library scan at a time, FIFO (scanjob.go)
+	scans          *scanner // in-flight background library scans
+	scanGate       scanGate // one library scan at a time, FIFO (scanjob.go)
+	loudness       *loudnessRuns
 	converts       *converter // the one in-flight photo conversion pass
 	// installs are in-flight optional-component downloads, one per
 	// component at a time. See setupjob.go.
@@ -542,6 +543,7 @@ func newServer(o Options) (*Server, http.Handler) {
 		qc:               newQualityChecker(),
 		cuts:             newCutter(),
 		artworkRuns:      newArtworkRuns(),
+		loudness:         newLoudnessRuns(),
 
 		fallbackFlagMode:   o.Transcode.Mode,
 		transcodeMaxWidth:  o.Transcode.MaxWidth,
@@ -582,6 +584,7 @@ func newServer(o Options) (*Server, http.Handler) {
 	s.similarRuns.onDone = s.recordJob
 	s.scanAll.onDone = s.recordJob
 	s.artworkRuns.onDone = s.recordJob
+	s.loudness.onDone = s.recordJob
 	if host, err := os.Hostname(); err == nil {
 		s.hostName = discovery.InstanceName(host)
 	} else {
@@ -755,7 +758,8 @@ func newServer(o Options) (*Server, http.Handler) {
 	mux.Handle("GET /api/files/{id}/full", s.auth(s.handleFull))
 	mux.Handle("GET /api/files/{id}/jpeg", s.auth(s.handleDownloadJPEG))
 	// The video hover-preview slideshow: one frame of the sampled set,
-	// bounded and niced independently of the (unbounded) /thumb path above.
+	// bounded and niced independently of the /thumb path above, which has its
+	// own render queue (rendergate.go).
 	// See hoverpreview.go.
 	mux.Handle("GET /api/files/{id}/preview/{n}", s.auth(s.handleFilePreview))
 	// Stage 3's per-library "Clear hover preview cache" action
@@ -924,7 +928,7 @@ func (s *Server) handleLibraries(w http.ResponseWriter, r *http.Request) {
 		if !id.canRead(lib.ID) {
 			continue
 		}
-		info := libraryInfo{Library: lib}
+		info := libraryInfo{Library: libraryForClient(lib)}
 		info.EffectiveSort, info.EffectiveSortDir = lib.EffectiveSort()
 		if mounted(lib.Path) {
 			info.Mounted = true

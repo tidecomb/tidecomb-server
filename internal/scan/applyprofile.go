@@ -15,6 +15,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/encodeprofile"
 	"github.com/tidecomb/tidecomb-server/internal/fsmove"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
+	"github.com/tidecomb/tidecomb-server/internal/mp4tags"
 	"github.com/tidecomb/tidecomb-server/internal/remux"
 	"github.com/tidecomb/tidecomb-server/internal/trash"
 	"github.com/tidecomb/tidecomb-server/internal/x265"
@@ -37,9 +38,40 @@ func EncodeTarget(path string) (ext string, converting bool) {
 	return ".mp4", true
 }
 
+// pictureArgs maps the one real video stream and, unless the source is an MP4,
+// whose covers remux.Run carries over itself, its covers. The options in covers
+// go after the profile's own. A reason means the file must be refused.
+func pictureArgs(fates []mediainfo.StreamFate, mp4 bool) (maps, covers []string, reason string) {
+	video, pics := "", []string(nil)
+	for _, f := range fates {
+		st := f.Stream
+		spec := fmt.Sprintf("0:v:%d", st.Ordinal)
+		switch {
+		case st.Type != "video":
+		case st.ChapterPictures:
+			return nil, nil, "this file has chapter pictures that applying a profile would discard"
+		case f.Fate == mediainfo.FateEncode:
+			video = spec
+		case st.Cover && !mp4:
+			// The types ffmpeg's MP4 muxer writes as a cover.
+			if st.Codec != "mjpeg" && st.Codec != "png" && st.Codec != "bmp" {
+				return nil, nil, "this file has a cover of a type an MP4 cannot hold (" + st.Codec + ")"
+			}
+			pics = append(pics, "-map", spec)
+			n := len(pics) / 2
+			covers = append(covers, fmt.Sprintf("-c:v:%d", n), "copy", fmt.Sprintf("-tag:v:%d", n), "0",
+				fmt.Sprintf("-disposition:v:%d", n), "attached_pic")
+		}
+	}
+	if video == "" {
+		return nil, nil, "file has no video stream"
+	}
+	return append([]string{"-map", video}, pics...), covers, ""
+}
+
 // encodeStreamArgs maps every audio and subtitle stream convert.EncodeFates keeps,
-// excluding the rest by their own input ordinals. Video is mapped by the
-// caller ("0:v:0") and data streams by "-dn". Audio needs no codec flag of
+// excluding the rest by their own input ordinals. Video is mapped by
+// pictureArgs and data streams by "-dn". Audio needs no codec flag of
 // its own: the profile's "-c:a aac" applies to every mapped audio stream.
 func encodeStreamArgs(fates []mediainfo.StreamFate) []string {
 	var args []string
@@ -133,7 +165,7 @@ type ApplyProfileOutcome struct {
 	// NewPath is NewID's library-relative path, set alongside it.
 	NewPath string
 	// Status is "applied", "refused" (not a video file, no video stream,
-	// embedded cover art a re-encode would discard, or a conversion to
+	// chapter pictures a re-encode would discard, or a conversion to
 	// .mp4 whose target name already exists — see
 	// ApplyProfileFile's own doc comment), or "failed" (the remux itself
 	// errored). Never returned as a Go error for one of these — see
@@ -200,8 +232,7 @@ type ApplyProfileOutcome struct {
 // profile, and the caller-visible path changes with it (ApplyProfileOutcome.
 // Converted / Path). This is not a second action bolted on: every other
 // write action in this product already treats .mov as the container to
-// leave behind at the first opportunity (chapterwrite and thumbembed both
-// refuse it outright for cover art; "Convert to MP4…" exists solely to
+// leave behind at the first opportunity ("Convert to MP4…" exists solely to
 // get off it) — the difference here is that a profile apply is *already*
 // a full re-encode, so there is no additional cost to also switching
 // container, and no reason to leave the file on .mov once every byte of
@@ -230,18 +261,14 @@ type ApplyProfileOutcome struct {
 // lost an .mkv's second-language track and every subtitle, this server's
 // own transcripts included. Data streams stay dropped ("-dn"). EncodeFates
 // is the one decision; the job log lists every stream with its fate and
-// the result's Notes names the drops. A second
-// video-type stream — almost always an embedded cover picture
-// (disposition=attached_pic) — is deliberately never mapped: forcing it
-// through the profile's "-c:v libx265" would either corrupt it (x265 does
-// not produce a valid single-frame "cover" stream) or, if ffmpeg
-// tolerated that, silently discard the cover from the permanent result
-// the instant nothing referenced it. Rather than accept either, a file
-// carrying one is refused up front — the same posture internal/videocut
-// and internal/chapterwrite already take toward cover art they cannot
-// carry across a remux untouched, applied here to every MP4-family
-// container rather than just .mov, since the risk here is the stream
-// selector, not a muxer quirk specific to one container.
+// the result's Notes names the drops.
+//
+// Covers are kept. ffprobe reports one as a further video stream, which the
+// profile's encoder must never touch. An MP4-family source's covers come over
+// with the rest of its metadata (remux.Run); another container's are copied by
+// ffmpeg (pictureArgs), and one of a type an MP4 cannot hold refuses the file.
+// Chapter pictures look like a cover to ffprobe but are a track of their own
+// that nothing here would keep, so they refuse the file as well.
 //
 // An MP4-family source's metadata is carried over whole by remux.Run. Another
 // container's rating and location go through restoreRating and locationArgs, as
@@ -321,13 +348,12 @@ func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id s
 		out.Status, out.Reason = "refused", "file has no video stream"
 		return out, nil
 	}
-	if tech.CoverStreamIndex != nil {
-		out.Status, out.Reason = "refused",
-			"this file has embedded cover art that applying a profile would discard"
+	fates := convert.EncodeFates(tech.Streams)
+	video, covers, reason := pictureArgs(fates, mp4tags.HasMovie(src))
+	if reason != "" {
+		out.Status, out.Reason = "refused", reason
 		return out, nil
 	}
-
-	fates := convert.EncodeFates(tech.Streams)
 	out.Notes = mediainfo.DropNote(fates)
 	// One line per stream, before ffmpeg's own output, so the job log opens
 	// with what this encode keeps and what it drops.
@@ -337,12 +363,13 @@ func ApplyProfileFile(ctx context.Context, s *db.Store, lib config.Library, id s
 			opts.OnOutput("  " + l)
 		}
 	}
-	args := append([]string{"-map", "0:v:0"}, encodeStreamArgs(fates)...)
+	args := append(video, encodeStreamArgs(fates)...)
 	args = append(args, "-dn", "-map_metadata", "0")
 	args = append(args, profile.Args()...)
 	if profile.Codec.OrDefault() == encodeprofile.CodecH265 {
 		args = append(args, x265.Args(x265.PoolParam(ctx))...)
 	}
+	args = append(args, covers...) // after the profile, whose "-c:v" they override
 	args = append(args, locationArgs(tech)...)
 
 	// ".tcencode-" is registered in remux.TempPrefixes (internal/remux/

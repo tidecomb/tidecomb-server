@@ -3,9 +3,11 @@ package scan
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/tidecomb/tidecomb-server/internal/convert"
 	"github.com/tidecomb/tidecomb-server/internal/encodeprofile"
 	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
+	"github.com/tidecomb/tidecomb-server/internal/mtest"
 	"github.com/tidecomb/tidecomb-server/internal/subwrite"
 	"github.com/tidecomb/tidecomb-server/internal/trash"
 )
@@ -422,50 +425,170 @@ func TestApplyProfileFileRefusesNoVideoStream(t *testing.T) {
 	}
 }
 
-// TestApplyProfileFileRefusesCoverArt proves the guard applies to any
-// MP4-family container, not just the .mov-specific muxer quirk
-// internal/videocut/internal/chapterwrite refuse around — mapping only
-// "0:v:0" would otherwise either corrupt the cover stream by forcing it
-// through libx265, or silently drop it from the permanent result.
-func TestApplyProfileFileRefusesCoverArt(t *testing.T) {
+// coverBytes returns every cover ffmpeg finds in path, as stored.
+func coverBytes(t *testing.T, path string) (out [][]byte) {
+	t.Helper()
+	tech, err := mediainfo.Probe(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range tech.Streams {
+		if st.Cover {
+			b, err := exec.Command("ffmpeg", "-v", "error", "-i", path, "-map", fmt.Sprintf("0:v:%d", st.Ordinal),
+				"-c", "copy", "-f", "image2pipe", "-").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// An encode keeps every cover byte for byte, whatever the container, and only
+// ever encodes the real video.
+func TestApplyProfileFileKeepsCovers(t *testing.T) {
 	requireFFmpeg(t)
 	requireKid3(t)
+	t.Parallel()
+	dir := t.TempDir()
+	jpg, png := filepath.Join(dir, "a.jpg"), filepath.Join(dir, "b.png")
+	run := func(t *testing.T, name string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %v: %s", name, args, err, out)
+		}
+	}
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x64:d=1", "-frames:v", "1", jpg)
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=48x48:d=1", "-frames:v", "1", png)
+	clip := filepath.Join(dir, "clip.mp4")
+	synthMP4WithAudio(t, clip)
+	mp4 := func(t *testing.T, path string) {
+		run(t, "ffmpeg", "-v", "error", "-i", clip, "-i", jpg, "-i", png, "-map", "0", "-map", "1", "-map", "2", "-c", "copy",
+			"-disposition:v:1", "attached_pic", "-disposition:v:2", "attached_pic", "-f", "mp4", path)
+	}
+	h265 := testProfile()
+	h265.Codec = encodeprofile.CodecH265
+	h264 := testProfile()
+	h264.Codec = encodeprofile.CodecH264
+	for _, c := range []struct {
+		name, file, codec string
+		build             func(*testing.T, string)
+		profile           encodeprofile.Profile
+		saveAsNew         bool
+		covers            int
+	}{
+		{"mp4", "a.mp4", "hevc", mp4, h265, false, 2},
+		{"mp4 as new", "a.mp4", "h264", mp4, h264, true, 2},
+		{"mov", "a.mov", "hevc", mp4, h265, false, 2},
+		{"mkv", "a.mkv", "hevc", func(t *testing.T, path string) {
+			run(t, "ffmpeg", "-v", "error", "-i", clip, "-c", "copy",
+				"-attach", jpg, "-metadata:s:t:0", "mimetype=image/jpeg", "-metadata:s:t:0", "filename=cover.jpg",
+				"-attach", png, "-metadata:s:t:1", "mimetype=image/png", "-metadata:s:t:1", "filename=small_cover.png", path)
+		}, h265, false, 2},
+		{"picked thumbnail", "a.mp4", "hevc", func(t *testing.T, path string) {
+			run(t, "ffmpeg", "-v", "error", "-i", clip, "-c", "copy", path)
+			run(t, "kid3-cli", "-c", "set picture:"+jpg+" front", path)
+		}, h265, false, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, lib := testSetup(t)
+			ctx := context.Background()
+			src := filepath.Join(lib.Path, c.file)
+			c.build(t, src)
+			want := coverBytes(t, src)
+			if len(want) != c.covers {
+				t.Fatalf("the test file has %d covers, want %d", len(want), c.covers)
+			}
+			if _, err := Scan(ctx, s, lib); err != nil {
+				t.Fatal(err)
+			}
+			f := oneFile(t, s)
+			var log []string
+			out, err := ApplyProfileFile(ctx, s, lib, f.ID, c.profile, c.saveAsNew, "",
+				ApplyProfileOptions{OnOutput: func(l string) { log = append(log, l) }})
+			if err != nil || out.Status != "applied" {
+				t.Fatalf("ApplyProfileFile: %+v, %v", out, err)
+			}
+			got := coverBytes(t, out.OutputAbs)
+			if !slices.EqualFunc(got, want, bytes.Equal) {
+				t.Errorf("%d covers came out, not the %d that went in", len(got), len(want))
+			}
+			tech, err := mediainfo.Probe(out.OutputAbs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tech.VideoCodec != c.codec || tech.Width != 160 || tech.VideoStreamCount != 1+c.covers || tech.AudioCodec != "aac" ||
+				tech.Streams[0].Type != "video" || tech.Streams[0].Cover {
+				t.Errorf("result = %+v", tech.Streams)
+			}
+			if !strings.Contains(strings.Join(log, "\n"), "cover art (copy)") {
+				t.Errorf("the log does not say the cover is kept: %q", log[:min(len(log), 6)])
+			}
+			rel, err := filepath.Rel(lib.Path, out.OutputAbs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rec, ok, err := s.FileByLibraryPath(ctx, lib.ID, rel); err != nil || !ok || rec.Video == nil || rec.Video.CoverStream == nil {
+				t.Errorf("the index does not know the cover: %+v, %v", rec.Video, err)
+			}
+		})
+	}
+}
+
+// What an encode does with each picture in the file, and what it still refuses.
+func TestPictureArgs(t *testing.T) {
+	cover := func(n int, codec string) mediainfo.Stream {
+		return mediainfo.Stream{Type: "video", Ordinal: n, Codec: codec, Cover: true}
+	}
+	video := func(n int) mediainfo.Stream { return mediainfo.Stream{Type: "video", Ordinal: n, Codec: "h264"} }
+	chapters := cover(1, "mjpeg")
+	chapters.ChapterPictures = true
+	for _, c := range []struct {
+		name    string
+		streams []mediainfo.Stream
+		mp4     bool
+		want    string
+	}{
+		{"plain", []mediainfo.Stream{video(0)}, true, "-map 0:v:0||"},
+		{"mp4 cover", []mediainfo.Stream{video(0), cover(1, "png")}, true, "-map 0:v:0||"},
+		{"cover first", []mediainfo.Stream{cover(0, "mjpeg"), video(1)}, false,
+			"-map 0:v:1 -map 0:v:0|-c:v:1 copy -tag:v:1 0 -disposition:v:1 attached_pic|"},
+		{"second video", []mediainfo.Stream{video(0), video(1)}, false, "-map 0:v:0||"},
+		{"cover only", []mediainfo.Stream{cover(0, "mjpeg")}, true, "||file has no video stream"},
+		{"webp in an mkv", []mediainfo.Stream{video(0), cover(1, "webp")}, false,
+			"||this file has a cover of a type an MP4 cannot hold (webp)"},
+		{"chapter pictures", []mediainfo.Stream{video(0), chapters}, true,
+			"||this file has chapter pictures that applying a profile would discard"},
+	} {
+		maps, covers, reason := pictureArgs(convert.EncodeFates(c.streams), c.mp4)
+		if got := strings.Join(maps, " ") + "|" + strings.Join(covers, " ") + "|" + reason; got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Chapter pictures are a track that an encode would drop, so the file is
+// refused and stays as it is.
+func TestApplyProfileFileRefusesChapterPictures(t *testing.T) {
+	requireFFmpeg(t)
 	s, lib := testSetup(t)
 	ctx := context.Background()
-
-	mp4 := filepath.Join(lib.Path, "clip.mp4")
-	cover := filepath.Join(lib.Path, "cover.jpg")
-	synthMP4WithAudio(t, mp4)
-	if out, err := exec.Command("ffmpeg", "-v", "error", "-y",
-		"-f", "lavfi", "-i", "color=c=red:s=64x64:d=1", "-frames:v", "1", cover).CombinedOutput(); err != nil {
-		t.Fatalf("synthesizing cover: %v: %s", err, out)
+	src := filepath.Join(lib.Path, "clip.mp4")
+	mtest.ChapterPicturesMP4(t, src)
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if out, err := exec.Command("kid3-cli", "-c", "set picture:"+cover+" front", mp4).CombinedOutput(); err != nil {
-		t.Fatalf("kid3-cli set picture: %v: %s", err, out)
-	}
-
 	if _, err := Scan(ctx, s, lib); err != nil {
 		t.Fatal(err)
 	}
-	f := oneFile(t, s)
-	beforeBytes, err := os.ReadFile(mp4)
-	if err != nil {
-		t.Fatal(err)
+	out, err := ApplyProfileFile(ctx, s, lib, oneFile(t, s).ID, testProfile(), false, "", ApplyProfileOptions{})
+	if err != nil || out.Status != "refused" || !strings.Contains(out.Reason, "chapter pictures") {
+		t.Fatalf("outcome = %+v, %v", out, err)
 	}
-
-	out, err := ApplyProfileFile(ctx, s, lib, f.ID, testProfile(), false, "", ApplyProfileOptions{})
-	if err != nil {
-		t.Fatalf("ApplyProfileFile: %v", err)
-	}
-	if out.Status != "refused" {
-		t.Fatalf("status = %q, reason = %q — want refused (embedded cover art)", out.Status, out.Reason)
-	}
-	afterBytes, err := os.ReadFile(mp4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(beforeBytes, afterBytes) {
-		t.Error("a refused apply must leave the original byte-identical")
+	if after, err := os.ReadFile(src); err != nil || !bytes.Equal(b, after) {
+		t.Error("a refused encode changed the file")
 	}
 }
 

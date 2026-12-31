@@ -271,7 +271,7 @@ func reindexConverted(ctx context.Context, s *db.Store, lib config.Library, oldR
 	// diagnostics recorder available the way the server's scan path has
 	// one), and a file that was just successfully remuxed from a readable
 	// source has no real chance of reading back truncated.
-	_, _, err = RefreshFile(ctx, s, lib, id)
+	_, _, err = RefreshReplacedFile(ctx, s, lib, id)
 	return err
 }
 

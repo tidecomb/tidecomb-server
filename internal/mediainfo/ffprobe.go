@@ -188,6 +188,8 @@ type probeStream struct {
 	// costs nothing extra.
 	Disposition struct {
 		AttachedPic int `json:"attached_pic"`
+		// Set beside it on an MP4's chapter pictures.
+		TimedThumbnails int `json:"timed_thumbnails"`
 	} `json:"disposition"`
 	// SideDataList carries "Display Matrix" among other things ffprobe
 	// reports per stream; only its decoded `rotation` field is of
@@ -309,7 +311,8 @@ func parseProbe(out []byte) (*Tech, error) {
 			Codec: s.CodecName, Tag: s.CodecTag, Channels: s.Channels, Layout: s.Layout,
 			Width: s.Width, Height: s.Height,
 			Language: s.Tags["language"], Title: title, Handler: s.Tags["handler_name"],
-			Cover: s.Disposition.AttachedPic == 1,
+			Cover:           s.Disposition.AttachedPic == 1,
+			ChapterPictures: s.Disposition.TimedThumbnails == 1,
 		})
 		ordinals[s.CodecType]++
 		switch s.CodecType {
