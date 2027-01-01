@@ -264,6 +264,9 @@ In the Android, iPhone, iPad and Mac apps each device can choose for itself,
 under *Playback…* in the collection's menu: the collection's setting, **Off**
 or **Normal**. That works offline too, and changes nothing for anyone else.
 
+The iPhone, iPad and Mac app also has **Stronger**. It raises quiet songs
+further by holding down their loudest moments, which suits a car.
+
 - **It only raises.** Louder songs play as they are, and your files are never
   changed.
 - **Only inside the collection.** The same song played from its library or
