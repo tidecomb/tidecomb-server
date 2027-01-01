@@ -4,7 +4,7 @@ import type { MediaFile } from "./api";
 // Volume Leveling (TC-0266): how much to raise a song that is much quieter
 // than the rest of its collection. One fixed boost for the whole song, and
 // only ever up. Every client uses the same rule and numbers.
-const MINIMUM_LUFS = -11;
+const MINIMUM_LUFS = -9;
 const PEAK_CEILING_DBTP = -1;
 const MAXIMUM_BOOST_DB = 12;
 

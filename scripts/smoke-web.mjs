@@ -238,7 +238,7 @@ async function walk(kind) {
       await check('leveling is on for a new audio collection', coll.volume_leveling === true);
       await api('POST', `collections/${coll.id}/items`, {file_ids: [loud, quiet]});
       const l = files.find(f => f.id === quiet).loudness;
-      const boost = Math.min(-11 - l.integrated_lufs, -1 - l.true_peak_dbtp, 12);
+      const boost = Math.min(-9 - l.integrated_lufs, -1 - l.true_peak_dbtp, 12);
       /** Plays a song from the collection; returns its level in dB, or null when it does not go through Web Audio. */
       const song = async (file, i) => {
         await page.go('about:blank');

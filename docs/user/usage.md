@@ -287,12 +287,12 @@ each song. The result is in the file's **Raw** tab:
 With no `loudness` at all, the song has not been measured yet: scan the
 library. Only `measured` songs are raised.
 
-A song quieter than **-11 LUFS** is raised to that level, unless its loudest
+A song quieter than **-9 LUFS** is raised to that level, unless its loudest
 instant would pass **-1 dB**; then it is raised only as far as that. So the
-boost is the smaller of `-11 - integrated_lufs` and `-1 - true_peak_dbtp`,
-never below 0 and at most 12 dB. The song above asks for 5.6 dB and has room
-for 7.3, so it gets 5.6. One at -17.2 LUFS with a peak of -4.7 asks for 6.2
-but has room for 3.7, so it gets 3.7.
+boost is the smaller of `-9 - integrated_lufs` and `-1 - true_peak_dbtp`,
+never below 0 and at most 12 dB. The song above asks for 7.6 dB but has room
+for 7.3, so it gets 7.3. One at -14.1 LUFS with a peak of -6.6 asks for 5.1 and
+has room for 5.6, so it gets 5.1.
 
 ## Searching
 
