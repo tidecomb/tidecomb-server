@@ -59,6 +59,9 @@ or repaired it, or replaced it with another file. **Rebuild all metadata…**
 measures every file again. A silent file, or one that can't be decoded, is
 noted as such and not tried again until it changes.
 
+What the numbers mean, and how they are used, is under
+[Volume Leveling](usage.md#volume-leveling).
+
 ### Scanning all libraries
 
 **Scan all…**, above the library list in *Settings → Libraries*, scans

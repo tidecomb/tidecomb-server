@@ -252,6 +252,48 @@ library to **Grid** (the view switcher, or the library's default view in
 *Settings → Libraries*). A library indexed before artwork was recorded needs
 **Rebuild all metadata** once; see [Scanning](scanning.md).
 
+### Volume Leveling
+
+A collection gathers songs from many places, and a few are often much quieter
+than the rest. Volume Leveling raises those few as they play. It is a setting
+of each **audio** collection, **on** unless you turn it off: in the dashboard,
+in the collection's settings under *Playback*; in the apps, under *Playback…*
+in the collection's menu. It is saved on the server, so it applies to everyone
+who plays the collection. Only its owner or an admin can change it.
+
+- **It only raises.** Louder songs play as they are, and your files are never
+  changed.
+- **Only inside the collection.** The same song played from its library or
+  from a search is not raised, and neither is a mixed collection.
+- **The songs will not all sound alike.** A raised song can still be quieter
+  than a loud one. It is raised by one fixed amount, and no further than its
+  own loudest moment allows, so that raising it does not distort it.
+- Turn it off for music that is meant to be quiet, such as classical.
+- In a browser on an iPhone or iPad it has no effect; use the app there.
+
+**The numbers.** After a scan the server [measures](scanning.md#measuring-loudness)
+each song. The result is in the file's **Raw** tab:
+
+```json
+"loudness": { "status": "measured", "integrated_lufs": -16.6, "true_peak_dbtp": -8.3 }
+```
+
+| Value | Meaning |
+|---|---|
+| `status` | `measured`: both numbers are there. `silent`: nothing loud enough to measure. `unreadable`: the sound could not be decoded. |
+| `integrated_lufs` | How loud the whole song is, in LUFS. Closer to 0 is louder; much of today's pop is between -10 and -6. |
+| `true_peak_dbtp` | The song's loudest instant, in dB. 0 is full scale, and some songs are mastered slightly above it. |
+
+With no `loudness` at all, the song has not been measured yet: scan the
+library. Only `measured` songs are raised.
+
+A song quieter than **-11 LUFS** is raised to that level, unless its loudest
+instant would pass **-1 dB**; then it is raised only as far as that. So the
+boost is the smaller of `-11 - integrated_lufs` and `-1 - true_peak_dbtp`,
+never below 0 and at most 12 dB. The song above asks for 5.6 dB and has room
+for 7.3, so it gets 5.6. One at -17.2 LUFS with a peak of -4.7 asks for 6.2
+but has room for 3.7, so it gets 3.7.
+
 ## Searching
 
 ```sh
