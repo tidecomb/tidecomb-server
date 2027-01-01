@@ -426,7 +426,8 @@ every collection you own or that was shared with you. There you can:
 - **Reorder**: drag a row by the handle at its left.
 - **Group**: choose **New group…**, then drag collections onto it. Tick several first to move
   them together. A group folds and unfolds in the sidebar.
-- **Hide**: click **Shown** to take a collection, or a whole group, out of the sidebar. It is
+- **Hide**: click the eye to take a collection, or a whole group, out of the sidebar. Its row
+  dims and the eye is struck through; click it again to bring the collection back. It is
   still listed here and in **Add to collection**.
 - **Sort by name**: puts groups first, then collections, each by name.
 

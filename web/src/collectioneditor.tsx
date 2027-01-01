@@ -23,6 +23,7 @@ import {
   Spot,
 } from "./collectionlayout";
 import { Modal, PencilIcon, SettingsLink } from "./components";
+import { EyeIcon } from "./passwordfield";
 
 // Where the dragged rows would land, and on which row to draw it.
 interface DropMark {
@@ -132,12 +133,13 @@ export function CollectionTree({
       </td>
     );
 
+  // The icon is the state (struck through = hidden, like its dimmed row); the
+  // tooltip and the accessible name say what a click does.
   const eye = (n: LayoutNode, name: string) =>
     onEdit && (
       <button
-        className="raw-btn"
-        aria-pressed={n.hidden}
-        aria-label={`${n.hidden ? "Show" : "Hide"} ${name}`}
+        className="icon-btn coll-eye"
+        aria-label={`${n.hidden ? "Show" : "Hide"} in the sidebar: ${name}`}
         title={
           n.hidden
             ? "Hidden from the sidebar. Click to show it."
@@ -145,7 +147,7 @@ export function CollectionTree({
         }
         onClick={() => onEdit(patchNode(n.id, { hidden: !n.hidden }))}
       >
-        {n.hidden ? "Hidden" : "Shown"}
+        <EyeIcon off={n.hidden} />
       </button>
     );
 

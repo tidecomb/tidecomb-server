@@ -385,6 +385,12 @@ async function walk(kind) {
       await until('the ticked row to move down', async () => (await names()).indexOf('Alpha') === before + 1);
       await click('.coll-tools button', 'Move up');
       await until('it to move back up', async () => (await names()).indexOf('Alpha') === before);
+      const hidden = () => row('Alpha', "tr => tr.classList.contains('coll-hidden') && !!tr.querySelector('.coll-eye line')");
+      const eye = "tr => { tr.querySelector('.coll-eye').click(); return true; }";
+      await row('Alpha', eye);
+      await until('the eye to hide it', hidden);
+      await row('Alpha', eye);
+      await until('the eye to show it', async () => !(await hidden()));
       await row('Alpha', "tr => { tr.querySelector('td > a').click(); return true; }");
       await until('the collection, from its name', () => page.eval(id => location.hash === `#/collections/${id}`, one.id));
       await until('its pencil', () => page.eval(() => { document.querySelector('.content .settings-link').click(); return true; }));

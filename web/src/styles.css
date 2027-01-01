@@ -2722,7 +2722,7 @@ table.files .coll-pick { width: 26px; padding: 0 4px; }
 .coll-group-row td { background: var(--bg-panel); }
 .coll-fold { background: none; border: none; padding: 2px 0; font-weight: 600; }
 table.files td.coll-in-group { padding-left: 32px; }
-/* Dimmed, but its own controls stay readable: Hidden is how it comes back. */
+/* Dimmed, but its own controls stay readable: the eye is how it comes back. */
 .coll-hidden td:not(.row-actions) { opacity: 0.45; }
 .coll-dragging { opacity: 0.4; }
 /* An inset shadow, not a border: a border would resize the row under the
@@ -3342,8 +3342,8 @@ details.api-tokens { margin-top: 28px; }
 details.api-tokens > summary { cursor: pointer; padding: 6px 0; }
 details.api-tokens > summary .hint { margin-left: 6px; }
 /* The pencil (or, for a reader, the info icon) that ends a Libraries row or
-   follows Shown on a Collections row. */
-a.settings-link { vertical-align: middle; }
+   follows the eye on a Collections row. */
+a.settings-link, .coll-eye { vertical-align: middle; }
 a.settings-link:hover { color: var(--accent); }
 table.files td.row-settings { width: 44px; text-align: right; }
 
