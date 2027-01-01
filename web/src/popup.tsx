@@ -30,6 +30,11 @@ import type { PlaySession } from "./routes";
 // the <audio> inside it, and the host itself is moved through the DOM with
 // plain `appendChild`. Re-parenting a node does not interrupt media
 // playback — that is the property the whole design rests on.
+//
+// ⚠️ **It holds only while the element stays in the document.** Firefox
+// pauses one that is out of it for a moment, and the page's slot goes a
+// render before the bar's arrives. So a slot that unmounts parks the host in
+// a hidden corner of the page (`parkingLot`) rather than taking it along.
 
 // The session behind the pop-up: what is playing, and the queue it came
 // from. A **copy** of that queue, so browsing on afterwards cannot move
@@ -227,6 +232,16 @@ export function useAudioSession(
   };
 }
 
+let parking: HTMLDivElement | undefined;
+function parkingLot(): HTMLDivElement {
+  if (!parking) {
+    parking = document.createElement("div");
+    parking.hidden = true;
+    document.body.appendChild(parking);
+  }
+  return parking;
+}
+
 // Where the shared element currently lives. Rendering this moves the host
 // node here; whichever slot rendered it last wins, and only one is ever
 // mounted at a time.
@@ -239,6 +254,14 @@ function AudioSlot({ host }: { host: HTMLDivElement | null }) {
       ref.current.appendChild(host);
     }
   });
+  // Runs before React removes this slot's DOM, so the host never leaves the
+  // document. A slot mounting in the same commit claims it straight after.
+  useLayoutEffect(() => {
+    const slot = ref.current; // React clears the ref before the cleanup runs
+    return () => {
+      if (host && host.parentNode === slot) parkingLot().appendChild(host);
+    };
+  }, [host]);
   return <div className="audio-slot" ref={ref} />;
 }
 

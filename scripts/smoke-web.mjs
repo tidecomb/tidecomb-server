@@ -165,7 +165,7 @@ async function walk(kind) {
     // Two songs: one loud enough to be left alone, one to be raised.
     const music = join(work, 'music');
     await mkdir(music);
-    for (const [name, level] of [['loud', 0.8], ['quiet', 0.2]]) {
+    for (const [name, level] of [['loud', 0.8], ['quiet', 0.1]]) {
       await run('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc=${level}*sin(2*PI*1000*t)|${level}*sin(2*PI*1000*t):d=60`,
         join(music, `${name}.flac`)]);
     }
@@ -265,13 +265,16 @@ async function walk(kind) {
         return 20 * Math.log10(Math.sqrt(2 * d.reduce((n, v) => n + v * v, 0) / d.length));  // a sine's peak
       });
       const near = (a, b) => a !== null && Math.abs(a - b) < 0.5;
-      const plain = 20 * Math.log10(0.2);
+      const plain = 20 * Math.log10(0.1);
       await song(loud, 0);
       await check('a loud song does not go through Web Audio', await level() === null);
       await song(quiet, 1);
       let now = await level();
       await check('a quiet song is raised', boost > 3 && near(now, plain + boost), `${now} dB, wanted ${plain + boost}`);
       await page.eval(id => { location.hash = `#/settings/collections/${id}`; }, coll.id);
+      const at = await page.eval(() => document.querySelector('audio').currentTime);
+      await until('the song to play on after its page is left', () => page.eval(at =>
+        document.querySelector('.popup-player audio')?.currentTime > at + 0.5, at), 10);
       await until('the switch', () => page.eval(() => { document.querySelector('input[id$="-leveling"]').click(); return true; }));
       await until('Save', () => click('.save-bar button', 'Save').then(() => true));
       await until('the change', async () => near(await level(), plain), 10).catch(() => {});
