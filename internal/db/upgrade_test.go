@@ -584,7 +584,7 @@ func TestOpenUpgradesCollectionColumnsColumn(t *testing.T) {
 }
 
 // TestOpenUpgradesCollectionVolumeLeveling: a collection from before the
-// setting has it on if it is audio, and turning it off is kept.
+// setting has it at normal if it is audio, and every level is kept.
 func TestOpenUpgradesCollectionVolumeLeveling(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	ctx := context.Background()
@@ -607,22 +607,59 @@ func TestOpenUpgradesCollectionVolumeLeveling(t *testing.T) {
 		t.Fatalf("reopening an old database: %v", err)
 	}
 	defer s2.Close()
-	for id, want := range map[string]bool{"c1": true, "c2": false} {
+	for id, want := range map[string]string{"c1": LevelingNormal, "c2": LevelingOff} {
 		c, err := s2.GetCollection(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.VolumeLeveling() != want {
-			t.Errorf("%s: leveling %v after the upgrade, want %v", id, !want, want)
+		if got := c.Leveling(); got != want {
+			t.Errorf("%s: leveling %q after the upgrade, want %q", id, got, want)
 		}
 	}
 	c, _ := s2.GetCollection(ctx, "c1")
-	c.VolumeLevelingOff = true
-	if err := s2.SaveCollection(ctx, c); err != nil {
+	for _, want := range []string{LevelingStronger, LevelingOff, LevelingNormal} {
+		c.VolumeLevelingLevel = want
+		if err := s2.SaveCollection(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if c, _ = s2.GetCollection(ctx, "c1"); c.Leveling() != want {
+			t.Errorf("saved %q, read %q", want, c.Leveling())
+		}
+	}
+}
+
+// TestOpenAddsVolumeLevelingStronger: a database whose setting was only on or
+// off keeps each collection's choice when "stronger" arrives.
+func TestOpenAddsVolumeLevelingStronger(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	ctx := context.Background()
+	s, err := Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if c, _ = s2.GetCollection(ctx, "c1"); c.VolumeLeveling() {
-		t.Error("turning it off was not kept")
+	for _, stmt := range []string{
+		"ALTER TABLE collections DROP COLUMN volume_leveling_stronger",
+		`INSERT INTO collections(id, owner_id, name, type, volume_leveling_off, created_at, updated_at)
+		 VALUES('on','u1','On','audio',0,5,6), ('off','u1','Off','audio',1,5,6)`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("building the old schema (%s): %v", stmt, err)
+		}
+	}
+	s.Close()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopening an old database: %v", err)
+	}
+	defer s2.Close()
+	for id, want := range map[string]string{"on": LevelingNormal, "off": LevelingOff} {
+		c, err := s2.GetCollection(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Leveling(); got != want {
+			t.Errorf("%s: leveling %q after the upgrade, want %q", id, got, want)
+		}
 	}
 }
 

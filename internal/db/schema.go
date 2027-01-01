@@ -437,8 +437,11 @@ CREATE TABLE IF NOT EXISTS collections (
   columns TEXT NOT NULL DEFAULT '',
   -- 1 = clients do not raise this collection's quiet songs. Stored as the
   -- exception because leveling is on by default, existing collections
-  -- included. Audio collections only; see Collection.VolumeLeveling.
+  -- included. Audio collections only; see Collection.Leveling.
   volume_leveling_off INTEGER NOT NULL DEFAULT 0,
+  -- 1 = the level is "stronger" rather than "normal". Means nothing while
+  -- volume_leveling_off is 1.
+  volume_leveling_stronger INTEGER NOT NULL DEFAULT 0,
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL,
   UNIQUE(owner_id, name)                  -- names unique PER OWNER, never global

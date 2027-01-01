@@ -19,6 +19,7 @@ import {
   Selector,
   SessionInfo,
   UserDirEntry,
+  VolumeLevelingLevel,
 } from "./api";
 import { BulkEditModal } from "./bulkedit";
 import { CollectionTree } from "./collectioneditor";
@@ -1008,7 +1009,7 @@ export function CollectionDetail({
             {collection.type === "audio" && (
               <>
                 <dt>Volume Leveling</dt>
-                <dd>{collection.volume_leveling ? "on" : "off"}</dd>
+                <dd>{levelingLabel(collection.volume_leveling_level)}</dd>
               </>
             )}
           </>
@@ -1078,6 +1079,15 @@ const SYNC_TRANSCODE_VIDEO_MODES: { value: string; label: string }[] = [
   { value: "original", label: "Download the original file anyway" },
 ];
 
+const LEVELING_LEVELS: { value: VolumeLevelingLevel; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "normal", label: "Normal" },
+  { value: "stronger", label: "Stronger" },
+];
+
+const levelingLabel = (v: VolumeLevelingLevel) =>
+  LEVELING_LEVELS.find((l) => l.value === v)?.label ?? v;
+
 // CollDraft is every editable setting of a collection, in the form's terms:
 // defaults resolved (the built-in view, the type's columns, "transcode"),
 // so a field is changed exactly when its value differs from the saved one.
@@ -1089,7 +1099,7 @@ interface CollDraft {
   columns: string[];
   sync_max_bitrate: string; // "" = no cap
   sync_transcode_video: string;
-  volume_leveling: boolean;
+  volume_leveling_level: VolumeLevelingLevel;
 }
 
 function collDraftOf(c: Collection): CollDraft {
@@ -1105,7 +1115,7 @@ function collDraftOf(c: Collection): CollDraft {
     columns: resolveColumns(c.type, c.columns),
     sync_max_bitrate: c.sync_max_bitrate || "",
     sync_transcode_video: c.sync_transcode_video || "transcode",
-    volume_leveling: c.volume_leveling,
+    volume_leveling_level: c.volume_leveling_level,
   };
 }
 
@@ -1138,8 +1148,8 @@ function collPatchOf(c: Collection, d: CollDraft, changed: (keyof CollDraft)[]) 
       case "sync_transcode_video":
         p.sync_transcode_video = d.sync_transcode_video;
         break;
-      case "volume_leveling":
-        p.volume_leveling = d.volume_leveling;
+      case "volume_leveling_level":
+        p.volume_leveling_level = d.volume_leveling_level;
         break;
     }
   }
@@ -1279,15 +1289,21 @@ function CollectionSettings({
             <FormRow
               label="Volume Leveling"
               htmlFor={`${id}-leveling`}
-              changed={isChanged("volume_leveling")}
-              info="Raises songs that are much quieter than the rest. The other songs and the files themselves are not changed. Turn it off for music that is meant to be quiet, such as classical."
+              changed={isChanged("volume_leveling_level")}
+              info="Normal raises songs that are much quieter than the rest. Stronger raises them further by holding down their loudest moments, which suits a car. The phone apps do this; a browser plays Stronger as Normal. The files themselves are never changed. Choose Off for music that is meant to be quiet, such as classical."
             >
-              <input
+              <select
                 id={`${id}-leveling`}
-                type="checkbox"
-                checked={d.volume_leveling}
-                onChange={(e) => set("volume_leveling", e.target.checked)}
-              />
+                value={d.volume_leveling_level}
+                onChange={(e) => set("volume_leveling_level", e.target.value as VolumeLevelingLevel)}
+              >
+                {LEVELING_LEVELS.map((l) => (
+                  <option key={l.value} value={l.value}>
+                    {l.label}
+                    {l.value === "normal" ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
             </FormRow>
           </div>
         </>

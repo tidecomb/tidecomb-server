@@ -256,24 +256,33 @@ library to **Grid** (the view switcher, or the library's default view in
 
 A collection gathers songs from many places, and a few are often much quieter
 than the rest. Volume Leveling raises those few as they play. It is a setting
-of each **audio** collection, **on** unless its owner or an admin turns it off
-in the dashboard, in the collection's settings under *Playback*. That applies
-to everyone who plays the collection.
+of each **audio** collection, which its owner or an admin chooses in the
+dashboard, in the collection's settings under *Playback*. That applies to
+everyone who plays the collection.
+
+| Choice | What it does |
+|---|---|
+| **Off** | Every song plays as it is. |
+| **Normal** (default) | Raises songs that are much quieter than the rest. |
+| **Stronger** | Raises them further by holding down their loudest moments, which suits a car. The phone apps do this; a browser plays Stronger as Normal. |
+
+An app from before a collection could be set to Stronger also plays it as
+Normal. Choosing Stronger on the device itself, where its app offers it, works
+either way.
 
 In the Android, iPhone, iPad and Mac apps each device can choose for itself,
 under *Playback…* in the collection's menu: the collection's setting, **Off**,
 **Normal** or **Stronger**. That works offline too, and changes nothing for
-anyone else. Stronger raises quiet songs further by holding down their loudest
-moments, which suits a car.
+anyone else.
 
 - **It only raises.** Louder songs play as they are, and your files are never
   changed.
 - **Only inside the collection.** The same song played from its library or
   from a search is not raised, and neither is a mixed collection.
 - **The songs will not all sound alike.** A raised song can still be quieter
-  than a loud one. It is raised by one fixed amount, and no further than its
+  than a loud one. Normal raises it by one fixed amount, and no further than its
   own loudest moment allows, so that raising it does not distort it.
-- Turn it off for music that is meant to be quiet, such as classical.
+- Choose Off for music that is meant to be quiet, such as classical.
 - In a browser on an iPhone or iPad it has no effect; use the app there.
 
 **The numbers.** After a scan the server [measures](scanning.md#measuring-loudness)
@@ -292,7 +301,7 @@ each song. The result is in the file's **Raw** tab:
 With no `loudness` at all, the song has not been measured yet: scan the
 library. Only `measured` songs are raised.
 
-A song quieter than **-9 LUFS** is raised to that level, unless its loudest
+At Normal, a song quieter than **-9 LUFS** is raised to that level, unless its loudest
 instant would pass **-1 dB**; then it is raised only as far as that. So the
 boost is the smaller of `-9 - integrated_lufs` and `-1 - true_peak_dbtp`,
 never below 0 and at most 12 dB. The song above asks for 7.6 dB but has room

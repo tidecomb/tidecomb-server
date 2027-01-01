@@ -20,6 +20,8 @@ type collResp struct {
 	DefaultView        string   `json:"default_view"`
 	Columns            []string `json:"columns"`
 	VolumeLeveling     bool     `json:"volume_leveling"`
+
+	VolumeLevelingLevel string `json:"volume_leveling_level"`
 }
 
 func decodeColl(t *testing.T, w interface{ Bytes() []byte }, into any) {
@@ -295,6 +297,80 @@ func TestCollectionVolumeLeveling(t *testing.T) {
 		}
 		send("PATCH", colls+"/"+c.ID, `{"volume_leveling":true}`, 400)
 		send("PATCH", colls+"/"+c.ID, `{"volume_leveling":false}`, 200)
+	}
+}
+
+// TestCollectionVolumeLevelingLevel: the level and the older boolean always
+// agree, either can be written, and the boolean never lowers "stronger".
+func TestCollectionVolumeLevelingLevel(t *testing.T) {
+	h, _, _ := testServer(t)
+	createUser(t, h, `{"username":"u1","password":"passphrase1"}`)
+	u1 := login(t, h, "u1", "passphrase1")
+	const colls = "/api/collections"
+	// send checks the answer's level, and that the boolean agrees with it;
+	// an empty level expects a 400.
+	send := func(method, path, body, level string) collResp {
+		t.Helper()
+		w := jsonReq(t, h, method, path, body, u1)
+		var c collResp
+		if level == "" {
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("%s %s: got %d, want 400", method, body, w.Code)
+			}
+			return c
+		}
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: got %d (%s)", method, body, w.Code, w.Body)
+		}
+		decodeColl(t, w.Body, &c)
+		if c.VolumeLevelingLevel != level || c.VolumeLeveling != (level != "off") {
+			t.Errorf("%s %s: level %q and boolean %v, want %q", method, body, c.VolumeLevelingLevel, c.VolumeLeveling, level)
+		}
+		return c
+	}
+
+	for _, tc := range []struct{ name, fields, level string }{
+		{"default", ``, "normal"},
+		{"false", `,"volume_leveling":false`, "off"},
+		{"true", `,"volume_leveling":true`, "normal"},
+		{"off", `,"volume_leveling_level":"off"`, "off"},
+		{"normal", `,"volume_leveling_level":"normal"`, "normal"},
+		{"stronger", `,"volume_leveling_level":"stronger"`, "stronger"},
+		{"both", `,"volume_leveling":true,"volume_leveling_level":"stronger"`, "stronger"},
+		{"unknown", `,"volume_leveling_level":"loud"`, ""},
+		{"empty", `,"volume_leveling_level":""`, ""},
+		{"disagree", `,"volume_leveling":false,"volume_leveling_level":"normal"`, ""},
+	} {
+		send("POST", colls, `{"name":"`+tc.name+`","type":"audio"`+tc.fields+`}`, tc.level)
+	}
+
+	path := colls + "/" + send("POST", colls, `{"name":"Tunes","type":"audio"}`, "normal").ID
+	// In order: each step starts from the level the one before left.
+	for _, tc := range []struct{ body, level string }{
+		{`{"volume_leveling_level":"stronger"}`, "stronger"},
+		{`{"description":"x"}`, "stronger"},
+		{`{"volume_leveling":true}`, "stronger"},
+		{`{"volume_leveling_level":"loud"}`, ""},
+		{`{"volume_leveling":false,"volume_leveling_level":"stronger"}`, ""},
+		{`{"volume_leveling":true,"volume_leveling_level":"off"}`, ""},
+		{`{"description":"y"}`, "stronger"},
+		{`{"volume_leveling":false}`, "off"},
+		{`{"volume_leveling":true}`, "normal"},
+		{`{"volume_leveling":false,"volume_leveling_level":"off"}`, "off"},
+		{`{"volume_leveling":true,"volume_leveling_level":"stronger"}`, "stronger"},
+		{`{"volume_leveling_level":"normal"}`, "normal"},
+	} {
+		send("PATCH", path, tc.body, tc.level)
+	}
+	send("GET", path, "", "normal")
+
+	for _, typ := range []string{"video", "photo", "mixed"} {
+		for _, level := range []string{"normal", "stronger"} {
+			send("POST", colls, `{"name":"Bad","type":"`+typ+`","volume_leveling_level":"`+level+`"}`, "")
+		}
+		path := colls + "/" + send("POST", colls, `{"name":"`+typ+`","type":"`+typ+`"}`, "off").ID
+		send("PATCH", path, `{"volume_leveling_level":"stronger"}`, "")
+		send("PATCH", path, `{"volume_leveling_level":"off"}`, "off")
 	}
 }
 

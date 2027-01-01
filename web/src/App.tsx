@@ -267,13 +267,14 @@ export default function App() {
       prev.map((x) =>
         x.id === c.id && (x.item_count !== c.item_count ||
           x.total_size !== c.total_size ||
-          x.volume_leveling !== c.volume_leveling)
+          x.volume_leveling_level !== c.volume_leveling_level)
           ? {
               ...x,
               item_count: c.item_count,
               total_size: c.total_size,
               // Read during playback, so a change made elsewhere is picked up.
               volume_leveling: c.volume_leveling,
+              volume_leveling_level: c.volume_leveling_level,
             }
           : x
       )

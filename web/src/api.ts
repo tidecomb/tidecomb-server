@@ -793,6 +793,8 @@ export interface User {
   last_seen?: number;
 }
 
+export type VolumeLevelingLevel = "off" | "normal" | "stronger";
+
 // Collection is a user-owned group of media files (audio playlist, photo
 // album, or video grouping). role is the caller's effective access.
 //
@@ -838,6 +840,9 @@ export interface Collection {
   // Raise this collection's quiet songs as they play (leveling.ts). On by
   // default for an audio collection, always false for any other type.
   volume_leveling: boolean;
+  // How far: "off" exactly when volume_leveling is false. This player raises
+  // "stronger" as "normal"; only the phone apps go further.
+  volume_leveling_level: VolumeLevelingLevel;
   created_at: number;
   updated_at: number;
   item_count: number;
@@ -3025,7 +3030,7 @@ export const api = {
     sync_transcode_video?: string;
     default_view?: string;
     columns?: string[];
-    volume_leveling?: boolean;
+    volume_leveling_level?: VolumeLevelingLevel;
   }) => post<Collection>("/api/collections", body),
   // query is editable where type and membership are not — changing the
   // criteria is the point of a saved search.
@@ -3040,7 +3045,7 @@ export const api = {
       sync_transcode_video?: string;
       default_view?: string;
       columns?: string[];
-      volume_leveling?: boolean;
+      volume_leveling_level?: VolumeLevelingLevel;
     }
   ) => post<Collection>(`/api/collections/${id}`, patch, "PATCH"),
   deleteCollection: (id: string) =>

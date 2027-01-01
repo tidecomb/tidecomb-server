@@ -297,6 +297,10 @@ var capabilities = []string{
 	// ignores the field on write and never reports it: there, a missing value
 	// is not "off" and a client uses its own setting.
 	"collections.volume_leveling",
+	// `volume_leveling_level` ("off", "normal" or "stronger") beside that
+	// boolean, in the same three places. Advertised because an older server
+	// ignores it on write, so "stronger" would be lost without an error.
+	"collections.volume_leveling_level",
 }
 
 // versionInfo is the GET /api/version handshake payload.

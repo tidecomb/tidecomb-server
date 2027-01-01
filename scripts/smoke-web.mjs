@@ -235,7 +235,7 @@ async function walk(kind) {
     await step('volume leveling', async () => {
       const [loud, quiet] = [id('loud.flac'), id('quiet.flac')];
       const coll = await api('POST', 'collections', {name: 'Songs', type: 'audio', ordered: true});
-      await check('leveling is on for a new audio collection', coll.volume_leveling === true);
+      await check('leveling is on for a new audio collection', coll.volume_leveling === true && coll.volume_leveling_level === 'normal');
       await api('POST', `collections/${coll.id}/items`, {file_ids: [loud, quiet]});
       const l = files.find(f => f.id === quiet).loudness;
       const boost = Math.min(-9 - l.integrated_lufs, -1 - l.true_peak_dbtp, 12);
@@ -275,12 +275,31 @@ async function walk(kind) {
       const at = await page.eval(() => document.querySelector('audio').currentTime);
       await until('the song to play on after its page is left', () => page.eval(at =>
         document.querySelector('.popup-player audio')?.currentTime > at + 0.5, at), 10);
-      await until('the switch', () => page.eval(() => { document.querySelector('input[id$="-leveling"]').click(); return true; }));
-      await until('Save', () => click('.save-bar button', 'Save').then(() => true));
-      await until('the change', async () => near(await level(), plain), 10).catch(() => {});
-      now = await level();
-      await check('turned off mid-song: back to its own level, still playing', near(now, plain) &&
-        await page.eval(() => !document.querySelector('audio').paused), `${now} dB, wanted ${plain}`);
+      /** Picks a level in the collection's settings, saves it, and returns what the server then holds. */
+      const choose = async value => {
+        await until('the choice', () => page.eval(value => {
+          const el = document.querySelector('select[id$="-leveling"]');
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, value);
+          el.dispatchEvent(new Event('change', {bubbles: true}));
+          return el.value === value;
+        }, value));
+        await until('Save', () => click('.save-bar button', 'Save').then(() => true));
+        await until('the save', () => page.eval(() => !document.querySelector('.save-bar')));
+        return (await api('GET', `collections/${coll.id}`)).volume_leveling_level;
+      };
+      await check('the choices are Off, Normal and Stronger', await until('the choice', () => page.eval(() =>
+        [...document.querySelector('select[id$="-leveling"]').options].map(o => o.value).join())) === 'off,normal,stronger');
+      for (const [value, wanted, what] of [
+        ['off', plain, 'off mid-song: back to its own level, still playing'],
+        ['stronger', plain + boost, 'stronger: raised exactly as normal'],
+        ['normal', plain + boost, 'normal: raised'],
+      ]) {
+        const saved = await choose(value);
+        await until('the change', async () => near(await level(), wanted), 10).catch(() => {});
+        now = await level();
+        await check(what, saved === value && near(now, wanted) &&
+          await page.eval(() => !document.querySelector('audio').paused), `${saved}, ${now} dB, wanted ${wanted}`);
+      }
     });
 
     /** The first rows' pictures as [r,g,b], or null where one has not arrived. */
