@@ -256,10 +256,13 @@ library to **Grid** (the view switcher, or the library's default view in
 
 A collection gathers songs from many places, and a few are often much quieter
 than the rest. Volume Leveling raises those few as they play. It is a setting
-of each **audio** collection, **on** unless you turn it off: in the dashboard,
-in the collection's settings under *Playback*; in the apps, under *Playback…*
-in the collection's menu. It is saved on the server, so it applies to everyone
-who plays the collection. Only its owner or an admin can change it.
+of each **audio** collection, **on** unless its owner or an admin turns it off
+in the dashboard, in the collection's settings under *Playback*. That applies
+to everyone who plays the collection.
+
+In the iPhone, iPad and Mac app each device can choose for itself, under
+*Playback…* in the collection's menu: the collection's setting, **Off** or
+**Normal**. That works offline too, and changes nothing for anyone else.
 
 - **It only raises.** Louder songs play as they are, and your files are never
   changed.
