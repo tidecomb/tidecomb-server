@@ -260,9 +260,9 @@ of each **audio** collection, **on** unless its owner or an admin turns it off
 in the dashboard, in the collection's settings under *Playback*. That applies
 to everyone who plays the collection.
 
-In the iPhone, iPad and Mac app each device can choose for itself, under
-*Playback…* in the collection's menu: the collection's setting, **Off** or
-**Normal**. That works offline too, and changes nothing for anyone else.
+In the Android, iPhone, iPad and Mac apps each device can choose for itself,
+under *Playback…* in the collection's menu: the collection's setting, **Off**
+or **Normal**. That works offline too, and changes nothing for anyone else.
 
 - **It only raises.** Louder songs play as they are, and your files are never
   changed.
