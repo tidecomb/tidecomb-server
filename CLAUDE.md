@@ -28,11 +28,17 @@ hand-rolled equivalents; they encode the conventions:
 ```sh
 task test                    # go vet + full suite (SQLite embedded, no DB service)
 task image:test              # the suite inside the container image (:remote for the other arch); tests HEAD
+task smoke:web:image         # the browser checks, served from the image (smoke:web uses the local build)
 task build                   # frontend + binary with embedded dashboard
 task run                     # build + serve on the host at :8081 against repo-local test libraries
 task security                # govulncheck + Trivy + Checkov
 task release:check           # first step of a release: Go, vulnerabilities, newer pins (builds nothing)
 ```
+
+**What ships is the image, so that is what has to pass.** `task test` uses whatever media tools the machine
+has. For a change to Go code, the `Dockerfile` or `packaging/`: commit, run `task image:test`, and push only
+when it passes. Never explain away a local failure as a missing or older tool without that run, and read
+the skip list it prints: a skipped test proves nothing.
 
 `tidecomb serve` runs background maintenance (scans, log cleanup, sweeps) on a timer:
 `--maintenance-hour` (default 3, `$TIDECOMB_MAINTENANCE_HOUR`), or `--no-maintenance`. A test that

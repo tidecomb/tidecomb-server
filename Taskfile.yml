@@ -102,6 +102,14 @@ tasks:
     cmds:
       - node scripts/smoke-web.mjs {{.BROWSERS | default ""}}
 
+  smoke:web:image:
+    desc: >-
+      The same checks, served from a container image built from the committed HEAD, so with the media tools we ship
+      (throwaway containers; the running instance is not touched)
+    cmds:
+      - git archive HEAD | scripts/with-docker.sh docker build -t tidecomb-smoke -
+      - SMOKE_IMAGE=tidecomb-smoke scripts/with-docker.sh node scripts/smoke-web.mjs {{.BROWSERS | default ""}}
+
   fixtures:sync:
     desc: Pull the test media TIDECOMB_FIXTURES names (a git clone; the environment or .env) and check its checksums
     dotenv: ['.env']
@@ -520,6 +528,16 @@ tasks:
           echo "dashboard: see the address published in docker-compose.yml"
         fi
       - 'echo "add your libraries on the dashboard Settings > Libraries page (or via: docker compose exec tidecomb tidecomb library add ...), then Scan"'
+
+  up:tested:
+    desc: Run the test suite inside the image (image:test), then `up` only if it passes
+    preconditions:
+      # image:test tests the commit and up builds the folder: they must be the same.
+      - sh: test -z "$(git status --porcelain)"
+        msg: "uncommitted changes: image:test would not test them, and up would deploy them. Commit first"
+    cmds:
+      - task: image:test
+      - task: up
 
   logs:
     desc: Follow the tidecomb container logs

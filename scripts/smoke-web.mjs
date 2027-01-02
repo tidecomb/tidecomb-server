@@ -11,6 +11,10 @@
 // names (the environment, or that one line of .env); without one, its checks are reported as skipped. The files are copied
 // first, never changed. Needs Node 22+, ffmpeg, a built ./tidecomb, and a browser. BROWSER_BIN picks the Chromium one;
 // use a build with H.264 (Brave, Chrome), which Playwright's Chromium lacks.
+//
+// SMOKE_IMAGE names a container image to serve from instead of ./tidecomb (`task smoke:web:image`): then every scan, edit
+// and transcode uses the media tools that ship. Only making the test media and inspecting the results stays on this
+// machine. Docker must be able to mount this repo's .data/smoke-web.
 
 import {execFile, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -22,9 +26,13 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
-const binary = join(repo, 'tidecomb');
+const binary = join(repo, 'tidecomb'), image = process.env.SMOKE_IMAGE;
 const out = join(repo, '.data/smoke-web');
 const run = promisify(execFile);
+/** The command that runs tidecomb with these arguments. In a container the files have the same paths and the same owner. */
+const tidecomb = (args, options = []) => image
+  ? ['docker', ['run', '--rm', '--user', `${process.getuid()}:${process.getgid()}`, '-v', `${out}:${out}`, ...options, image, ...args]]
+  : [binary, args];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const USER = 'tester', PASSWORD = 'orchid-lantern-42';
 // The caller's settings (a token, a database path) must not reach the throwaway server.
@@ -180,7 +188,7 @@ async function open(kind, work, children) {
 async function walk(kind) {
   const work = await mkdtemp(join(out, `${kind}-`));
   const children = [], failures = [];
-  let passed = 0, skipped = 0, page;
+  let passed = 0, skipped = 0, page, container;
   const skip = what => { skipped++; console.log(`skip  ${kind}: ${what}`); };
   const check = async (what, ok, detail = '') => {
     if (ok) { passed++; return; }
@@ -208,11 +216,13 @@ async function walk(kind) {
     }
 
     const db = join(work, 'tc.db'), port = await freePort(), base = `http://127.0.0.1:${port}`;
-    await run(binary, ['library', 'add', '--db-path', db, '--id', 'videos', '--name', 'Videos', '--type', 'video', '--path', media], {env});
-    await run(binary, ['library', 'add', '--db-path', db, '--id', 'music', '--name', 'Music', '--type', 'audio', '--path', music], {env});
-    await run(binary, ['scan', '--db-path', db], {env});
-    children.push(spawn(binary, ['serve', '--db-path', db, '--data-dir', join(work, 'data'), '--addr', `127.0.0.1:${port}`,
+    await run(...tidecomb(['library', 'add', '--db-path', db, '--id', 'videos', '--name', 'Videos', '--type', 'video', '--path', media]), {env});
+    await run(...tidecomb(['library', 'add', '--db-path', db, '--id', 'music', '--name', 'Music', '--type', 'audio', '--path', music]), {env});
+    await run(...tidecomb(['scan', '--db-path', db]), {env});
+    container = `tidecomb-smoke-${kind}-${process.pid}`;
+    children.push(spawn(...tidecomb(['serve', '--db-path', db, '--data-dir', join(work, 'data'), '--addr', image ? '0.0.0.0:8080' : `127.0.0.1:${port}`,
       '--announce=false', '--no-maintenance', '--log-file', join(out, `${kind}-server.log`)],
+      ['--name', container, '-p', `127.0.0.1:${port}:8080`, '-e', 'TIDECOMB_ADMIN_USER', '-e', 'TIDECOMB_ADMIN_PASSWORD']),
       {env: {...env, TIDECOMB_ADMIN_USER: USER, TIDECOMB_ADMIN_PASSWORD: PASSWORD}, stdio: 'ignore'}));
     await until('the server', () => fetch(`${base}/api/version`).then(r => r.ok));
 
@@ -561,6 +571,8 @@ async function walk(kind) {
       c.kill();
       setTimeout(() => c.kill('SIGKILL'), 5000).unref();
     })));
+    // Already gone, unless its docker client had to be killed.
+    if (image && container) await run('docker', ['rm', '-f', container]).catch(() => {});
     await rm(work, {recursive: true, force: true, maxRetries: 5});
   }
   console.log(`${failures.length ? 'FAIL' : 'ok  '}  ${kind}: ${passed} checks passed, ${failures.length} failed${skipped ? `, ${skipped} skipped` : ''}`);
@@ -571,9 +583,10 @@ const asked = process.argv.slice(2);
 const kinds = asked.length ? asked : Object.keys(browsers).filter(k => browsers[k]);
 for (const k of kinds) if (!browsers[k]) { console.error(`smoke: no ${k} browser found`); process.exit(1); }
 if (!kinds.length) { console.error('smoke: no browser found (BROWSER_BIN, FIREFOX_BIN)'); process.exit(1); }
-if (!existsSync(binary)) { console.error('smoke: no ./tidecomb (task build)'); process.exit(1); }
+if (!image && !existsSync(binary)) { console.error('smoke: no ./tidecomb (task build)'); process.exit(1); }
 await rm(out, {recursive: true, force: true});
 await mkdir(out, {recursive: true});
+console.log(`smoke: ${kinds.join(' and ')}, served by ${image ? `the image ${image}` : 'the local build and this machine\'s media tools'}`);
 const results = await Promise.all(kinds.map(walk));
 console.log(results.every(Boolean) ? 'smoke passed' : `smoke FAILED (screenshots and server logs: ${out})`);
 process.exit(results.every(Boolean) ? 0 : 1);

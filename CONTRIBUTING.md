@@ -59,9 +59,11 @@ inside it (it needs Docker, and takes a while the first time, which builds FFmpe
 ```sh
 task image:test          # the suite in the image, for this machine's architecture
 task image:test:remote   # the same on another machine, for the other one
+task smoke:web:image     # the browser checks, served from the image
+task up:tested           # image:test, then `task up` only if it passes
 ```
 
-Both test the committed `HEAD`, not uncommitted changes, and end with the list of
+They test the committed `HEAD`, not uncommitted changes. `image:test` ends with the list of
 skipped tests: read it, since a skip still passes. The remote run takes its Docker
 host from `IMAGE_TEST_DOCKER_HOST` (such as `ssh://user@host`), in the environment
 or in a `.env` file at the top of the repository, which git ignores.
