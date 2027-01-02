@@ -4,11 +4,11 @@
 //   scripts/smoke-web.mjs [chromium] [firefox]      default: each one that is installed, side by side
 //
 // Covers sign-in, playback, Volume Leveling, the settings lists, the Chapters tab's pictures and seeking, rotation while playing, and chapter and subtitle
-// edits on a real phone recording, which must keep every track the phone wrote. On a Mac, AVFoundation (what QuickTime
+// edits on real phone recordings, which must keep every track the phone wrote, the way up, and what was trimmed off hidden. On a Mac, AVFoundation (what QuickTime
 // and the iPhone play with) is then asked about the edited files. Prints one line per failure and a count.
 //
-// Media is synthesized, except the phone recording: it cannot be. It is in `apple/` in the folder TIDECOMB_FIXTURES
-// names (the environment, or that one line of .env); without it those checks are reported as skipped. The file is copied
+// Media is synthesized, except the phone recordings: they cannot be. They are in `apple/` in the folder TIDECOMB_FIXTURES
+// names (the environment, or that one line of .env); without one, its checks are reported as skipped. The files are copied
 // first, never changed. Needs Node 22+, ffmpeg, a built ./tidecomb, and a browser. BROWSER_BIN picks the Chromium one;
 // use a build with H.264 (Brave, Chrome), which Playwright's Chromium lacks.
 
@@ -39,13 +39,16 @@ const browsers = {
   firefox: find([process.env.FIREFOX_BIN, '/Applications/Firefox.app/Contents/MacOS/firefox', ...onPath(['firefox'])]),
 };
 
-function phoneRecording() {
+// By name: the first has every track the phone writes; the second is portrait (stored 1920x1080, turned 90 degrees) and
+// trimmed on the phone, so an edit list hides its start.
+const LANDSCAPE = 'iphone17pro-hevc10-dv8-apac.mov', PORTRAIT = 'iphone17pro-hevc10-dv8-apac-rot90-trimmed.mov';
+
+function phoneRecording(name) {
   let dir = process.env.TIDECOMB_FIXTURES;
   if (!dir && existsSync(join(repo, '.env'))) {
     dir = readFileSync(join(repo, '.env'), 'utf8').match(/^TIDECOMB_FIXTURES=["']?([^"'\n]+)/m)?.[1];
   }
-  // By name: of the recordings there, this is the one with every track the phone writes.
-  const file = dir && join(dir, 'apple', 'iphone17pro-hevc10-dv8-apac.mov');
+  const file = dir && join(dir, 'apple', name);
   return file && existsSync(file) ? file : undefined;
 }
 
@@ -70,6 +73,35 @@ async function chaptered(path) {
 
 const tracks = async path => JSON.parse((await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_tag_string',
   '-of', 'json', path])).stdout).streams.map(s => `${s.codec_type}/${s.codec_tag_string}`);
+const placeAndDate = async path => {
+  const {tags = {}} = JSON.parse((await run('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', path])).stdout).format;
+  return ['location.ISO6709', 'creationdate'].map(k => tags[`com.apple.quicktime.${k}`]);
+};
+/** When each packet of the first `count` tracks is shown, and whether the edit list hides it (a D in its flags). */
+const timeline = async (path, count) => (await run('ffprobe', ['-v', 'error', '-show_entries', 'packet=stream_index,pts_time,duration_time,flags',
+  '-of', 'csv=p=0', path], {maxBuffer: 1 << 26})).stdout.trim().split('\n').filter(l => parseInt(l) < count).sort();
+const shape = async path => {
+  const {streams: [v], format} = JSON.parse((await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+    'stream=width,height:stream_side_data=rotation:format=duration', '-of', 'json', path])).stdout);
+  return {stored: `${v.width}x${v.height}`, rotation: v.side_data_list?.find(d => 'rotation' in d)?.rotation, duration: +format.duration};
+};
+
+// Pictures are compared as small grey ones.
+const GRID = [36, 64];
+/** Every frame of a video turned 90 degrees, stood up by hand: what ffmpeg makes of the rotation is not relied on. */
+async function greyFrames(path, ...input) {
+  const {stdout} = await run('ffmpeg', ['-nostdin', '-v', 'error', '-noautorotate', ...input, '-i', path, '-map', '0:v:0', '-fps_mode', 'passthrough',
+    '-vf', `transpose=clock,scale=${GRID.join(':')}:flags=area`, '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], {encoding: 'buffer', maxBuffer: 1 << 26});
+  const size = GRID[0] * GRID[1];
+  return Array.from({length: stdout.length / size}, (_, i) => [...stdout.subarray(i * size, (i + 1) * size)]);
+}
+/** How alike two grey pictures are: 1 is the same, whatever the brightness and contrast. */
+function alike(a, b) {
+  const mean = x => x.reduce((n, v) => n + v, 0) / x.length, ma = mean(a), mb = mean(b);
+  let ab = 0, aa = 0, bb = 0;
+  a.forEach((v, i) => { ab += (v - ma) * (b[i] - mb); aa += (v - ma) ** 2; bb += (b[i] - mb) ** 2; });
+  return ab / Math.sqrt(aa * bb) || 0;
+}
 const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 
 // ------------------------------------------------------------------ browsers
@@ -120,6 +152,8 @@ async function open(kind, work, children) {
         return JSON.parse(r.result.value);
       },
       shot: async path => writeFile(path, Buffer.from((await send('Page.captureScreenshot')).data, 'base64')),
+      // Asked to, because a snap's launcher does not pass a signal on and the browser would stay.
+      close: () => Promise.race([send('Browser.close'), sleep(3000)]),
     };
   }
   await writeFile(join(profile, 'user.js'), ['media.autoplay.default", 0', 'media.volume_scale", "0.0"', 'browser.shell.checkDefaultBrowser", false',
@@ -146,7 +180,8 @@ async function open(kind, work, children) {
 async function walk(kind) {
   const work = await mkdtemp(join(out, `${kind}-`));
   const children = [], failures = [];
-  let passed = 0, page;
+  let passed = 0, skipped = 0, page;
+  const skip = what => { skipped++; console.log(`skip  ${kind}: ${what}`); };
   const check = async (what, ok, detail = '') => {
     if (ok) { passed++; return; }
     failures.push(what);
@@ -158,9 +193,11 @@ async function walk(kind) {
   try {
     const media = join(work, 'videos');
     await mkdir(media);
-    const film = join(media, 'chaptered.mp4'), phone = join(media, 'phone.mov'), recording = phoneRecording();
+    const film = join(media, 'chaptered.mp4'), phone = join(media, 'phone.mov'), recording = phoneRecording(LANDSCAPE);
+    const upright = join(media, 'portrait.mov'), portrait = phoneRecording(PORTRAIT);
     await chaptered(film);
     if (recording) await copyFile(recording, phone);
+    if (portrait) await copyFile(portrait, upright);
 
     // Two songs: one loud enough to be left alone, one to be raised.
     const music = join(work, 'music');
@@ -212,6 +249,9 @@ async function walk(kind) {
       const from = (await video()).t;
       return until('playback to move on', async () => (await video()).t > from + 0.7, 15);
     };
+
+    /** Sound alone moves the time on, so playing is not enough. The wait is for the server's transcode, if it is needed. */
+    const picture = () => until('a picture', async () => (await video()).w > 0, 15).catch(() => false);
 
     await step('sign in', async () => {
       await page.go(base);
@@ -355,9 +395,9 @@ async function walk(kind) {
       await api('POST', `files/${id(film)}/transform`, {rotate: 90});  // left turned, for AVFoundation
     });
 
-    if (!recording) console.log(`skip  ${kind}: phone recording (set TIDECOMB_FIXTURES)`);
+    if (!recording) skip(`phone recording (no apple/${LANDSCAPE} in TIDECOMB_FIXTURES)`);
     else await step('phone recording', async () => {
-      const file = id(phone), before = await tracks(phone);
+      const file = id(phone), before = await tracks(phone), origin = await placeAndDate(phone);
       const kept = now => before.every((t, i) => now[i] === t);
       await api('PUT', `files/${file}/chapters`, {chapters: [{start: 0, title: 'One'}, {start: 2, title: 'Two'}]});
       let now = await tracks(phone);
@@ -366,16 +406,84 @@ async function walk(kind) {
       now = await tracks(phone);
       await check('subtitles keep every track the phone wrote', kept(now) && now.length > before.length + 1, `${before} became ${now}`);
       const record = await api('GET', `files/${file}`), was = files.find(f => f.id === file);
-      await check('the place and date are kept', JSON.stringify([record.latitude, record.longitude, record.date]) ===
-        JSON.stringify([was.latitude, was.longitude, was.date]) );
+      await check('the place is still listed', was.gps_lat && record.gps_lat === was.gps_lat && record.gps_lon === was.gps_lon,
+        JSON.stringify([record.gps_lat, record.gps_lon]));
+      const kin = await placeAndDate(phone);
+      await check('the place and date are kept', origin.every((v, i) => v && v === kin[i]), `${origin} became ${kin}`);
       await show(phone);
       await check('the dashboard plays it', await plays().catch(() => false), JSON.stringify(await video()));
+      await check('the dashboard shows its picture', await picture(), JSON.stringify(await video()));
       await check('the dashboard lists its chapters', await page.eval(() => document.body.innerText.includes('Chapters (2)')));
       await copyFile(phone, join(work, 'edited.mov'));
       await api('PUT', `files/${file}/chapters`, {chapters: []});
       await api('DELETE', `files/${file}/subtitles?track=0`);
       now = await tracks(phone);
       await check('clearing both gives the first track list', now.join() === before.join(), `${before} became ${now}`);
+    });
+
+    if (!portrait) skip(`portrait, trimmed recording (no apple/${PORTRAIT} in TIDECOMB_FIXTURES)`);
+    else await step('portrait recording', async () => {
+      const file = id(upright), before = await tracks(upright), was = await shape(upright), times = await timeline(upright, before.length);
+      const shown = await greyFrames(upright), all = await greyFrames(upright, '-ignore_editlist', '1');
+      // The cut falls inside a frame: it is on screen from 10 ms before the clip's start to 23 ms after, so a player rightly
+      // opens with it, while ffmpeg drops it. Hidden are the ones before it, which end before the cut.
+      const start = all.findIndex(f => f.join() === shown[0].join()) - 1;
+      const hidden = all.slice(0, Math.max(start, 0)), opening = all.slice(Math.max(start, 0), start + 4);
+      // Without these the checks below could pass on any clip.
+      await check('portrait: the clip is turned and has a hidden start', was.stored === '1920x1080' && Math.abs(was.rotation) === 90 &&
+        hidden.length > 0 && times.some(l => l.includes('D')), JSON.stringify({...was, hidden: hidden.length}));
+
+      /** The thumbnail (an address) or else the player's picture, as the page draws it. */
+      const grey = src => page.eval(async (src, [w, h]) => {
+        let el = document.querySelector('video');
+        if (src) { el = new Image(); el.src = src; await el.decode(); }
+        const c = document.createElement('canvas');
+        [c.width, c.height] = [w, h];
+        const g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(el, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h).data;
+        return {w: el.naturalWidth ?? el.videoWidth, h: el.naturalHeight ?? el.videoHeight,
+          px: Array.from({length: w * h}, (_, i) => 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2])};
+      }, src, GRID);
+      const best = (frames, px) => Math.max(...frames.map(f => alike(f, px)));
+      /** Checks a picture of the clip's first moment: the right way up, and not from what was trimmed off. */
+      const first = async (what, {w, h, px}) => {
+        const [up, down, cut] = [best(opening, px), best(opening.map(f => [...f].reverse()), px), best(hidden, px)];
+        const detail = `${w}x${h}, alike: upright ${up.toFixed(3)}, upside down ${down.toFixed(3)}, hidden ${cut.toFixed(3)}`;
+        await check(`${what} is upright`, w * 16 === h * 9 && up > 0.8 && up > down + 0.3, detail);
+        await check(`${what} is not from the hidden start`, up > cut, detail);
+      };
+      const look = async when => {
+        await show(upright);
+        await first(`portrait, ${when}: the thumbnail`, await grey(await page.eval(() => document.querySelector('video').poster)));
+        // A browser that cannot decode it gets the server's transcode, which swaps the player's source: play once that is in.
+        await page.eval(() => { const v = document.querySelector('video'); v.muted = true; v.play().catch(() => {}); });
+        await picture();
+        await check(`portrait, ${when}: the dashboard plays it`, await plays().catch(() => false), JSON.stringify(await video()));
+        const v = await video();
+        await check(`portrait, ${when}: it shows as 1080x1920`, v.w === 1080 && v.h === 1920, JSON.stringify(v));
+        await page.eval(() => new Promise((ok, bad) => {
+          const el = document.querySelector('video');
+          el.pause();
+          el.addEventListener('seeked', () => setTimeout(ok, 300), {once: true});
+          setTimeout(() => bad(new Error('no seek to the start')), 10000);
+          el.currentTime = 0;
+        }));
+        await first(`portrait, ${when}: the player's first picture`, await grey());
+        const long = await page.eval(() => document.querySelector('video').duration);
+        await check(`portrait, ${when}: the player's duration`, Math.abs(long - was.duration) < 0.15, `${long}, the file says ${was.duration}`);
+      };
+      await look('as recorded');
+
+      await api('PUT', `files/${file}/chapters`, {chapters: [{start: 0, title: 'One'}, {start: 1.5, title: 'Two'}]});
+      const now = await tracks(upright), is = await shape(upright);
+      await check('portrait: chapters keep every track', before.every((t, i) => now[i] === t) && now.length > before.length, `${before} became ${now}`);
+      await check('portrait: chapters keep the rotation', is.stored === was.stored && is.rotation === was.rotation, JSON.stringify(is));
+      await check('portrait: chapters keep the duration', Math.abs(is.duration - was.duration) < 0.01, `${was.duration} became ${is.duration}`);
+      await check('portrait: chapters keep the trim', (await timeline(upright, before.length)).join() === times.join());
+      await look('with chapters');
+      await check('portrait: the dashboard lists its chapters', await page.eval(() => document.body.innerText.includes('Chapters (2)')));
     });
 
     // Last of the browser steps: it leaves the page signed in as someone else.
@@ -446,6 +554,7 @@ async function walk(kind) {
   } catch (e) {
     await check('set up', false, e.message);
   } finally {
+    await page?.close?.().catch(() => {});
     await Promise.all(children.map(c => new Promise(done => {
       if (c.exitCode !== null || c.signalCode !== null) return done();
       c.once('exit', done);
@@ -454,7 +563,7 @@ async function walk(kind) {
     })));
     await rm(work, {recursive: true, force: true, maxRetries: 5});
   }
-  console.log(`${failures.length ? 'FAIL' : 'ok  '}  ${kind}: ${passed} checks passed, ${failures.length} failed`);
+  console.log(`${failures.length ? 'FAIL' : 'ok  '}  ${kind}: ${passed} checks passed, ${failures.length} failed${skipped ? `, ${skipped} skipped` : ''}`);
   return !failures.length;
 }
 
