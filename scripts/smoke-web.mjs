@@ -7,14 +7,14 @@
 // edits on a real phone recording, which must keep every track the phone wrote. On a Mac, AVFoundation (what QuickTime
 // and the iPhone play with) is then asked about the edited files. Prints one line per failure and a count.
 //
-// Media is synthesized, except the phone recording: it cannot be. It is `apple/*.mov` in the folder TIDECOMB_FIXTURES
+// Media is synthesized, except the phone recording: it cannot be. It is in `apple/` in the folder TIDECOMB_FIXTURES
 // names (the environment, or that one line of .env); without it those checks are reported as skipped. The file is copied
 // first, never changed. Needs Node 22+, ffmpeg, a built ./tidecomb, and a browser. BROWSER_BIN picks the Chromium one;
 // use a build with H.264 (Brave, Chrome), which Playwright's Chromium lacks.
 
 import {execFile, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, readFileSync, readdirSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {delimiter, dirname, join} from 'node:path';
@@ -44,9 +44,9 @@ function phoneRecording() {
   if (!dir && existsSync(join(repo, '.env'))) {
     dir = readFileSync(join(repo, '.env'), 'utf8').match(/^TIDECOMB_FIXTURES=["']?([^"'\n]+)/m)?.[1];
   }
-  const apple = dir && join(dir, 'apple');
-  const name = apple && existsSync(apple) && readdirSync(apple).find(f => f.endsWith('.mov') && !f.startsWith('.'));
-  return name ? join(apple, name) : undefined;
+  // By name: of the recordings there, this is the one with every track the phone writes.
+  const file = dir && join(dir, 'apple', 'iphone17pro-hevc10-dv8-apac.mov');
+  return file && existsSync(file) ? file : undefined;
 }
 
 // ------------------------------------------------------------------ synthetic media
