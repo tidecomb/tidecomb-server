@@ -24,7 +24,7 @@ func TestDownloadRateCap(t *testing.T) {
 		{name: "4K is downscaled", codec: "hevc", bitrate: 20_000_000, width: 3840, height: 2160, want: 8_000_000},
 		{name: "low-bitrate 4K stays under the downscale cap", codec: "vp9", bitrate: 4_000_000, width: 3840, height: 2160, want: 6_000_000},
 		{name: "1080p above 8M is not downscaled", codec: "hevc", bitrate: 10_000_000, width: 1920, height: 1080, want: 15_000_000},
-		{name: "portrait is downscaled", codec: "hevc", bitrate: 10_000_000, width: 1080, height: 1920, want: 8_000_000},
+		{name: "portrait keeps the cap the clients predict", codec: "hevc", bitrate: 10_000_000, width: 1080, height: 1920, want: 8_000_000},
 		{name: "wider than the ceiling", codec: "hevc", bitrate: 10_000_000, width: 2560, height: 1080, want: 8_000_000},
 		{name: "operator's lower ceiling", opts: Options{MaxWidth: 1280, MaxHeight: 720}, codec: "hevc", bitrate: 10_000_000, width: 1920, height: 1080, want: 8_000_000},
 		{name: "unknown size", codec: "hevc", bitrate: 20_000_000, want: 30_000_000},

@@ -193,7 +193,7 @@ func TestResolutionCeilingAppliesOnlyToTheEncodePath(t *testing.T) {
 	if !slices.Contains(enc.args(0), "-vf") {
 		t.Errorf("the re-encode path must fit the picture inside the ceiling: %v", enc.args(0))
 	}
-	if !strings.Contains(strings.Join(enc.args(0), " "), "min(1920,iw)") {
+	if !strings.Contains(strings.Join(enc.args(0), " "), "min(if(gt(ih,iw),1080,1920),iw)") {
 		t.Errorf("unexpected scale expression: %v", enc.args(0))
 	}
 
@@ -233,7 +233,7 @@ func TestCeilingIsAnOperatorKnob(t *testing.T) {
 		got := strings.Join(Options{
 			Src: "in.mkv", Plan: encode, MaxWidth: 1280, MaxHeight: 720,
 		}.args(0), " ")
-		if !strings.Contains(got, "scale='min(1280,iw)':'min(720,ih)'") {
+		if !strings.Contains(got, "scale='min(if(gt(ih,iw),720,1280),iw)':'min(if(gt(ih,iw),1280,720),ih)'") {
 			t.Errorf("args = %s, want a 720p scale filter", got)
 		}
 	})

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/nice"
 )
 
@@ -54,12 +55,12 @@ func Available(ctx context.Context) bool {
 	return true
 }
 
-// Measure decodes path's first audio stream and measures it, at
+// Measure decodes path's first decodable audio stream and measures it, at
 // nice.BatchLevel: nobody is waiting for it.
 func Measure(ctx context.Context, path string) (Result, error) {
 	cmd := nice.CommandContextAt(ctx, nice.BatchLevel(), "ffmpeg",
 		"-nostdin", "-hide_banner", "-nostats", "-v", "info",
-		"-i", path, "-map", "0:a:0", "-vn", "-sn", "-dn",
+		"-i", path, "-map", fmt.Sprintf("0:a:%d", mediainfo.AudioStream(ctx, path, nice.BatchLevel())), "-vn", "-sn", "-dn",
 		"-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-")
 	stderr := &tail{max: tailSize}
 	cmd.Stderr = stderr

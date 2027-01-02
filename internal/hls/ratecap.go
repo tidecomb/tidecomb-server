@@ -29,6 +29,10 @@ const (
 // bitrate is the record's, which is the whole file's (audio included), so the
 // ceiling errs high. An unknown size (0) is treated as not downscaled, which
 // also errs high.
+//
+// ⚠️ A portrait source taller than the ceiling still gets the downscaled cap,
+// although EncodeArgs turns the ceiling for it and keeps its size: the clients
+// predict a sync's size with this same rule.
 func (o Options) DownloadRateCap(videoCodec string, bitrate int64, width, height int) (maxrate, bufsize int64, ok bool) {
 	if bitrate <= 0 {
 		return 0, 0, false

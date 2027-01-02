@@ -174,6 +174,10 @@ export interface Fallback {
   // Wire to the element's own events.
   onError: (v: HTMLVideoElement) => void;
   onProgress: () => void;
+  // Call from onEnded. True when the file "ended" without ever showing a
+  // picture and the fallback took over: that was not the end of anything, so
+  // the owner must not move on to the next file.
+  onEnded: (v: HTMLVideoElement) => boolean;
   // Call from onLoadedMetadata: puts the playhead back where the viewer
   // was and resumes, once the fallback's source has loaded.
   onLoadedMetadata: (v: HTMLVideoElement) => void;
@@ -371,6 +375,26 @@ export function useHlsFallback(opts: {
       void engage("error", text);
     },
     [enabled, engage]
+  );
+
+  // The missing-picture check for a file that is over before that check looks:
+  // one shorter than AUDIO_CHECK_SECONDS, or one of which the browser decodes
+  // nothing at all. Brave on Linux puts an iPhone HEVC clip whose first audio
+  // track is Apple's spatial audio at its end at once, with no error.
+  const onEnded = useCallback(
+    (v: HTMLVideoElement): boolean => {
+      if (!enabled || !expectsVideo || modeRef.current !== "direct") return false;
+      // Only the 0-wide picture, not hasDecodedVideo's frame count: a short file
+      // played in a background tab may end with no frame decoded.
+      if (v.videoWidth !== 0) return false;
+      void engage("video", "This browser could not decode this file's video track.");
+      // Set after engage, which took the position and the paused state of a
+      // player at its end: the viewer asked to watch this, from the start.
+      resumeAt.current = 0;
+      resumeRef.current = true;
+      return true;
+    },
+    [enabled, expectsVideo, engage]
   );
 
   const onProgress = useCallback(() => {
@@ -617,6 +641,7 @@ export function useHlsFallback(opts: {
     dismissNotice: transcoding ? dismissNotice : undefined,
     onError,
     onProgress,
+    onEnded,
     onLoadedMetadata,
     // Withdrawn the moment anything else engages: an offer to fix a
     // problem that is already being fixed is noise.

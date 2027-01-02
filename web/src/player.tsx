@@ -1145,7 +1145,9 @@ export const Player = forwardRef<
               }
               syncBuffered(e.currentTarget);
             }}
-            onEnded={onEnded}
+            onEnded={(e) => {
+              if (!fallback.onEnded(e.currentTarget)) onEnded?.();
+            }}
             // MediaError.code decides what happened and whether a
             // transcode can help; it used to be ignored and every failure
             // was blamed on HEVC.

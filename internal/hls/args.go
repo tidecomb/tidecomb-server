@@ -122,7 +122,7 @@ func (o Options) args(n int) []string {
 	if n > 0 {
 		a = append(a, "-ss", strconv.FormatFloat(start, 'f', -1, 64))
 	}
-	a = append(a, "-i", o.Src, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn")
+	a = append(a, "-i", o.Src, "-map", "0:v:0", "-map", o.AudioMap(), "-sn", "-dn")
 	a = append(a, o.EncodeArgs()...)
 
 	a = append(a,
@@ -143,6 +143,9 @@ func (o Options) args(n int) []string {
 	)
 	return a
 }
+
+// AudioMap selects o.AudioTrack. The "?" lets a silent file through.
+func (o Options) AudioMap() string { return fmt.Sprintf("0:a:%d?", o.AudioTrack) }
 
 // EncodeArgs returns the video/audio codec and filter arguments o.Plan
 // calls for, fitted inside o.Ceiling() when a real re-encode is needed —
@@ -194,8 +197,14 @@ func (o Options) EncodeArgs() []string {
 			// force_original_aspect_ratio=decrease is what makes the
 			// ceiling bound the long edge rather than the width alone.
 			// force_divisible_by keeps the even dimensions H.264 needs.
+			//
+			// The box is turned for a portrait picture: 1080x1920 is the
+			// same work as 1920x1080, and fitting it inside the landscape
+			// box would leave 608x1080. iw and ih are the picture as shown:
+			// ffmpeg applies a phone's rotation before this filter.
 			"-vf", fmt.Sprintf(
-				"scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+				"scale='min(if(gt(ih,iw),%[2]d,%[1]d),iw)':'min(if(gt(ih,iw),%[1]d,%[2]d),ih)'"+
+					":force_original_aspect_ratio=decrease:force_divisible_by=2",
 				ceilW, ceilH),
 			// A keyframe at least every segment length, which is what makes
 			// the synthetic playlist's durations exact on the HLS path and

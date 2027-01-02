@@ -73,6 +73,9 @@ type Options struct {
 	Duration float64
 	// Plan is what to do with each stream (PlanFor).
 	Plan Plan
+	// AudioTrack is which of the file's audio streams to send, counted from 0
+	// (mediainfo.FirstDecodableAudio).
+	AudioTrack int
 	// FileID is the record id, for the log only: a producer start and a
 	// producer failure name the file by it, never by its path.
 	FileID string
@@ -87,7 +90,8 @@ type Options struct {
 	MaxWidth, MaxHeight int
 }
 
-// Ceiling is the box a re-encoded picture is fitted inside, with the
+// Ceiling is the box a re-encoded picture is fitted inside (turned for a
+// portrait one, see EncodeArgs), with the
 // package defaults filled in. Exported because the settings page reports
 // the value in force, which is not the same as the value configured.
 func (o Options) Ceiling() (int, int) {

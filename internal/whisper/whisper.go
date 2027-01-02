@@ -44,6 +44,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/nice"
 	"github.com/tidecomb/tidecomb-server/internal/setup"
 )
@@ -409,9 +410,9 @@ func Transcribe(ctx context.Context, mediaPath string, opt Options) (Result, err
 	return parse(raw)
 }
 
-// decode extracts the first audio stream as 16 kHz mono PCM.
+// decode extracts the first decodable audio stream as 16 kHz mono PCM.
 //
-// -map 0:a:0 is explicit rather than relying on -vn: a file with no audio
+// -map 0:a:N is explicit rather than relying on -vn: a file with no audio
 // then fails with ffmpeg saying so, instead of producing an empty WAV that
 // whisper would dutifully transcribe as silence — and Whisper on silence
 // does not return nothing, it hallucinates ("Thank you.", subtitle-site
@@ -421,7 +422,7 @@ func decode(ctx context.Context, src, dst string, niceLevel int) error {
 	cmd := nice.CommandContextAt(ctx, effectiveNice(niceLevel), "ffmpeg",
 		"-v", "error", "-y",
 		"-i", src,
-		"-map", "0:a:0",
+		"-map", fmt.Sprintf("0:a:%d", mediainfo.AudioStream(ctx, src, effectiveNice(niceLevel))),
 		"-vn",
 		"-ac", "1",
 		"-ar", sampleRate,

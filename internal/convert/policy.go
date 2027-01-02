@@ -86,8 +86,7 @@ type AudioTrack struct {
 // Nothing can re-encode such a track and no MP4 can carry it, so every
 // writer drops it and says so.
 func Undecodable(codec string) bool {
-	c := strings.ToLower(strings.TrimSpace(codec))
-	return c == "" || c == "none" || c == "apple_apac"
+	return mediainfo.UndecodableAudio(codec)
 }
 
 // WithSubtitles attaches the source's subtitle streams to an existing

@@ -171,7 +171,8 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 
-	plan := hls.PlanFor(strv(rec.VideoCodec), strv(rec.AudioCodec))
+	audioTrack, audioCodec := s.playableAudio(rec, abs)
+	plan := hls.PlanFor(strv(rec.VideoCodec), audioCodec)
 	if plan.Video == hls.Copy {
 		// As on the live fallback: copying High 10 or 4:2:2 H.264 would hand
 		// the device the same picture it asked to have converted. No
@@ -206,7 +207,7 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 	defer os.RemoveAll(scratch)
 	dst := filepath.Join(scratch, "out.mp4")
 
-	o := hls.Options{Plan: plan, MaxWidth: s.transcodeMaxWidth, MaxHeight: s.transcodeMaxHeight}
+	o := hls.Options{Plan: plan, AudioTrack: audioTrack, MaxWidth: s.transcodeMaxWidth, MaxHeight: s.transcodeMaxHeight}
 
 	start := time.Now()
 	err = remux.Run(r.Context(), remux.Spec{
@@ -247,7 +248,7 @@ func (s *Server) serveTranscodedVideo(w http.ResponseWriter, r *http.Request, re
 // rendition: the shared codec recipe, plus the bitrate ceiling when the
 // picture is really re-encoded (a copy has no rate to limit).
 func downloadTranscodeArgs(o hls.Options, rec *search.Result) []string {
-	args := []string{"-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"}
+	args := []string{"-map", "0:v:0", "-map", o.AudioMap(), "-sn", "-dn"}
 	args = append(args, o.EncodeArgs()...)
 	if o.Plan.EncodesVideo() {
 		var bitrate int64

@@ -486,7 +486,8 @@ func (s *Server) hlsFile(w http.ResponseWriter, r *http.Request) (*search.Result
 		jsonError(w, http.StatusNotFound, err.Error())
 		return nil, "", none
 	}
-	plan := hls.PlanFor(strv(rec.VideoCodec), strv(rec.AudioCodec))
+	_, audioCodec := s.playableAudio(rec, abs)
+	plan := hls.PlanFor(strv(rec.VideoCodec), audioCodec)
 	if plan.Video == hls.Copy {
 		// A copy into MPEG-TS cannot carry the display rotation a phone video
 		// has, and a copy of anything but 8-bit 4:2:0 (High 10, 4:2:2) is a
@@ -566,13 +567,15 @@ func (s *Server) handleHLSSegment(w http.ResponseWriter, r *http.Request) {
 	if !s.fallbacks.has(key) {
 		plan = s.alignedPlan(r.Context(), rec, abs, plan, n)
 	}
+	audioTrack, _ := s.playableAudio(rec, abs)
 	sess, err := s.fallbacks.session(s.ctx, key, hls.Options{
-		Src:       abs,
-		Duration:  *rec.Duration,
-		Plan:      plan,
-		FileID:    rec.ID,
-		MaxWidth:  s.transcodeMaxWidth,
-		MaxHeight: s.transcodeMaxHeight,
+		Src:        abs,
+		Duration:   *rec.Duration,
+		Plan:       plan,
+		AudioTrack: audioTrack,
+		FileID:     rec.ID,
+		MaxWidth:   s.transcodeMaxWidth,
+		MaxHeight:  s.transcodeMaxHeight,
 	})
 	if err != nil {
 		if errors.Is(err, errFallbackBusy) {
@@ -683,12 +686,34 @@ func (s *Server) hlsSegmentError(w http.ResponseWriter, r *http.Request, rec *se
 // videoProbe is what the fallback needs to know about a file's video beyond the
 // codec the index holds.
 type videoProbe struct {
-	rotation int    // display rotation in degrees
-	pixFmt   string // ffprobe pix_fmt, e.g. "yuv420p10le"; "" when unknown
+	rotation int      // display rotation in degrees
+	pixFmt   string   // ffprobe pix_fmt, e.g. "yuv420p10le"; "" when unknown
+	audio    []string // codec of every audio stream, in file order
+}
+
+// playableAudio is the audio stream to send and its codec ("" when there is no
+// sound ffmpeg can decode). The index only names a codec, and it can be that of
+// a stream nothing decodes; which stream it is has to come from the file.
+func (s *Server) playableAudio(rec *search.Result, abs string) (int, string) {
+	if rec.AudioCodec == nil || !mediainfo.CanHideAudio(abs) {
+		return 0, strv(rec.AudioCodec)
+	}
+	codecs := s.videoFacts(abs).audio
+	if len(codecs) == 0 { // the probe failed
+		return 0, strv(rec.AudioCodec)
+	}
+	n := mediainfo.FirstDecodableAudio(codecs)
+	switch {
+	case n < 0:
+		return 0, ""
+	case n == 0:
+		return 0, strv(rec.AudioCodec)
+	}
+	return n, codecs[n]
 }
 
 // videoFacts probes the file's video (zero value when it cannot be read). It is
-// asked for every segment of a copy session, so the answer is kept until the
+// asked for every segment of a session, so the answer is kept until the
 // file changes.
 func (s *Server) videoFacts(abs string) videoProbe {
 	info, err := os.Stat(abs)
@@ -709,7 +734,7 @@ func (s *Server) videoFacts(abs string) videoProbe {
 	if err != nil {
 		return videoProbe{}
 	}
-	f := videoProbe{rotation: tech.Rotation, pixFmt: tech.VideoFormat.PixFmt}
+	f := videoProbe{rotation: tech.Rotation, pixFmt: tech.VideoFormat.PixFmt, audio: tech.AudioCodecs}
 	s.probeFacts.Store(abs, entry{info.ModTime(), info.Size(), f})
 	return f
 }

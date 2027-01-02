@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tidecomb/tidecomb-server/internal/mediainfo"
 	"github.com/tidecomb/tidecomb-server/internal/nice"
 )
 
@@ -48,10 +49,10 @@ func Available() bool {
 // pipe per second of source audio.
 const sampleRate = 8000
 
-// Peaks decodes path's first audio stream and returns up to buckets
+// Peaks decodes path's first decodable audio stream and returns up to buckets
 // max-abs amplitude samples (0-255), evenly spaced across its duration.
 //
-// ffmpeg does the decode — "-map 0:a:0 -vn -ac 1 -ar 8000 -f s16le
+// ffmpeg does the decode — "-map 0:a:N -vn -ac 1 -ar 8000 -f s16le
 // pipe:1" — piped straight to this process rather than through a temp
 // file: nothing here ever writes decoded audio to disk. The result is
 // bucketed while it streams past, in constant memory regardless of how
@@ -73,7 +74,7 @@ func Peaks(ctx context.Context, path string, buckets int) ([]uint8, error) {
 	}
 
 	cmd := nice.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error",
-		"-i", path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", strconv.Itoa(sampleRate),
+		"-i", path, "-map", fmt.Sprintf("0:a:%d", mediainfo.AudioStream(ctx, path, 0)), "-vn", "-ac", "1", "-ar", strconv.Itoa(sampleRate),
 		"-f", "s16le", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
